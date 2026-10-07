@@ -1,0 +1,10 @@
+# Audit reports describe the real server: never commit them.
+vps-audit-report*.txt
+*.audit.txt
+
+# Local secrets
+.env
+.env.*
+
+# Claude Code session artefacts
+.claude/scheduled_tasks.lock
