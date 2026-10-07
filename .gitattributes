@@ -1,2 +1,32 @@
-* text=auto
-*.sh text eol=lf
+# LF everywhere. Everything in this repository runs or is read on Linux, and a shell script with
+# CRLF line endings fails as root on the server ("$'\r': command not found"). CI enforces this.
+* text=auto eol=lf
+
+*.sh   text eol=lf
+*.go   text eol=lf
+*.php  text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.md   text eol=lf
+
+# Windows-only launchers, if any are ever added, need CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files: never normalised, never diffed as text.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.webp  binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.zip   binary
+*.gz    binary
+*.tgz   binary
+*.zst   binary
+*.phar  binary
+*.deb   binary

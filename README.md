@@ -7,7 +7,9 @@ like shared hosting, alongside the applications already running on the server.
 CloudOps is the hosting layer. The infrastructure layer (servers, firewalls, packages, Nginx
 installation, Docker, Jenkins, Cloudflare zones) is CloudForge, the owner's existing tool.
 
-> **Status: Phase 0, specification and infrastructure audit.** There is no application code yet.
+> **Status: Phases 0 and 2 preparation.** Architecture and V1 decisions approved on 2026-10-08.
+> Repository, documentation and CI are in place; the host bootstrap script is written and
+> **not executed**. There is no application code yet.
 
 ## Why
 
@@ -22,12 +24,19 @@ The documents below are the source of truth for the project.
 | Document | Contents |
 |---|---|
 | [CLAUDE.md](CLAUDE.md) | Rules for anyone (human or AI) working in this repository |
+| [docs/CLOUDOPS-V1-APPROVED-DECISIONS.md](docs/CLOUDOPS-V1-APPROVED-DECISIONS.md) | **The owner's approval of 2026-10-08**: every V1 decision, and the open conflicts with docs 01–05. Wins where they disagree |
+| [docs/CLOUDOPS-V1-ROADMAP.md](docs/CLOUDOPS-V1-ROADMAP.md) | The approved phase order (0–13) and the first milestones |
 | [docs/01-overview-and-scope.md](docs/01-overview-and-scope.md) | What CloudOps is, users, use cases, V1 goals and non-goals, application types, capability areas |
 | [docs/02-architecture.md](docs/02-architecture.md) | Panel, agent and security boundary, ownership rules, runtime model, deployment specification, decisions |
-| [docs/03-infrastructure-audit.md](docs/03-infrastructure-audit.md) | What runs on the existing VPS (filled in from the audit) and how to run the audit |
-| [docs/04-roadmap.md](docs/04-roadmap.md) | Phases, milestones and exit criteria |
+| [docs/03-infrastructure-audit.md](docs/03-infrastructure-audit.md) | Audit template written for a shared server, and how to run the audit |
+| [docs/04-roadmap.md](docs/04-roadmap.md) | The original phases and exit criteria. Superseded for phase order and milestones |
 | [docs/05-cloudforge-integration.md](docs/05-cloudforge-integration.md) | What CloudForge does, the ownership boundary, interfaces, lifecycle, failure scenarios |
-| [docs/CLOUDOPS-HANDOFF.md](docs/CLOUDOPS-HANDOFF.md) | Handoff to the `infrastructure_as_code` session: everything learned so far, repository options A–E, open questions, decision table. The repository/module architecture is not decided. |
+| [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md) | Review package for the host bootstrap: packages, repository, services, ports, files, secrets, rollback, commands |
+| [docs/CLOUDOPS-SERVER-BASELINE.md](docs/CLOUDOPS-SERVER-BASELINE.md) | The CloudOps server as provisioned (2026-10-07, before Nginx was installed): the "before" snapshot |
+| [docs/CLOUDOPS-ARCHITECTURE-DECISION.md](docs/CLOUDOPS-ARCHITECTURE-DECISION.md) | Why CloudOps is a separate repository, and the Laravel + Go decision |
+| [docs/CLOUDOPS-V1-STARTUP-PLAN.md](docs/CLOUDOPS-V1-STARTUP-PLAN.md) | What had to exist now, before installation, and later |
+| [docs/CLOUDOPS-HANDOFF.md](docs/CLOUDOPS-HANDOFF.md) | Handoff from the specification session: everything learned, options A–E, risks, decision table |
+| [docs/CLOUDOPS-VPS-AUDIT.md](docs/CLOUDOPS-VPS-AUDIT.md) | Historical: read-only audit of the older shared server, which led to a dedicated CloudOps server |
 
 `docs/Investigation_GPT.md` is earlier background research. Where it disagrees with the documents
 above, they take precedence.
@@ -37,15 +46,22 @@ above, they take precedence.
 ```text
 CLAUDE.md
 README.md
-docs/
-  01-overview-and-scope.md
-  02-architecture.md
-  03-infrastructure-audit.md
-  04-roadmap.md
-  05-cloudforge-integration.md
+.github/workflows/ci.yml   hygiene, ShellCheck; Go and PHP jobs once their code exists
+agent/                     Go agent (Phase 4)
+panel/                     Laravel panel (Phase 5)
+contracts/                 operation catalogue, deny list, schemas (Phase 3)
+docs/                      specification, approved decisions, roadmap, review packages
 scripts/
-  vps-audit.sh        read-only audit of the existing VPS
+  bootstrap-host.sh        host runtime bootstrap (D-19): reviewed and run by the owner
+  vps-audit.sh             read-only server audit
 ```
+
+## Host bootstrap
+
+`scripts/bootstrap-host.sh` installs PHP 8.3, MySQL 8.0, Composer 2 and Node.js on the clean
+Ubuntu 24.04 ARM64 CloudOps server, plus swap, and nothing else. It is reviewed and run by the
+owner, never by the agent. Read [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md) first; always start with
+`--dry-run`.
 
 ## Running the VPS audit
 

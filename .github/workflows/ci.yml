@@ -1,0 +1,196 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ------------------------------------------------------------------------------------------
+  # Runs on every change. The shell scripts are the only executable code in Phases 0-2, and
+  # bootstrap-host.sh runs as root on the server, so it is held to the strictest standard.
+  # ------------------------------------------------------------------------------------------
+  hygiene:
+    name: Repository hygiene
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Every text file is committed with LF line endings
+        run: |
+          bad=$(git ls-files --eol | awk '$1 == "i/crlf" || $1 == "i/mixed" { sub(/^[^\t]*\t/, ""); print }')
+          if [ -n "$bad" ]; then
+            echo "::error::Files committed with CRLF or mixed line endings:"
+            echo "$bad"
+            exit 1
+          fi
+
+      - name: Shell scripts are executable and parse
+        run: |
+          status=0
+          for f in scripts/*.sh; do
+            if [ "$(git ls-files -s "$f" | cut -c1-6)" != "100755" ]; then
+              echo "::error file=$f::not committed as executable (git update-index --chmod=+x $f)"
+              status=1
+            fi
+            bash -n "$f" || status=1
+          done
+          exit $status
+
+      - name: ShellCheck
+        # bootstrap-host.sh runs as root: every finding fails the build, down to style notes.
+        # vps-audit.sh is the read-only audit already run against production, imported unchanged;
+        # it is held to errors only so its audited behaviour stays identical (its 3 warnings and
+        # 24 notes are known and harmless for a read-only report).
+        run: |
+          shellcheck --version
+          shellcheck --severity=style --external-sources scripts/bootstrap-host.sh
+          shellcheck --severity=error --external-sources scripts/vps-audit.sh
+
+      - name: No forbidden components in the bootstrap script
+        # The CloudOps server deliberately has no Docker, Jenkins or PostgreSQL (approved
+        # decisions, section 8). Any install command naming one of them fails the build.
+        run: |
+          if grep -nE '^[^#]*\b(apt-get|apt)\b[^#]*\binstall\b[^#]*\b(docker|containerd|jenkins|postgresql|portainer|dockhand|apache2)' scripts/bootstrap-host.sh; then
+            echo "::error file=scripts/bootstrap-host.sh::installs a forbidden component"
+            exit 1
+          fi
+
+  detect:
+    name: Detect components
+    runs-on: ubuntu-24.04
+    outputs:
+      agent: ${{ steps.detect.outputs.agent }}
+      panel: ${{ steps.detect.outputs.panel }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: detect
+        run: |
+          agent=false; panel=false
+          [ -f agent/go.mod ] && agent=true
+          [ -f panel/composer.json ] && panel=true
+          echo "agent=$agent" >> "$GITHUB_OUTPUT"
+          echo "panel=$panel" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Components"
+            echo "| Component | Present | Jobs |"
+            echo "|---|---|---|"
+            echo "| agent (Go) | $agent | $([ "$agent" = true ] && echo run || echo 'skipped until Phase 4 adds agent/go.mod') |"
+            echo "| panel (Laravel) | $panel | $([ "$panel" = true ] && echo run || echo 'skipped until Phase 5 adds panel/composer.json') |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------------------------------
+  # Go agent. Skipped until agent/go.mod exists.
+  # ------------------------------------------------------------------------------------------
+  agent:
+    name: Agent (Go)
+    needs: detect
+    if: needs.detect.outputs.agent == 'true'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt needed on:"; echo "$unformatted"; exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.14.0
+          working-directory: agent
+
+      - name: Tests (race detector)
+        run: go test -race -count=1 ./...
+
+      - name: Build for the CloudOps server (linux/arm64, static)
+        env:
+          GOOS: linux
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: go build -trimpath -o /tmp/cloudops-agent-linux-arm64 ./...
+
+  # ------------------------------------------------------------------------------------------
+  # Laravel panel. Skipped until panel/composer.json exists. Production runs PHP 8.3 and
+  # MySQL 8.0 (approved decisions, sections 3 and 13), so CI uses the same.
+  # ------------------------------------------------------------------------------------------
+  panel:
+    name: Panel (Laravel)
+    needs: detect
+    if: needs.detect.outputs.panel == 'true'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: panel
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: cloudops_panel_test
+          MYSQL_USER: cloudops_panel
+          MYSQL_PASSWORD: ci-only-not-a-secret
+          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: "3306"
+      DB_DATABASE: cloudops_panel_test
+      DB_USERNAME: cloudops_panel
+      DB_PASSWORD: ci-only-not-a-secret
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: bcmath, ctype, curl, dom, fileinfo, intl, mbstring, pcntl, pdo_mysql, tokenizer, xml, zip
+          coverage: none
+          tools: composer:v2
+
+      - name: composer validate
+        run: composer validate --strict
+
+      - name: composer install
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Lint (php -l)
+        run: git ls-files -z '*.php' | xargs -0 -n 50 -P 4 php -l > /dev/null
+
+      - name: Format (Pint)
+        run: vendor/bin/pint --test
+
+      - name: Static analysis (PHPStan / Larastan)
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+      - name: Tests (Pest)
+        run: |
+          cp .env.example .env
+          php artisan key:generate --force
+          vendor/bin/pest

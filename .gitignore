@@ -1,10 +1,56 @@
-# Audit reports describe the real server: never commit them.
+# ---------------------------------------------------------------------------------------------
+# Server output. Audit and bootstrap reports describe the real server: never commit them.
+# ---------------------------------------------------------------------------------------------
 vps-audit-report*.txt
 *.audit.txt
+cloudops-bootstrap-*/
+bootstrap-report*.txt
 
-# Local secrets
+# ---------------------------------------------------------------------------------------------
+# Secrets. Nothing secret is ever committed (CLAUDE.md, hard rule 4).
+# ---------------------------------------------------------------------------------------------
 .env
 .env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+# Agent configuration holds server-level secrets (MySQL admin, Cloudflare token).
+agent.yaml
+panel.key
 
-# Claude Code session artefacts
+# ---------------------------------------------------------------------------------------------
+# Agent (Go)
+# ---------------------------------------------------------------------------------------------
+/agent/bin/
+/agent/dist/
+*.test
+*.out
+coverage.*
+
+# ---------------------------------------------------------------------------------------------
+# Panel (Laravel)
+# ---------------------------------------------------------------------------------------------
+/panel/vendor/
+/panel/node_modules/
+/panel/public/build/
+/panel/public/hot
+/panel/public/storage
+/panel/storage/*.key
+/panel/.phpunit.cache/
+/panel/.phpunit.result.cache
+/panel/.phpstan.cache/
+
+# ---------------------------------------------------------------------------------------------
+# Editors, OS, local tooling
+# ---------------------------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+.claude/settings.local.json
 .claude/scheduled_tasks.lock

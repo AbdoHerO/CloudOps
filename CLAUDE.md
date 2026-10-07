@@ -9,6 +9,10 @@ existing infrastructure tool, and must coexist safely with everything already ru
 - `CLAUDE.md` and `docs/01`–`docs/05` are authoritative. Read `docs/01-overview-and-scope.md`,
   `docs/02-architecture.md` and `docs/05-cloudforge-integration.md` before changing anything, plus
   the docs for the area you touch.
+- `docs/CLOUDOPS-V1-APPROVED-DECISIONS.md` records the owner's approval of 2026-10-08. **Where it
+  conflicts with docs 01–05, it wins.** The known conflicts are listed in its section C; each is
+  resolved by the owner, never silently by editing a document. The approved phase order is in
+  `docs/CLOUDOPS-V1-ROADMAP.md`.
 - Other files in `docs/` (for example `Investigation_GPT.md`) are background research.
   Where they disagree with docs 01–05, docs 01–05 win.
 - Keep the docs synchronized with the implementation in the same change. If code and docs
@@ -36,14 +40,20 @@ existing infrastructure tool, and must coexist safely with everything already ru
    `conf.d/zz-cloudops.conf`, `cloudforge-*` sites, Docker, Jenkins, `/opt/cloudforge`,
    `/var/lib/cloudforge`, Cloudflare zone settings and DNS records CloudOps did not mark. Do not
    rebuild a capability CloudForge already provides.
+   *Approved exception (D-19, 2026-10-08):* `scripts/bootstrap-host.sh` installs the V1 hosting
+   stack (PHP, MySQL, Composer, Node). It is infrastructure-layer tooling that the owner reviews and
+   runs by hand; it is not part of the CloudOps runtime, and the agent still never installs
+   packages.
 9. CloudOps never depends on CloudForge at runtime. Never change the CloudForge repository from
    this project; CloudForge changes are proposed separately (`docs/04-roadmap.md`, CloudForge
    track).
 
 ## How to work
 
-- Work phase by phase, following `docs/04-roadmap.md`. Do not start a phase before the previous
-  one meets its exit criteria.
+- Work phase by phase, in the approved order of `docs/CLOUDOPS-V1-ROADMAP.md` (Phases 0–13; first
+  milestone M1, "the boundary holds"). `docs/04-roadmap.md` is superseded for phase order and
+  milestones (conflict C-1). Do not start a phase before the previous one meets its exit criteria.
+- Nothing is run on the VPS without the owner's explicit approval for that action.
 - A feature is complete only when it is tested. Test agent operations on a disposable VM that
   matches the production OS, never first on the production VPS.
 - Do not make architectural changes silently. Record each important decision in the
@@ -53,6 +63,7 @@ existing infrastructure tool, and must coexist safely with everything already ru
 
 ## Current status
 
-Phase 0: specification and infrastructure audit. **No application code yet.** Implementation
-starts only after the audit results are recorded in `docs/03-infrastructure-audit.md` and the
-owner explicitly approves starting.
+Phases 0 and 2 preparation (2026-10-08): repository, documentation, CI and the host bootstrap
+script. **No application code yet.** The CloudOps server's audit is
+`docs/CLOUDOPS-SERVER-BASELINE.md`. `scripts/bootstrap-host.sh` is **written but not executed**:
+running it on the server requires the owner's explicit approval (`docs/BOOTSTRAP.md`).

@@ -1,5 +1,11 @@
 # 03 — Infrastructure audit
 
+> **For the CloudOps server (`always-free-arm`), the audit is recorded in
+> `CLOUDOPS-SERVER-BASELINE.md` (2026-10-07).** This template was written for a server shared with
+> existing applications and has not been filled in (conflict C-9 in
+> `CLOUDOPS-V1-APPROVED-DECISIONS.md`). The audit of the older shared server is
+> `CLOUDOPS-VPS-AUDIT.md`.
+
 > **Status: PENDING AUDIT.** Nothing below describes the real VPS yet. Every value marked
 > `⏳ pending` is filled in from the output of `scripts/vps-audit.sh` or from CloudForge.
 > Nothing is guessed.

@@ -3,14 +3,14 @@
 | | |
 |---|---|
 | **Question answered** | *What exactly do we need to do next to start building CloudOps?* |
-| **Status** | **PLAN ONLY.** Nothing implemented, installed or modified. Awaiting owner approval |
+| **Status** | **APPROVED by the owner on 2026-10-08**, with the decisions recorded in `CLOUDOPS-V1-APPROVED-DECISIONS.md`. The text below is kept as written for the review |
 | **Date** | 2026-10-07 |
 | **Target** | `always-free-arm` · `51.170.131.166` · Ubuntu 24.04 ARM64 · 2 OCPU · 12 GB · 191 GB free |
-| **Accepted** | D-22 (separate repository, this VPS), D-13 (Laravel panel + Go agent) |
-| **Blocking** | **D-19 and five sub-decisions — §A below** |
+| **Accepted** | D-22, D-13, and on 2026-10-08: D-19 (phased hybrid) and every sub-decision in §A, D-23, D-26, D-27, the 443 policy, M1 and the phase order |
+| **Superseded details** | Phase 1 "generated root password" → MySQL `root` keeps `auth_socket` (conflict C-4); Node 22 approved, but see fact D.1 (22 reaches end-of-life 2027-04-30) |
 
-**RECOMMENDED** below means: supported by evidence, awaiting your approval. Nothing in this document
-is ACCEPTED on its own.
+**RECOMMENDED** below means: supported by evidence, awaiting your approval. Since 2026-10-08 the
+approval record is authoritative wherever the two differ.
 
 ---
 

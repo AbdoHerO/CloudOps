@@ -1,5 +1,11 @@
 # 04 — Roadmap
 
+> **Superseded for phase order and milestones (owner approval, 2026-10-08).** The approved order
+> is Phases 0–13 in `CLOUDOPS-V1-ROADMAP.md`, and the first milestone is M1, "the boundary
+> holds". Whether this document is rewritten to that order is open (conflict C-1 in
+> `CLOUDOPS-V1-APPROVED-DECISIONS.md`); until then, its definition of done and exit criteria
+> remain a useful reference.
+
 V1 does not try to rebuild cPanel or hPanel. It delivers one thing first, then grows in small,
 tested phases. CloudForge stays the infrastructure layer throughout (`05-cloudforge-integration.md`);
 nothing in this roadmap rebuilds what CloudForge already does.
