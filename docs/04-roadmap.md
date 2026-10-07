@@ -1,255 +1,247 @@
 # 04 — Roadmap
 
-> **Superseded for phase order and milestones (owner approval, 2026-10-08).** The approved order
-> is Phases 0–13 in `CLOUDOPS-V1-ROADMAP.md`, and the first milestone is M1, "the boundary
-> holds". Whether this document is rewritten to that order is open (conflict C-1 in
-> `CLOUDOPS-V1-APPROVED-DECISIONS.md`); until then, its definition of done and exit criteria
-> remain a useful reference.
+**Approved by the owner on 2026-10-08** (`CLOUDOPS-V1-APPROVED-DECISIONS.md`). This order replaces
+the earlier Phases 0–17. Where an earlier phase's content still applies, it is folded into the
+phase that now delivers it; what the approved order does not schedule in V1 is listed under
+"After V1".
 
-V1 does not try to rebuild cPanel or hPanel. It delivers one thing first, then grows in small,
-tested phases. CloudForge stays the infrastructure layer throughout (`05-cloudforge-integration.md`);
-nothing in this roadmap rebuilds what CloudForge already does.
+V1 does not try to rebuild cPanel or hPanel. It proves the security boundary first, then grows in
+small, tested phases. CloudForge stays the infrastructure layer throughout
+(`05-cloudforge-integration.md`); nothing in this roadmap rebuilds what CloudForge already does.
 
-**First milestone:**
+## Rules
 
-> Deploy a PHP/Laravel application from Git with domain + database + SSL, and redeploy it
-> automatically.
+- Phases run in this order. **No skipping ahead** because a later feature looks easy.
+- A phase starts only when the previous one meets its exit criteria and the owner says go.
+- **Nothing is run on the VPS without the owner's explicit approval for that action.**
 
-| Milestone | Phases | Result |
+## Milestones
+
+| Milestone | Phase | Proves |
 |---|---|---|
-| Phase 0 | 0 | Audit done, CloudForge boundary and open decisions settled. No code. |
-| **Milestone 1: First application live** | 1–8 | The first milestone above. |
-| **Milestone 2: V1 complete** | 9–14 | Server overview with CloudForge coexistence, file manager, cron and queues, logs, backups (including off-server), monitoring. New PHP/Laravel applications no longer need a Jenkinsfile, Dockerfile or hand-written Nginx config. |
-| After V1 | 15–17 | DNS records for CloudOps hostnames, rollback and staging UI, multiple servers. |
-| CloudForge track | F1–F5 | Optional changes in the CloudForge repository, each approved separately. |
+| **M1 — The boundary holds** | 4 | A root agent can be reached safely from an unprivileged process: the read-only prerequisites call is allowed; unauthorized callers and every CloudForge-denied path are refused and audited. No privileged mutation exists |
+| **M2 — Panel ↔ agent** | 5–6 | Authenticated panel ↔ agent communication, then one allowlisted privileged operation |
+| **M3 — First deployment** | 7 | A throwaway Laravel application deployed from Git, with automatic rollback proven by breaking a release on purpose |
+| **V1 production-ready** | 8–13 | HTTPS, databases, workers and cron, logs and backups with a proven restore, the first real application, hardening |
 
 ## Definition of done (every phase)
 
 - Unit tests for all validation and business rules. Integration tests for every agent operation,
-  run on a disposable VM with the same OS family and architecture as the production VPS, never
-  first on production.
+  run on a disposable server with the production OS and architecture (Ubuntu 24.04, arm64). The
+  CloudOps server itself is disposable until Phase 12; from then on, destructive tests need a
+  separate VM.
 - Security reviewed for every new agent operation: parameters validated, ownership checked
-  (including the CloudForge deny list), nothing runs as root that comes from user input, audit
-  log entry written.
+  (including the CloudForge deny list), nothing that comes from user input runs as root, audit
+  entry written.
 - A canary secret is injected during tests and must not appear in any log, deployment output,
   audit entry, manifest or API response.
 - Docs 01–05 updated in the same change. New or changed decisions recorded in
   `02-architecture.md`.
 - The exit criteria below are demonstrated, not assumed.
 
-## Phase 0: Audit and decisions (current)
-
-- Confirm which server(s) CloudOps will run on and how each is registered in CloudForge.
-- Run `scripts/vps-audit.sh` on the VPS and fill in `03-infrastructure-audit.md`, together with the
-  CloudForge information listed there.
-- Settle the decisions marked Proposed, Open or Pending audit in `02-architecture.md`, including
-  the CloudForge boundary (D-02, D-16 to D-21), the panel stack, the panel database and the panel
-  access method.
-- Prepare a disposable test VM matching the production OS family and architecture (it can be
-  provisioned with CloudForge).
-
-**Exit:** audit recorded; decisions approved by the owner; explicit go-ahead to start Phase 1.
-
 ---
 
-## Milestone 1: First application live
+## Phase 0 — Decisions and prerequisites · *done 2026-10-08*
 
-### Phase 1: Foundation, authentication, security
+- Architecture, D-19 and its sub-decisions, panel access, panel database, backups, the 443
+  policy, the milestones and this phase order approved.
+- CloudOps server provisioned by CloudForge and audited (`CLOUDOPS-SERVER-BASELINE.md`); native
+  Nginx installed and port 80 opened by CloudForge.
 
-- Repository structure, panel skeleton, automated tests and linting.
-- Single owner account created from the command line during installation (no public sign-up).
-- Mandatory TOTP 2FA, rate-limited login, secure session settings.
-- Panel access restriction (Cloudflare Access, IP allowlist or localhost-only with an SSH tunnel).
-- Encrypted secret storage and panel audit log.
+**Exit:** met (`CLOUDOPS-V1-APPROVED-DECISIONS.md`).
 
-**Exit:** login is impossible without 2FA; secrets are encrypted at rest; the panel is unreachable
-from outside the chosen access method.
+## Phase 1 — Host bootstrap
 
-### Phase 2: VPS agent
+- `scripts/bootstrap-host.sh` (D-19): PHP 8.3 CLI + FPM + extensions, MySQL 8.0 with `root` on
+  `auth_socket` (no root password), Composer 2, Node.js 24 from NodeSource, 4 GiB swap. The distro
+  `php8.3-fpm` service is stopped and disabled.
+- The owner reviews it (`BOOTSTRAP.md`), runs `--dry-run`, approves, runs `--apply`.
 
-- Agent binary and `cloudops-agent.service`, Unix socket restricted to the panel user (checked
-  with the peer's credentials).
-- Operation framework: typed operations, validation, ownership checks, the CloudForge deny list,
-  audit log, long-running jobs with streamed and masked output.
-- `system.info`, `system.prerequisites` (host prerequisites contract), `manifest.write`.
-- Debian/Ubuntu and RHEL-family support, including SELinux detection (D-20).
-- Installer: checks prerequisites and stops if any is missing (it never installs packages; see
-  D-19), shows exactly what it will create, supports a dry run, is safe to run twice, and changes
-  nothing outside CloudOps-owned paths except the steps the owner approves.
+**Exit:** `--verify` passes; the before/after comparison shows `/etc/nginx` and the firewall
+unchanged, nothing on 443, no new non-loopback listener, and no CloudOps path or user created.
 
-**Exit:** the panel shows system information and the prerequisite status through the agent;
-unknown operations and invalid parameters are rejected (tests); operations on non-CloudOps and
-CloudForge-owned resources are refused (tests); every operation has an audit entry; the manifest
-contains no secrets (test).
+**Not in this phase:** `/srv/cloudops`, Linux users, PHP-FPM pools, databases, the agent, port 443.
 
-### Phase 3: Application management
+## Phase 2 — Repository, skeleton, CI · *in progress*
 
-- Application records (create, list, view, delete).
-- `app.create` / `app.delete`: Linux user `co-<slug>`, directory layout, permissions, SELinux
-  labels where enforcing.
+- Private GitHub repository with `panel/`, `agent/`, `contracts/`, `docs/`, `scripts/`; LF line
+  endings enforced.
+- CI: repository hygiene and ShellCheck on every change; Go and Laravel jobs ready for their code.
 
-**Exit:** creating and deleting an application on the test VM leaves nothing behind; deleting a
-user or directory not owned by CloudOps is refused.
+**Exit:** CI green on the private repository, with no application code.
 
-### Phase 4: PHP and runtime management
+## Phase 3 — Contracts
 
-- Detect the PHP versions installed by the infrastructure layer (Debian packages or Remi SCL).
-- CloudOps PHP-FPM masters per version (D-05), per-application pools and settings, version switch.
+- The agent **operation catalogue**: typed, versioned, explicitly finite (`02-architecture.md`
+  section 4).
+- The **deny list**: every CloudForge path, label and marker (`05-cloudforge-integration.md`
+  sections 6 and 11).
+- JSON Schemas: manifest, prerequisites, wire protocol (request and response envelopes, protocol
+  version, error codes).
+- Panel data model: a server identity from the first migration; application records with
+  `php_version` and a nullable `node_version`.
+- Conventions fixed here: PHP-FPM sockets `/run/cloudops/php/<ver>/<slug>.sock`; supported OS
+  Ubuntu 24.04 only (D-20).
 
-**Exit:** two applications on different PHP versions run side by side; reloading a CloudOps master
-during a request loop drops no requests and does not affect any other PHP-FPM service.
+**Exit:** catalogue, deny list and schemas reviewed and approved by the owner; a test per
+deny-list entry. **No privileged operation is implemented.**
 
-### Phase 5: Domains, Nginx and SSL
+## Phase 4 — Agent (M1)
 
-- `zz-cloudops.conf` include file, sites in `/etc/cloudops/nginx/sites/` (D-17), templates for PHP
-  and Laravel, atomic writes, `nginx -t` before every reload, automatic restore on failure, include
-  check on every operation.
-- Attach hostnames, verify they reach the server, refuse hostnames served by any other Nginx
-  configuration (CloudForge's included).
-- CloudOps' own Cloudflare token (D-21): zone listing, record inspection, Origin CA certificates
-  for proxied hostnames; Let's Encrypt HTTP-01 for DNS-only hostnames; renewal timer; force HTTPS;
-  real-IP snippet for proxied hostnames.
-- If D-14 requires an edge change, the owner carries it out in CloudForge first.
+- Go module; static binary for `linux/arm64`; `cloudops-agent.service` with `MemoryMax`,
+  `CPUQuota` and `TasksMax`.
+- Unix socket with **peer-credential authorization**; root-only, rotated audit log.
+- Read-only `system.prerequisites` (the host prerequisites contract, including "Ubuntu 24.04"),
+  `manifest.write` (secrets-free), deny-list enforcement.
+- Installer: checks the prerequisites and stops if any is missing (it never installs packages),
+  shows exactly what it will create, supports a dry run, is safe to run twice.
 
-**Exit:** a placeholder site is served over HTTPS on a real domain; an invalid configuration is
-never reloaded (test); CloudForge's sites keep working throughout, and a CloudForge Nginx save on
-the test VM leaves CloudOps sites intact (test).
+**Exit (= M1):** the agent runs as root under systemd; an unprivileged local client can call only
+the read-only prerequisites operation; the manifest contains no secrets (test); an unauthorized
+caller is refused; every CloudForge-denied path or operation is refused; each refusal is audited;
+unknown operations and invalid parameters are rejected (tests). **No privileged mutation exists.**
 
-### Phase 6: MySQL/MariaDB management
+## Phase 5 — Panel ↔ agent
 
-- Uses the MySQL/MariaDB server provided by the infrastructure layer (D-11, D-19) and the
-  `cloudops_admin` account with the documented limited privileges.
-- Create databases and users, change passwords, import and export, drop with typed confirmation.
-- Browser database client behind panel authentication.
+- The unprivileged `cloudops` Linux user: no sudo, no shell, in no root-equivalent group.
+- Socket `root:cloudops 0660`; protocol versioning; the PHP client library.
+- Laravel panel skeleton (Pint, PHPStan/Larastan, Pest); a single owner account created from the
+  command line (no public sign-up). Reachable only locally: no public hostname before Phase 8.
 
-**Exit:** the CloudOps admin account cannot read or change databases outside `co\_%` (test);
-application users can access only their own database.
+**Exit:** the panel user calls the agent; any other user is refused; both outcomes are audited.
 
-### Phase 7: Git deployment
+## Phase 6 — Application provisioning (M2)
 
-- Deploy keys and repository access check.
-- Release engine: fetch, shared links, atomic switch, cleanup, per-application lock, step logs,
-  deployment history.
-- Manual "Deploy now", and signed webhooks for GitHub and GitLab.
-- Plain PHP applications deploy end to end.
+- The first privileged operations, each allowlisted and tested: Linux user and group `co-<slug>`;
+  the `/srv/cloudops/apps/<slug>/` layout and permissions; a CloudOps-owned PHP-FPM master per
+  version (`cloudops-php8.3-fpm.service`, D-05) with per-application pools on
+  `/run/cloudops/php/<ver>/<slug>.sock`.
+- Nginx: sites in `/etc/cloudops/nginx/sites/` (D-17); the single `zz-cloudops.conf` include,
+  installed **once, after the owner's review**; atomic writes; `nginx -t` before every reload;
+  automatic restore on failure; include check on every operation; hostname conflict detection
+  across every `server_name` on the host, CloudForge's included.
 
-**Exit:** a push deploys a plain PHP application; webhooks with a bad or missing signature are
-rejected; a second deployment cannot run while one is in progress.
+**Exit (= M2):** a static page served over **HTTP** from a CloudOps site and pool; creating and
+deleting an application leaves nothing behind; deleting a user or directory CloudOps does not own
+is refused; an invalid Nginx configuration is never reloaded (test); reloading the CloudOps
+PHP-FPM master during a request loop drops no request.
 
-### Phase 8: Laravel deployment
+## Phase 7 — Laravel deployment and rollback (M3)
 
-- Creation-time operations, including generating `APP_KEY` once.
-- Deployment steps from `02-architecture.md` section 10: Composer, npm, `storage:link`, opt-in
-  migrations, `optimize`, deploy hooks, pre- and post-switch health checks, automatic revert.
-- The minimum a Laravel application needs to be deployed correctly: the scheduler entry and one
-  default queue worker, restarted on every deployment. Full management comes in Phase 11.
+- Release model: `releases/`, `shared/` (`.env`, `storage/`), atomic `current` switch, retention, a
+  per-application deployment lock, step logs with secrets masked (`02-architecture.md` section 10).
+- Deploy key per application and repository access check; manual "Deploy now"; signed webhooks
+  for GitHub and GitLab.
+- Composer and npm **as the application user**, with a per-application `COMPOSER_HOME`;
+  `storage:link`; `optimize`; opt-in migrations only; pre-switch and post-switch health checks;
+  automatic revert. `APP_KEY` generated once, at creation; never `key:generate`,
+  `migrate:fresh`, `migrate:reset` or `db:wipe` during a deployment.
 
-**Exit (= Milestone 1):** a real Laravel application is created from Git with domain, database and
-SSL; a push redeploys it automatically with the CloudForge desktop app closed; a release that
-fails its health check never goes live; a release that fails after the switch is reverted
-automatically; `APP_KEY` stays the same across deployments.
+**Exit (= M3):** a throwaway Laravel application deploys from Git; a release that fails its
+health check never goes live; a release that fails after the switch is reverted automatically
+(broken on purpose to prove it); webhooks with a bad or missing signature are rejected; a second
+deployment cannot run while one is in progress; `APP_KEY` stays the same across deployments.
 
----
+## Phase 8 — Domains, SSL, port 443
 
-## Milestone 2: V1 complete
+- Port 443 opened **once, through CloudForge**, never manually over SSH. If CloudForge would need
+  a code change to do it (F6), stop and ask first.
+- CloudOps' own narrow Cloudflare token (D-21), stored only in the agent configuration.
+  **Cloudflare Origin CA** certificates for proxied hostnames (key and CSR generated on the
+  server); **native `certbot`** for DNS-only hostnames; renewal on a CloudOps systemd timer; force
+  HTTPS; real-IP snippet for proxied hostnames.
+- A certificate exists **before** a proxied hostname goes live (zones are Full (strict), so an
+  origin without one returns 526).
+- The panel hostname: **Cloudflare Access** in front (D-26), and in the panel itself mandatory
+  TOTP 2FA and rate-limited login, all in place before the hostname is reachable.
 
-### Phase 9: Server overview and CloudForge coexistence
+**Exit:** a CloudOps hostname served over HTTPS with a valid origin certificate; the panel
+reachable only through Cloudflare Access and its own 2FA login; CloudForge's sites keep working
+throughout.
 
-Replaces the earlier "Reverse proxy" phase (D-02): proxy routes to containers stay in CloudForge.
+## Phase 9 — Database management
 
-- Read-only view of every hostname on the server and who owns it: CloudOps applications,
-  CloudForge sites (`cloudforge-*.conf`), other existing sites.
-- Periodic conflict scan (the same hostname in two places, missing `zz-cloudops.conf`, `nginx.conf`
-  no longer including `conf.d`).
-- "Requests for CloudForge" checklist: missing prerequisites, closed ports, PHP versions to
-  install, DNS records to create.
+- Create `cloudops_admin` with **`auth_socket` mapped to the OS root user** (no password),
+  privileges limited to `co\_%` databases (D-11). Never created by the bootstrap.
+- Switch the package-created **`debian-sys-maint`** account to `auth_socket`.
+- Operations: create database and user, rotate a password, import, export, drop (exact-name
+  confirmation). Credentials written to `shared/.env`, never logged.
 
-**Exit:** a hostname added to a CloudForge site after it was attached in CloudOps is reported; a
-removed include file is detected within one health-check interval.
+**Exit:** the admin account cannot read or change databases outside `co\_%` (test); application
+users reach only their own database; apart from the application users, no MySQL account can log
+in with a password; an export restored into a scratch database matches.
 
-### Phase 10: File manager
+## Phase 10 — Workers and cron
 
-- Browse, upload, download, edit, rename, move, delete, zip, unzip. Runs as the application user,
-  confined to the application directory.
+- Queue workers as systemd units per application, running as the application user with resource
+  limits; graceful restart after the `current` switch; worker count and queue names.
+- Scheduler entry per application in `/etc/cron.d/cloudops-<slug>`; custom cron jobs, always as
+  the application user.
 
-**Exit:** path traversal and symlink-escape attempts are refused (tests); large uploads respect
-the configured limits.
+**Exit:** a queued job is processed; a worker picks up new code after a deployment without
+dropping a job; jobs run as the application user; workers survive crashes.
 
-### Phase 11: Cron and queue workers
+## Phase 11 — Logs, monitoring, backups, restore
 
-- Custom cron jobs per application (run as the application user).
-- Worker count, queue names, Horizon, and other long-running Laravel processes such as Reverb
-  (with its WebSocket route on the application's own site).
+- Per-application Nginx and PHP-FPM logs with rotation; deployment logs, masked; agent audit-log
+  rotation; a log viewer that cannot read outside its application.
+- Monitoring: application health through the public hostname, worker status, certificate expiry,
+  and a disk-space floor below which a deployment is refused.
+- **Off-server** backups of each application's database and `shared/`, encrypted before they leave
+  the server, plus the panel's own state. Destination and key custody (D-23) are decided before
+  this phase. **A restore drill on a fresh server.**
 
-**Exit:** jobs run as the application user; workers survive crashes and restart on deployment.
+**Exit:** a backup taken, shipped off the server and **restored** into a working application;
+secrets are masked in every log view.
 
-### Phase 12: Logs
+## Phase 12 — First real Laravel application
 
-- Viewer for the Laravel log, Nginx access and error logs, PHP-FPM logs, worker logs and
-  deployment logs, with search, tail and masking.
+- The application chosen by the owner: repository, database and environment; deploy; hostname and
+  certificate; workers and cron; a backup immediately after.
 
-**Exit:** no log view can read outside its application; secrets are masked.
+**Exit:** a production application runs on CloudOps and redeploys from a push with the CloudForge
+desktop app closed. **From here on the server is no longer disposable.**
 
-### Phase 13: Backups
+## Phase 13 — Production hardening
 
-- Per-application backups of files, database and environment: on demand and scheduled, with
-  retention, download and one-click restore.
-- Off-server copies (Cloudflare R2 or another S3-compatible store), plus a backup of the CloudOps
-  panel state. Required in V1 because a CloudForge replace or destroy leaves an empty server.
+- Cloudflare Access policy reviewed; webhook signature, replay and rate-limit tests;
+  `open_basedir` per pool; resource limits on every CloudOps unit; periodic conflict scan
+  (hostnames, ports, the Nginx include); a documented and tested uninstall; scheduled restore
+  drills.
 
-**Exit:** a backup restored on a fresh test VM (as after a CloudForge replacement) produces a
-working application.
-
-If a production application goes live on CloudOps before Phase 13, this phase moves ahead of
-Phases 10–12.
-
-### Phase 14: Monitoring
-
-- Server CPU, memory, disk and load; application health through the public hostname; worker
-  status; certificate expiry; disk-space warnings; prerequisite and include checks.
-
-**Exit (= V1 complete):** every application created in CloudOps can be deployed, observed, backed
-up and restored without SSH and without the CloudForge desktop app.
+**Exit:** a hardening checklist with every item evidenced.
 
 ---
 
 ## After V1
 
-### Phase 15: DNS records for CloudOps hostnames
+Not scheduled in the approved V1 phases.
 
-Create and update A/AAAA/CNAME records for CloudOps hostnames, marked `Managed by CloudOps`, never
-touching records without that marker. Zone settings, cache, rules and purges stay in CloudForge.
-
-### Phase 16: Rollback and staging
-
-Rollback to any retained release from the UI. Staging copies of an application (own subdomain and
-database) with promotion to production.
-
-### Phase 17: Multiple servers
-
-Agent over mutually-authenticated TLS, enrollment tokens (installed through CloudForge, F5),
-applications placed per server.
-
-### Not yet scheduled
-
-- Importing existing applications into CloudOps (always an explicit owner action), for example a
-  Laravel application currently deployed by Jenkins in Docker.
-- Team members and per-application permissions.
-- More application types: static sites, WordPress, Node.js, Python.
-- Alert notifications.
-
----
+| Item | Notes |
+|---|---|
+| Multiple PHP versions | Version-aware from Phase 3; adding a version is additive |
+| Debian and RHEL-family servers, SELinux labelling | D-20: V1 is Ubuntu 24.04 only |
+| Server overview | Read-only view of every hostname on the server and who owns it; a "requests for CloudForge" checklist |
+| File manager | Confined to the application directory, running as the application user |
+| Browser database client | phpMyAdmin or Adminer behind panel authentication |
+| Horizon, Reverb and other long-running Laravel processes | |
+| Rollback to any retained release from the UI; staging copies | Automatic rollback is in Phase 7 |
+| DNS records for CloudOps hostnames | Marked `Managed by CloudOps`; DNS Edit added to the token only then |
+| Server metrics (CPU, memory, load) and alert notifications | |
+| Multiple servers | Agent over mutual TLS, enrolment tokens (F5) |
+| Team members, more application types, importing existing applications | Importing is always an explicit owner action |
 
 ## CloudForge track (optional, separate approvals)
 
-Changes in the CloudForge repository that make the integration tighter. None of them is required
-for CloudOps V1; each is proposed, reviewed and approved on its own. Details in
-`05-cloudforge-integration.md` section 7.4.
+Changes in the CloudForge repository. None is required for V1: opening 443 in Phase 8 is an
+ordinary CloudForge operation, not a change to CloudForge. Each item is proposed, reviewed and
+approved on its own; details in `05-cloudforge-integration.md` section 7.4.
 
 | # | Change in CloudForge | Useful from |
 |---|---|---|
-| F1 | Ansible profiles for the hosting stack: PHP versions and extensions, MySQL/MariaDB with `cloudops_admin`, Composer, Node/npm, CloudOps agent installation | Phase 2 (if D-19 chooses CloudForge) |
-| F2 | VPS Runtime reads the CloudOps manifest: CloudOps hostnames shown and protected, ports in connectivity checks, warning before replacing or destroying a server running CloudOps | Phase 9 |
-| F3 | Shared Nginx lock (`flock /run/lock/nginx-config.lock`) | Phase 5 |
-| F4 | Read-only `cloudops status --json` used over SSH | Phase 9 |
-| F5 | Agent enrollment through a profile variable | Phase 17 |
+| F1 | Promote `scripts/bootstrap-host.sh` to an Ansible profile. It must keep MySQL `root` on `auth_socket` and the distro `php8.3-fpm` disabled | After Phase 1 is proven |
+| F2 | VPS Runtime reads the CloudOps manifest; warning before replacing or destroying a server that runs CloudOps | Phase 11 |
+| F3 | Shared Nginx lock (`flock /run/lock/nginx-config.lock`) | Phase 6 |
+| F4 | Read-only `cloudops status --json` over SSH | After V1 |
+| F5 | Agent enrolment through a profile variable | After V1 (multiple servers) |
+| F6 | The Origin CA install path opens 80/443 as the Let's Encrypt path does | Phase 8, **only if** "Open required ports" cannot create the rule |

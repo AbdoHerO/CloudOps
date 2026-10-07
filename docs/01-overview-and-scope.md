@@ -126,10 +126,11 @@ records (in Cloudflare or CloudForge). Zone settings (SSL mode, HSTS, cache, rul
 stay with CloudForge. Later, CloudOps may create and update DNS records for its own hostnames,
 marked `Managed by CloudOps`, and never touches records it did not mark.
 
-### MySQL/MariaDB
+### MySQL
 Create a database and a dedicated user per application, change passwords, import and export
-`.sql` files, and open a database client in the browser (phpMyAdmin or Adminer, behind panel
-authentication). CloudOps never reads, modifies or drops databases it did not create.
+`.sql` files (V1 uses MySQL 8.0; MariaDB is not used). A database client in the browser
+(phpMyAdmin or Adminer, behind panel authentication) comes after V1. CloudOps never reads,
+modifies or drops databases it did not create.
 
 ### SSL
 Automatic certificates for every domain attached to an application, with a force-HTTPS option:
@@ -152,7 +153,8 @@ Every deployment keeps its full step-by-step log, with timing, exit status, the 
 and who started it. Secrets are masked in the log output.
 
 ### File management
-A browser file manager confined to the application's directory: browse, upload, download, edit
+*After V1 (approved roadmap, 2026-10-08).* A browser file manager confined to the application's
+directory: browse, upload, download, edit
 text files, rename, move, delete, zip and unzip. All file operations run as the application's
 Linux user and cannot escape its directory (no path traversal, no following symlinks outside).
 

@@ -12,7 +12,7 @@
 # Installs
 #   PHP 8.3 CLI + FPM + the extensions Laravel needs     Ubuntu's own repositories
 #   MySQL 8.0, loopback only                             Ubuntu's own repositories
-#   Node.js 22 LTS (build-time only)                     NodeSource, the ONLY repository added
+#   Node.js 24 LTS (build-time only)                     NodeSource, the ONLY repository added
 #   Composer 2 at /usr/local/bin/composer                official installer, signature checked
 #   A 4 GiB swap file, vm.swappiness = 10
 #
@@ -47,7 +47,7 @@ readonly EXPECTED_UNAME_ARCH="aarch64"
 # --- Runtime versions (approved decisions, sections 3-6) -------------------------------------
 readonly PHP_VERSION="8.3"
 readonly MYSQL_SERIES="8.0"
-readonly NODE_MAJOR="22"
+readonly NODE_MAJOR="24"            # LTS, supported until 2028-04-30 (owner decision 2026-10-08)
 readonly COMPOSER_MAJOR="2"
 
 # --- Swap (approved decisions, section 7) ---------------------------------------------------
@@ -59,8 +59,8 @@ readonly MIN_FREE_GIB=10            # free space required on / in addition to th
 # --- NodeSource: the only repository this script adds ---------------------------------------
 readonly NODESOURCE_URI="https://deb.nodesource.com/node_${NODE_MAJOR}.x"
 readonly NODESOURCE_KEY_URL="https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key"
-# Primary key fingerprint of "NSolid <nsolid-gpg@nodesource.com>", checked against the published
-# key on 2026-10-08. Any other key is refused.
+# Primary key fingerprint of "NSolid <nsolid-gpg@nodesource.com>", checked on 2026-10-08 against
+# the published key and against the signature of the node_24.x InRelease. Any other key is refused.
 readonly NODESOURCE_KEY_FPR="6F71F525282841EEDAF851B42F59B5F99B1BE0B4"
 readonly NODESOURCE_KEYRING="/etc/apt/keyrings/nodesource.gpg"
 readonly NODESOURCE_SOURCES="/etc/apt/sources.list.d/nodesource.sources"

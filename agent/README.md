@@ -19,6 +19,8 @@ approved decisions in `docs/CLOUDOPS-V1-APPROVED-DECISIONS.md`.
 - **The CloudForge deny list is enforced in code** (`docs/05-cloudforge-integration.md` sections 6
   and 11), and every entry has a test.
 - Builds as a single static binary: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0`.
+- **V1 supports Ubuntu 24.04 only** (D-20). The prerequisites check reports any other OS as
+  unsupported.
 
 ## First milestone (M1 — "the boundary holds")
 

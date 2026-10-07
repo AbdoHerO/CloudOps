@@ -89,7 +89,7 @@ its own marker and treats everything else as read-only.
 | Purpose | Infrastructure and server layer; container applications | Native PHP/Laravel hosting layer |
 | Runs | On demand, on the owner's Windows machine | Always on, on the VPS |
 | Owns | Cloud resources, VPS lifecycle, SSH access, host and provider firewalls, OS packages, the Nginx installation and `nginx.conf`, Docker, Jenkins, container applications and their routes and certificates, Cloudflare zone settings, the DNS records it marks | PHP/Laravel applications: Linux users, directories, PHP-FPM pools, their Nginx sites (in CloudOps' own directory), their certificates, databases and DB users on the MySQL server, Git deployments and releases, environment, workers, cron, logs, backups |
-| Proposed addition (needs owner approval and a CloudForge change) | Installing the hosting stack: PHP versions and extensions, MySQL/MariaDB server, Composer, Node/npm, and the CloudOps agent (D-19) | — |
+| Hosting stack (D-19, accepted 2026-10-08) | Only if the bootstrap is later promoted to an Ansible profile (F1, a separate approval) | — In V1 the **owner** installs PHP, MySQL, Composer and Node with `scripts/bootstrap-host.sh` |
 
 ## 6. Shared resources and ownership boundaries
 
@@ -107,13 +107,13 @@ allows.
 | Certificates for CloudForge hostnames (`/opt/cloudforge/certs`, `/etc/letsencrypt`) | CloudForge | CloudOps: never reads keys, renews or deletes them |
 | Certificates for CloudOps hostnames (`/etc/cloudops/certs`) | CloudOps | — |
 | Cloudflare zone settings (SSL mode, HSTS, cache, rules, purge) | CloudForge | CloudOps: read-only checks (for example "zone is Full (strict)") |
-| Cloudflare DNS records | Whoever marked them: `Managed by CloudForge` → CloudForge; `Managed by CloudOps` → CloudOps (Phase 15); unmarked → the owner | Neither product changes a record carrying the other's marker or no marker |
+| Cloudflare DNS records | Whoever marked them: `Managed by CloudForge` → CloudForge; `Managed by CloudOps` → CloudOps (after V1); unmarked → the owner | Neither product changes a record carrying the other's marker or no marker |
 | Docker engine, containers, Compose projects, networks | CloudForge | CloudOps: never runs Docker commands |
 | Jenkins | CloudForge | CloudOps: none |
 | PostgreSQL containers | CloudForge | CloudOps: none in V1 |
-| MySQL/MariaDB server (package, service, config) | CloudForge if D-19 is accepted, otherwise the owner | CloudOps: uses only its `cloudops_admin` account, limited to `co\_%` databases |
+| MySQL server (package, service, config) | The owner, through `scripts/bootstrap-host.sh` (D-19); CloudForge only if F1 is approved | CloudOps: uses only its `cloudops_admin` account (created by CloudOps in Phase 9, `auth_socket`), limited to `co\_%` databases |
 | Databases and users `co_*` | CloudOps | — |
-| PHP packages and extensions | CloudForge if D-19 is accepted, otherwise the owner | CloudOps: uses the installed binaries; never installs packages |
+| PHP packages and extensions | The owner, through `scripts/bootstrap-host.sh` (D-19); CloudForge only if F1 is approved | CloudOps: uses the installed binaries; never installs packages |
 | PHP-FPM masters `cloudops-php*-fpm` and their pools | CloudOps | Distro `php-fpm` services, if any, are left alone |
 | Linux users `co-*`, `cloudops` | CloudOps | Admin and SSH users belong to the owner and CloudForge |
 | systemd units `cloudops-*`, cron files `/etc/cron.d/cloudops-*` | CloudOps | Docker/Jenkins units and drop-ins belong to CloudForge |
@@ -178,22 +178,24 @@ contains secrets.
 | Native Nginx on the host, owning 80/443, with `nginx.conf` including `/etc/nginx/conf.d/*.conf` | CloudOps sites talk to PHP-FPM over Unix sockets, which a containerised Nginx cannot reach | `system.prerequisites` |
 | Ports 80 and 443 reachable (host and provider firewall) | Public traffic and HTTP-01 | Reachability check from the panel |
 | PHP CLI + FPM binaries for each version CloudOps will use, with the Laravel extensions | Runtime | `system.prerequisites` |
-| MySQL/MariaDB server listening on localhost, with a `cloudops_admin` account limited to `co\_%` | Application databases | `system.prerequisites` |
+| MySQL 8.0 server listening on localhost only | Application databases. `cloudops_admin` is **not** a host prerequisite: CloudOps creates it in Phase 9 | `system.prerequisites` |
 | Composer, Node.js/npm, Git, OpenSSL | Builds, deployments, certificates | `system.prerequisites` |
-| On SELinux-enforcing hosts: the policy tools needed to label CloudOps paths | Oracle Linux and other RHEL-family servers | `system.prerequisites` |
+| Ubuntu 24.04 LTS | V1 supports no other operating system (D-20) | `system.prerequisites` |
 
-Who prepares these is decision D-19: new CloudForge Ansible profiles (recommended) or a manual,
-documented setup. In both cases the CloudOps agent itself never installs packages.
+Who prepares these is decision D-19, accepted 2026-10-08: in V1, `scripts/bootstrap-host.sh`,
+reviewed and run manually by the owner; later possibly a CloudForge Ansible profile (F1). The
+CloudOps agent itself never installs packages.
 
 ### 7.4 Future interfaces (each needs a CloudForge change, approved separately)
 
 | # | Interface | Benefit |
 |---|---|---|
-| F1 | CloudForge Ansible profiles `php`, `mysql` and `cloudops-host` (agent binary, `cloudops` user, base directories, include file) | One tool installs the whole server; CloudOps stays purely application-level |
+| F1 | A CloudForge Ansible profile built from the proven `scripts/bootstrap-host.sh` (D-19, V1.x), keeping MySQL `root` on `auth_socket` and the distro `php8.3-fpm` disabled; possibly later a `cloudops-host` profile (agent binary, `cloudops` user, base directories, include file) | One tool installs the whole server; CloudOps stays purely application-level |
 | F2 | CloudForge VPS Runtime reads the CloudOps manifest | CloudOps hostnames shown as externally owned routes, their ports included in connectivity checks, CloudForge refuses to create a site for a CloudOps hostname, and a warning before a Pulumi replace or destroy of a server that runs CloudOps |
 | F3 | Shared Nginx lock: both take `flock /run/lock/nginx-config.lock` around write → test → reload | Removes the remaining race between the two products' Nginx changes |
 | F4 | Read-only `cloudops status --json` run over SSH | CloudForge, or a script, can query CloudOps without a network API |
 | F5 | Agent enrollment through a CloudForge profile variable | Multi-server CloudOps (section 13) |
+| F6 | The Origin CA certificate install path opens 80/443 through the same shared firewall builder as the Let's Encrypt path | On a Docker-free server, the only CloudForge certificate path that works would also open the port. Needed only if "Open required ports" cannot create the 443 rule in Phase 8 |
 
 ## 8. Authentication
 
@@ -201,7 +203,7 @@ documented setup. In both cases the CloudOps agent itself never installs package
   credentials are shared.
 - **External services use separate credentials per product.** CloudOps gets its own Cloudflare
   API token, restricted to the zones of CloudOps hostnames: Zone Read, DNS Read and SSL and
-  Certificates Edit (plus DNS Edit only from Phase 15). CloudOps uses its own per-application Git
+  Certificates Edit (plus DNS Edit only after V1). CloudOps uses its own per-application Git
   deploy keys, not CloudForge's GitHub token in Jenkins. Either token can be revoked without
   affecting the other product.
 - **CloudForge's SSH user has root.** The boundary is enforced by both products' ownership rules,
@@ -218,8 +220,9 @@ documented setup. In both cases the CloudOps agent itself never installs package
    pinned host key.
 2. **Base configuration** (CloudForge): native Nginx profile; Docker only if container
    applications will also run there; host firewall 80/443.
-3. **Hosting stack** (D-19): PHP versions and extensions, MySQL/MariaDB with `cloudops_admin`,
-   Composer, Node/npm, Git.
+3. **Hosting stack** (D-19, the owner with `scripts/bootstrap-host.sh`): PHP 8.3 and extensions,
+   MySQL 8.0, Composer, Node.js 24, Git, swap. (`cloudops_admin` is created later by CloudOps,
+   Phase 9.)
 4. **CloudOps installation** (owner-approved): prerequisite check, `cloudops` user and
    directories, agent and panel, the `zz-cloudops.conf` include, first manifest.
 5. **Applications** (CloudOps): create, deploy, operate.
@@ -243,7 +246,7 @@ checklist. The owner performs them in CloudForge.
 | A new or larger server | Infrastructure (Pulumi plan, preview, apply) |
 | Ports 80/443 open | VPS Runtime → Connectivity (host firewall); Firewall (provider rules) |
 | Native Nginx installed | Ansible → Nginx profile |
-| A PHP version, extension, MySQL/MariaDB server, Composer or Node | Ansible → hosting-stack profiles (F1, if D-19 is accepted), otherwise manual |
+| A PHP version, extension, MySQL server, Composer or Node | Not CloudForge in V1: the owner, with `scripts/bootstrap-host.sh` (D-19). A CloudForge profile only if F1 is approved |
 | Zone SSL mode Full (strict), Always Use HTTPS | Cloudflare → SSL/TLS |
 | A DNS record for a CloudOps hostname (V1) | Cloudflare → DNS editor |
 | A hostname released from a CloudForge site before CloudOps takes it | Nginx → remove the site |
@@ -280,9 +283,9 @@ checklist. The owner performs them in CloudForge.
 | Ports 80/443 closed in a provider security list | All sites unreachable | Monitoring | Request in CloudForge (Firewall) |
 | Package upgrade (CloudForge profile or OS updates) restarts PHP, Nginx or MySQL | Short interruption | Health checks | CloudOps units restart through systemd; prerequisites re-checked |
 | Server replaced or destroyed by Pulumi | All CloudOps applications, databases and panel state are lost | — | Restore from off-server backups onto the new server; follow the rule in section 9 |
-| Public IP changes (replacement) | CloudOps hostnames point to the old address | Monitoring | Owner updates DNS (CloudForge only updates records it marked); from Phase 15, CloudOps updates its own marked records |
+| Public IP changes (replacement) | CloudOps hostnames point to the old address | Monitoring | Owner updates DNS (CloudForge only updates records it marked); after V1, CloudOps updates its own marked records |
 | CloudForge Runtime switched to `managed` | None: it only changes Docker networks it labelled | — | — |
-| SELinux denial after a policy or label change (RHEL-family) | Requests or deployments fail | Agent and audit logs | Agent re-applies labels on CloudOps paths only |
+| SELinux denial after a policy or label change (RHEL-family; after V1 only, V1 is Ubuntu) | Requests or deployments fail | Agent and audit logs | Agent re-applies labels on CloudOps paths only |
 
 ## 13. Future multi-server architecture
 

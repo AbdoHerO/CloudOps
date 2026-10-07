@@ -44,7 +44,7 @@ reverse-proxy routes, stay with CloudForge (decision D-02).
 | **Host services** | their own users | Nginx, PHP, MySQL/MariaDB, systemd, cron. Installed and upgraded by the infrastructure layer (CloudForge or a documented manual setup, D-19), shared with existing applications. |
 | **CloudForge** (external) | owner's Windows machine | Infrastructure layer. Not called by CloudOps at runtime; see `05-cloudforge-integration.md`. |
 
-Proposed stack (decision D-13, to confirm before Phase 1): the panel in Laravel, the agent as a
+Stack (decision D-13, accepted 2026-10-08): the panel in Laravel, the agent as a
 single static Go binary. A separate binary means the agent does not depend on the PHP runtime it
 manages, and it stays small enough to review.
 
@@ -86,9 +86,10 @@ Rules:
 
 ### Panel access
 
-- The panel is never exposed without protection. V1 options, chosen in Phase 1: Cloudflare Access
-  in front of the panel domain, or an IP allowlist in the panel's Nginx site, or bound to
-  `127.0.0.1` and reached through an SSH tunnel.
+- The panel is never exposed without protection. **Chosen (D-26, 2026-10-08): Cloudflare Access**
+  in front of the panel domain (Internet → Cloudflare → Cloudflare Access → panel). The panel's own
+  authentication and authorization still apply behind it. The panel gets no public hostname before
+  Phase 8.
 - Panel login always requires 2FA (TOTP). Sessions expire. Login attempts are rate-limited.
 - The webhook endpoint is the only public route. It is served on a separate path that bypasses the
   panel's access restriction, accepts `POST` only, verifies the provider signature
@@ -113,7 +114,7 @@ Adding an operation means updating this table in the same change.
 | Deployments | `deploy.run`, `deploy.cancel`, `deploy.revert` |
 | Workers and cron | `worker.write`, `worker.restart`, `cron.write` |
 | Logs | `logs.read` (application, Nginx and PHP-FPM logs of one application) |
-| Files (Phase 10) | `files.list`, `files.read`, `files.write`, `files.move`, `files.delete`, `files.archive`, `files.extract` |
+| Files (after V1) | `files.list`, `files.read`, `files.write`, `files.move`, `files.delete`, `files.archive`, `files.extract` |
 
 Long operations (`app.create`, `deploy.run`, `db.import`, `cert.issue`) run as jobs. The agent
 streams their output to the panel, with secrets masked.
@@ -132,7 +133,7 @@ anything that does not match.
 | Application directory | `/srv/cloudops/apps/<slug>/` |
 | Linux user and group | `co-<slug>` |
 | Nginx sites | `/etc/cloudops/nginx/sites/<slug>.conf`, **outside `/etc/nginx`** (D-17), loaded by one entry file `/etc/nginx/conf.d/zz-cloudops.conf` |
-| PHP-FPM | Separate CloudOps master per PHP version: `cloudops-php<ver>-fpm.service`, config under `/etc/cloudops/php/<ver>/`, sockets `/run/cloudops/php/<slug>.sock` |
+| PHP-FPM | Separate CloudOps master per PHP version: `cloudops-php<ver>-fpm.service`, config under `/etc/cloudops/php/<ver>/`, sockets `/run/cloudops/php/<ver>/<slug>.sock` |
 | Databases and DB users | `co_<slug>` (hyphens become underscores) |
 | systemd units | `cloudops-*.service`, `cloudops-*.timer` |
 | Cron | `/etc/cron.d/cloudops-<slug>` |
@@ -140,7 +141,7 @@ anything that does not match.
 | Agent config and secrets | `/etc/cloudops/agent.yaml` (root, 0600) |
 | Manifest | `/var/lib/cloudops/manifest.json` (0644, no secrets) |
 | Logs | `/var/log/cloudops/` and `/srv/cloudops/apps/<slug>/logs/` |
-| Cloudflare DNS records (Phase 15) | Records whose comment is `Managed by CloudOps` |
+| Cloudflare DNS records (after V1) | Records whose comment is `Managed by CloudOps` |
 
 Resources owned by CloudForge (`cloudforge-*` Nginx sites, `/opt/cloudforge`,
 `/var/lib/cloudforge`, `io.cloudforge.*`/`com.cloudforge.*` Docker resources, Jenkins, firewall
@@ -190,26 +191,32 @@ Coexistence rules:
 └── .ssh/                             deploy key (mode 0700, private key 0600)
 ```
 
-The Nginx user (`www-data` on Debian/Ubuntu, `nginx` on RHEL-family systems such as Oracle Linux)
-is added to each application's group so it can read static files. No application user can read
+The Nginx user (`www-data`) is added to each application's group so it can read static files. No application user can read
 another application's directory.
 
-### Operating-system family (D-20, pending audit)
+### Operating system (D-20)
 
-CloudForge supports both Debian/Ubuntu and RHEL-family servers, and the server it built for
-HanoutPlus runs Oracle Linux 9 on ARM. The agent therefore supports both:
+**V1 supports Ubuntu 24.04 LTS only** (owner decision, 2026-10-08). The CloudOps server runs
+Ubuntu 24.04 on ARM64 with AppArmor and no SELinux. The agent's prerequisites check reports any
+other distribution or release as unsupported.
 
-| | Debian/Ubuntu | RHEL-family (Oracle Linux, Rocky, Alma) |
-|---|---|---|
-| Multiple PHP versions | `ondrej/php` packages, binaries `php8.3`, `/usr/sbin/php-fpm8.3` | Remi "SCL" packages, binaries under `/opt/remi/php83/root/` |
-| Nginx user | `www-data` | `nginx` |
-| Firewall (owned by CloudForge) | usually ufw | usually firewalld |
-| SELinux | normally absent | usually **enforcing**: the agent labels CloudOps paths (application files read-only for Nginx, `storage/` and `tmp/` writable, sockets in `/run/cloudops`) using CloudOps-specific file-context rules only, and never changes booleans or policy that CloudForge or the owner manage |
+| | Ubuntu 24.04 (V1) |
+|---|---|
+| PHP | Ubuntu's own packages, binaries `php8.3` and `/usr/sbin/php-fpm8.3`. V1 ships PHP 8.3 only; further versions later, behind the same version-aware paths. No PPA in V1 |
+| Nginx user | `www-data` |
+| Firewall (owned by CloudForge) | nftables through `iptables-nft` |
+| Mandatory access control | AppArmor, stock profiles; CloudOps adds none in V1 |
+
+Debian and RHEL-family servers (Oracle Linux, Rocky, Alma, with SELinux labelling of CloudOps
+paths) come after V1, behind the same interfaces. CloudForge supports those families, but no
+CloudOps server runs them.
 
 ### PHP-FPM
 
-- One pool per application, running as `co-<slug>`, listening on `/run/cloudops/php/<slug>.sock`
-  (owned by the Nginx user, mode 0660).
+- One pool per application, running as `co-<slug>`, listening on
+  `/run/cloudops/php/<ver>/<slug>.sock` (owned by the Nginx user, mode 0660). The PHP version is
+  part of the path (approved 2026-10-08), so two pools of the same application on different
+  versions can exist side by side while it switches.
 - Pools belong to a CloudOps-owned PHP-FPM master for that PHP version
   (`cloudops-php8.3-fpm.service` and so on). It uses the PHP packages installed on the host but has
   its own configuration, so its reloads never affect existing PHP-FPM services.
@@ -222,8 +229,10 @@ HanoutPlus runs Oracle Linux 9 on ARM. The agent therefore supports both:
 - `open_basedir` is limited to the application directory and its `tmp/`.
 - PHP extensions are installed per PHP version for the whole server. They cannot be chosen per
   application.
-- Changing an application's PHP version moves its pool to the other CloudOps master. Both masters
-  are reloaded gracefully.
+- Changing an application's PHP version moves its pool to the other CloudOps master: the new pool
+  starts on its own socket, the Nginx site is switched to it, then the old pool is removed. Both
+  masters are reloaded gracefully. (V1 installs PHP 8.3 only, so this applies from the second
+  version on.)
 
 ### Nginx site (PHP and Laravel)
 
@@ -246,7 +255,7 @@ manager and Jenkins domain automation write `/etc/nginx/conf.d/cloudforge-<domai
 lists those routes read-only, so the owner sees every hostname on the server in one place, and
 refuses to attach any of their hostnames (decision D-02).
 
-## 7. Ports 80/443 (edge ownership) — Pending audit
+## 7. Ports 80/443 (edge ownership) — resolved 2026-10-08: scenario A (D-14)
 
 Only one process can own ports 80 and 443. CloudOps sites talk to PHP-FPM over Unix sockets, so
 they need **native Nginx on the host**. That is also CloudForge's default model (Ansible Nginx
@@ -288,23 +297,28 @@ agent never takes over the ports by itself.
   the agent configuration. It is used to list zones for the domain picker, to inspect a hostname's
   record and proxy state, and to create Origin CA certificates. **CloudOps never changes zone
   settings** (SSL mode, HSTS, cache, rules, purge); those belong to CloudForge. In V1 the owner
-  creates DNS records. From Phase 15, CloudOps may manage records for its own hostnames, marked
+  creates DNS records. After V1, CloudOps may manage records for its own hostnames, marked
   `Managed by CloudOps`, never touching records without that marker.
 
 ## 9. Databases
 
-- One MySQL/MariaDB server on the host, listening on localhost (decision D-11, **Pending
-  audit**). CloudForge does not manage MySQL today, and MySQL inside an application's own Compose
+- One MySQL 8.0 server on the host, listening on localhost (decision D-11, accepted 2026-10-08). CloudForge does not manage MySQL today, and MySQL inside an application's own Compose
   stack (for example HanoutPlus) is private to that application and never used by CloudOps. The
-  server is installed and upgraded by the infrastructure layer (D-19); CloudOps only uses it.
+  server is installed and upgraded by the infrastructure layer (D-19: `scripts/bootstrap-host.sh`);
+  CloudOps only uses it.
 - The agent connects with a dedicated account, `cloudops_admin`. Its privileges are limited to
   creating users and to databases named `co\_%`, with grant rights only on those databases. It
-  cannot read or change any other database.
+  cannot read or change any other database. **It is created by CloudOps in Phase 9, never by the
+  bootstrap, and authenticates with `auth_socket` mapped to the OS `root` user**: only the root
+  agent can use it, and it has no password to store or leak (approved 2026-10-08).
+- MySQL `root` stays on Ubuntu's default `auth_socket` and is never used for application
+  operations. The `debian-sys-maint` account that the `mysql-server` package creates with a
+  password is switched to `auth_socket` in Phase 9 (approved 2026-10-08).
 - Each application gets its own database `co_<slug>` and user `co_<slug>`, with privileges on that
   database only, connecting from `localhost`. Passwords are generated by the agent.
 - Import and export run with the application's own database user.
 - A browser database client (phpMyAdmin or Adminer) is served only behind panel authentication
-  (Phase 6).
+  (after V1: not part of the approved V1 phases).
 - MySQL keeps listening on localhost only. If the audit shows it listening publicly, that is
   reported to the owner. CloudOps does not change it.
 
@@ -388,7 +402,7 @@ Why this order differs from a simple "health check, then switch" list:
 
 - **Automatic:** a failed post-switch health check returns `current` to the previous release.
 - **Manual:** `deploy.revert` points `current` to any retained release (exposed in the UI in
-  Phase 16). Releases are self-contained, so the switch is instant.
+  a later version, after V1). Releases are self-contained, so the switch is instant.
 - **Databases are never rolled back.** Migrations run before the switch while the previous release
   is still serving, so they must be backward-compatible with it (add columns and tables first,
   remove old ones in a later deployment). The panel warns about this when migrations are enabled.
@@ -404,11 +418,11 @@ failure, clean up. The document root is configurable (`/` or `public/`).
 
 - **Queue workers** (decision D-08): systemd template units `cloudops-<slug>-worker@<n>.service`,
   running `php<ver> artisan queue:work` (or Horizon) as `co-<slug>` from `current`, with
-  `Restart=always`, memory and CPU limits, and logs in the journal. Phase 8 provides one default
-  worker. Phase 11 adds the number of workers, queue names and Horizon.
+  `Restart=always`, memory and CPU limits, and logs in the journal. Phase 10 provides one default
+  worker per application, then the number of workers and queue names. Horizon comes after V1.
 - **Scheduler**: `/etc/cron.d/cloudops-<slug>` runs `php<ver> artisan schedule:run` every minute as
   `co-<slug>` in `current`.
-- **Custom cron jobs** (Phase 11): stored in the same file, executed as `co-<slug>` with the
+- **Custom cron jobs** (Phase 10): stored in the same file, executed as `co-<slug>` with the
   application directory as the working directory. Never as root.
 
 ## 12. Secrets
@@ -417,13 +431,14 @@ failure, clean up. The document root is configurable (`/` or `public/`).
 |---|---|---|
 | Application `.env` values | Panel database (encrypted) and `shared/.env` (mode 0600) | Panel, application user |
 | Application database passwords | Panel database (encrypted) and `.env` | Panel, application user |
-| MySQL admin credentials | `/etc/cloudops/agent.yaml` | Agent (root) only |
+| MySQL admin (`cloudops_admin`) | **None**: `auth_socket`, usable only by the root agent | — |
 | Cloudflare API token | `/etc/cloudops/agent.yaml` | Agent (root) only |
 | Deploy keys (private) | `/srv/cloudops/apps/<slug>/.ssh/` | Application user only. Never leaves the server; the panel only sees the public key. |
 | Webhook secrets | Panel database (encrypted) | Panel |
 | Panel encryption key | `/etc/cloudops/panel.key` | Panel user only |
 
-Server-level secrets (MySQL admin, Cloudflare) are never sent to the panel (decision D-12).
+Server-level secrets (the Cloudflare token) are never sent to the panel (decision D-12). The MySQL
+admin account has no secret at all.
 Secrets are masked in the UI by default, and never written to logs, deployment output, audit
 entries, error messages or API responses.
 
@@ -441,8 +456,8 @@ entries, error messages or API responses.
 | D-08 | Queue workers run as systemd units, not under Supervisor. | Proposed | systemd is always present, restarts processes, enforces resource limits and keeps logs. Nothing extra to install. |
 | D-09 | Deployments do not reload PHP-FPM; Nginx passes `$realpath_root`. | Proposed | Each release has distinct paths, so OPcache cannot serve old code, and no reload can interrupt requests. |
 | D-10 | **Revised:** Cloudflare Origin CA for proxied hostnames, Let's Encrypt HTTP-01 for DNS-only hostnames; certificates and ACME state owned by CloudOps; renewal on the server. | **Accepted 2026-10-08** (Origin CA default; native `certbot` for the Let's Encrypt fallback) | Same method CloudForge already uses for proxied hostnames; no DNS write permission needed; renewal does not depend on a desktop app; never touches CloudForge's certificates. |
-| D-11 | One MySQL/MariaDB server on the host, installed by the infrastructure layer; CloudOps' admin account is limited to `co\_%` databases. | **Accepted 2026-10-08**: MySQL 8.0 from Ubuntu's repositories; MariaDB not used in V1. Who creates the admin account: conflict C-3 | Existing databases, including those inside application containers, are out of CloudOps' reach by design. |
-| D-12 | Server-level secrets (MySQL admin, Cloudflare token) live only in the agent configuration. | Proposed | The panel never holds credentials that reach beyond one application. |
+| D-11 | One MySQL/MariaDB server on the host, installed by the infrastructure layer; CloudOps' admin account is limited to `co\_%` databases. | **Accepted 2026-10-08**: MySQL 8.0 from Ubuntu's repositories; MariaDB not used in V1. `cloudops_admin` is created by CloudOps in Phase 9 with `auth_socket` | Existing databases, including those inside application containers, are out of CloudOps' reach by design. |
+| D-12 | Server-level secrets (MySQL admin, Cloudflare token) live only in the agent configuration. | Proposed. Since 2026-10-08 the MySQL admin has no password (`auth_socket`), so the Cloudflare token is the only such secret | The panel never holds credentials that reach beyond one application. |
 | D-13 | Panel in Laravel; agent as a Go binary. Panel database to be chosen in Phase 0 (SQLite keeps the panel independent of the MySQL server it manages). | **Accepted 2026-10-08**; panel database: MySQL on the same server, separate database and credentials (D-27) | The owner works in Laravel. A Go agent is one small binary that does not depend on the PHP it manages. |
 | D-14 | Which process owns ports 80/443, and the plan if it is not host Nginx (section 7). CloudOps requires native host Nginx. | **Resolved 2026-10-08**: scenario A, native Nginx installed by CloudForge owns port 80 (`CLOUDOPS-V1-ROADMAP.md`, current state) | Depends on what runs on the VPS today. Any change to the edge is done through CloudForge. |
 | D-15 | Base directory `/srv/cloudops/`. | Pending audit | Must not collide with existing paths. |
@@ -450,8 +465,8 @@ entries, error messages or API responses.
 | D-17 | CloudOps Nginx sites live in `/etc/cloudops/nginx/sites/`, outside `/etc/nginx`, loaded by one include file. | **Accepted 2026-10-08** | CloudForge's Nginx rollback and backup restore replace the whole `/etc/nginx` tree; files outside it cannot be deleted by those restores. |
 | D-18 | CloudOps never depends on CloudForge at runtime; integration is through ownership markers, a host prerequisites contract and a read-only manifest on the server. | **Accepted 2026-10-08** | CloudForge has no API and runs only when its desktop app is open; webhooks and renewals must work without it. |
 | D-19 | Who installs the hosting stack (PHP versions and extensions, MySQL/MariaDB, Composer, Node/npm, the CloudOps agent): **recommended:** new CloudForge Ansible profiles (a CloudForge change, approved separately); **alternative:** a documented manual setup. The CloudOps agent never installs packages. | **Accepted 2026-10-08, phased hybrid**: V1 uses `scripts/bootstrap-host.sh`, reviewed and run manually by the owner; V1.x may promote it to a CloudForge Ansible profile (F1). The agent never installs packages | Package installation is infrastructure; keeping it in one tool avoids two package managers of record. |
-| D-20 | The agent supports Debian/Ubuntu and RHEL-family servers, including SELinux labelling of CloudOps paths. | Pending audit | CloudForge supports both families, and the HanoutPlus server runs Oracle Linux 9 on ARM. |
-| D-21 | Separate Cloudflare API token for CloudOps (Zone Read, DNS Read, SSL and Certificates Edit; DNS Edit only from Phase 15). CloudOps never changes zone settings. | **Accepted 2026-10-08** (narrow token, dedicated to CloudOps) | Least privilege, independent revocation, no overlap with CloudForge's zone management. |
+| D-20 | The agent supports Debian/Ubuntu and RHEL-family servers, including SELinux labelling of CloudOps paths. | **Accepted 2026-10-08 as amended: V1 supports Ubuntu 24.04 only**; Debian and RHEL-family after V1 | CloudForge supports both families, and the HanoutPlus server runs Oracle Linux 9 on ARM. |
+| D-21 | Separate Cloudflare API token for CloudOps (Zone Read, DNS Read, SSL and Certificates Edit; DNS Edit only after V1). CloudOps never changes zone settings. | **Accepted 2026-10-08** (narrow token, dedicated to CloudOps) | Least privilege, independent revocation, no overlap with CloudForge's zone management. |
 
 A decision changes status only with the owner's approval, recorded here with the date.
 

@@ -4,11 +4,22 @@
 |---|---|
 | **Script** | [`scripts/bootstrap-host.sh`](../scripts/bootstrap-host.sh), version 1.0.0 |
 | **Decision** | D-19, phased hybrid (approved 2026-10-08): the owner reviews and runs it manually; the CloudOps agent never installs packages; CloudForge is not modified |
+| **Revision** | 2026-10-08, second approval: **Node.js 24** (was 22); MySQL `root` on `auth_socket` and stopping the distro `php8.3-fpm` **approved** |
 | **Target** | `always-free-arm` (51.170.131.166), Ubuntu 24.04 ARM64, 2 OCPU, 12 GB, 191 GB free |
-| **Status** | **NOT EXECUTED.** Not copied to the server, not dry-run there. Execution needs the owner's explicit approval |
+| **Status** | **NOT EXECUTED.** Not copied to the server, not dry-run there. The next step, `--dry-run`, needs the owner's explicit approval |
 
 This document answers the ten questions the approval asks before any change to the VPS (§1–§10),
 then gives the run procedure and the rollback for each step.
+
+## 0. What the bootstrap never changes
+
+| Never changed | How the script guarantees it |
+|---|---|
+| **`/etc/nginx`** (CloudForge-owned) | No step writes there, and no Nginx package is installed or upgraded: the plan guard aborts **before any install** if apt would touch an `nginx*` package. Every file and symlink under `/etc/nginx` is hashed before and after; any difference fails the run |
+| **Firewall rules** | The only firewall commands in the script are read-only listings: `nft -s list ruleset` (or `iptables-save` where nft is absent). No `ufw`, no `firewall-cmd`, no rule added or removed. The ruleset is compared before and after; any difference fails the run |
+| **Port 443** | Nothing is configured to listen on it and no rule opens it. Checked in preflight, in verification, and in the before/after comparison |
+| **CloudOps application paths** | `/srv/cloudops`, `/etc/cloudops`, `/var/lib/cloudops`, `/var/log/cloudops`, `/run/cloudops`, `/etc/nginx/conf.d/zz-cloudops.conf` and the `cloudops`/`co-*` users are never created. Their absence is recorded before and after; any appearance fails the run |
+| **Application data** | None exists on this server, and the script creates none: no database, no database user, no application directory. MySQL is installed empty (its system schemas only). The only thing the script deletes is its own temporary directory; files it manages are replaced atomically and any previous version is kept in the run directory; the plan guard aborts if apt would remove a package |
 
 ---
 
@@ -34,7 +45,7 @@ hash of the reviewed commit** (`sha256sum scripts/bootstrap-host.sh`).
 | 2 | Swap file, fstab entry, swappiness | `/swapfile`, `/etc/fstab`, sysctl drop-in |
 | 3 | NodeSource repository (key verified first) | three apt files |
 | 4 | `apt-get update` | apt lists |
-| 5 | Version gates: PHP 8.3.x, MySQL 8.0.x, nodejs 22.x from NodeSource | — (aborts before install if any fails) |
+| 5 | Version gates: PHP 8.3.x, MySQL 8.0.x, nodejs 24.x from NodeSource | — (aborts before install if any fails) |
 | 6 | Simulate the install, refuse forbidden changes, then install | packages |
 | 7 | Stop and disable the distro `php8.3-fpm.service` | systemd state |
 | 8 | Composer, installer run as `nobody` | `/usr/local/bin/composer` |
@@ -43,9 +54,12 @@ hash of the reviewed commit** (`sha256sum scripts/bootstrap-host.sh`).
 
 ## 2. Exact packages it installs
 
-From the read-only `apt-get -s install --no-install-recommends` run on the server on 2026-10-08
-(non-root, nothing written). `--apply` refreshes the package lists first, so **patch versions may be
-newer**; the version gates guarantee the series.
+From the read-only `apt-get -s install --no-install-recommends` run on the server (non-root,
+nothing written), done twice on 2026-10-08 with identical results. `nodejs` cannot be simulated
+before its repository exists, so it comes from NodeSource's arm64 index; all its dependencies
+(`libc6`, `libgcc-s1`, `libstdc++6`, `python3`, `ca-certificates`) are already installed, so it adds
+no other package. `--apply` refreshes the package lists first, so **patch versions may be newer**;
+the version gates guarantee the series.
 
 **Requested** (`--no-install-recommends`, so nothing is pulled in by Recommends):
 
@@ -69,7 +83,7 @@ newer**; the version gates guarantee the series.
 | Ubuntu | `libmecab2` | 0.996-14ubuntu4 |
 | Ubuntu | `libprotobuf-lite32t64` | 3.21.12-8.2ubuntu0.3 |
 | Ubuntu | `libzip4t64` | 1.7.3-1.1ubuntu2 |
-| NodeSource | `nodejs` | 22.23.3-1nodesource1 (newest 22.x for arm64) |
+| NodeSource | `nodejs` | 24.21.0-1nodesource1 (newest 24.x for arm64; bundles npm) |
 | **Upgraded** | `libevent-core-2.1-7t64` | 2.1.12-stable-9ubuntu2.1 → **9ubuntu2.2** (security update; required by `libevent-pthreads` at the same version) |
 
 Skipped Recommends: `libhtml-template-perl`, `mecab-ipadic-utf8` (Japanese full-text parser).
@@ -92,7 +106,7 @@ Jenkins, PostgreSQL, Apache, MariaDB, NodeSource's `nsolid`.
 
 | | |
 |---|---|
-| Repository | `https://deb.nodesource.com/node_22.x` `nodistro` `main`, **arm64 only** |
+| Repository | `https://deb.nodesource.com/node_24.x` `nodistro` `main`, **arm64 only** |
 | Signing key | `/etc/apt/keyrings/nodesource.gpg`, accepted only if it is exactly one key with fingerprint **`6F71 F525 2828 41EE DAF8 51B4 2F59 B5F9 9B1B E0B4`** ("NSolid &lt;nsolid-gpg@nodesource.com&gt;") |
 | Source file | `/etc/apt/sources.list.d/nodesource.sources` (deb822, `Signed-By` the key above) |
 | Pin | `/etc/apt/preferences.d/nodesource-cloudops`: `nodejs` from NodeSource at priority 600; **every other NodeSource package at −1 (never installable)** |
@@ -100,15 +114,19 @@ Jenkins, PostgreSQL, Apache, MariaDB, NodeSource's `nsolid`.
 NodeSource's `curl … | bash` setup script is **not** used: the script writes these three files
 itself, so nothing downloaded is executed as root.
 
-arm64 verified on 2026-10-08: the repository's `Release` lists `arm64`, and its arm64 index
-contains `nodejs` up to 22.23.3. The dry run re-checks both on the server.
+Verified on 2026-10-08: the `node_24.x` `InRelease` carries a good signature from that same key;
+its `Release` lists `arm64`; its arm64 index contains `nodejs` up to 24.21.0. The dry run
+re-checks the key, the architecture and the newest version on the server.
+
+Why 24: Node.js 22 reaches end-of-life on 2027-04-30; Node.js 24 is supported until 2028-04-30
+(Node.js release schedule). Owner decision, 2026-10-08.
 
 ## 4. Services
 
 | Service | Action |
 |---|---|
 | `mysql.service` | **Enabled and started** — by the `mysql-server-8.0` package itself |
-| `php8.3-fpm.service` | Enabled and started by its package, then **stopped and disabled by the script.** CloudOps runs its own PHP-FPM masters (D-05); the distro master is not the CloudOps runtime and nothing on this server uses it. **Not masked**: masking can make the package's maintainer script fail during unattended upgrades. `--verify` (and later the agent's prerequisites check) report it if it is ever running again. Whether a future `php8.3-fpm` security upgrade would re-start a disabled unit was **not verified** in its maintainer script |
+| `php8.3-fpm.service` | Enabled and started by its package, then **stopped and disabled by the script** (approved 2026-10-08). CloudOps runs its own PHP-FPM masters (D-05); the distro master is not the CloudOps runtime and nothing on this server uses it. **Not masked**: masking can make the package's maintainer script fail during unattended upgrades. `--verify` (and later the agent's prerequisites check) report it if it is ever running again. Whether a future `php8.3-fpm` security upgrade would re-start a disabled unit was **not verified** in its maintainer script |
 | `phpsessionclean.timer` | Enabled by `php-common` (removes expired sessions from PHP's default session directory). Harmless; left as is |
 | AppArmor | `mysql-server-8.0` loads its `usr.sbin.mysqld` profile in enforce mode |
 | **Everything else** | Not enabled, disabled, started, stopped or restarted. During apt, `needrestart` is set to list-only (`NEEDRESTART_MODE=l`, `NEEDRESTART_SUSPEND=1`); the end of the run lists services using upgraded libraries **without restarting them**. Nginx and sshd are never touched. **No reboot** |
@@ -168,8 +186,9 @@ decisions §10: it is opened through CloudForge at Phase 8). The stateless nftab
 
 | | |
 |---|---|
-| MySQL `root` | Keeps Ubuntu's default **`auth_socket`** login: only the OS root user can log in as MySQL root, and **no root password exists**. *This deviates from the roadmap's wording ("a generated root password") — see conflict C-4 in `CLOUDOPS-V1-APPROVED-DECISIONS.md`* |
-| `debian-sys-maint` | **Created by the `mysql-server-8.0` package itself**, not by the script: a full-privilege account (`GRANT ALL ON *.* WITH GRANT OPTION`) whose 16-character password is generated with Perl's non-cryptographic `rand()` and written to `/etc/mysql/debian.cnf` (root:root 0600). The script checks that file's owner and mode and never reads it. Hardening proposed for Phase 9: switch the account to `auth_socket` (fact D.2) |
+| MySQL `root` | Keeps Ubuntu's default **`auth_socket`** login: only the OS root user can log in as MySQL root, and **no root password exists** — none is generated or stored. **Approved 2026-10-08** (conflict C-4) |
+| `debian-sys-maint` | **Created by the `mysql-server-8.0` package itself**, not by the script: a full-privilege account (`GRANT ALL ON *.* WITH GRANT OPTION`) whose 16-character password is generated with Perl's non-cryptographic `rand()` and written to `/etc/mysql/debian.cnf` (root:root 0600). The script checks that file's owner and mode and never reads it. **Approved: switched to `auth_socket` in Phase 9** — not by this script |
+| `cloudops_admin` | **Not created by this script.** Created by CloudOps in Phase 9, with `auth_socket` (approved 2026-10-08) |
 | Output | No `set -x`. apt, dpkg and installer output carry no secrets. Verification lists MySQL account **names** only |
 
 ## 9. Failure handling and rollback

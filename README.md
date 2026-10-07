@@ -25,11 +25,11 @@ The documents below are the source of truth for the project.
 |---|---|
 | [CLAUDE.md](CLAUDE.md) | Rules for anyone (human or AI) working in this repository |
 | [docs/CLOUDOPS-V1-APPROVED-DECISIONS.md](docs/CLOUDOPS-V1-APPROVED-DECISIONS.md) | **The owner's approval of 2026-10-08**: every V1 decision, and the open conflicts with docs 01–05. Wins where they disagree |
-| [docs/CLOUDOPS-V1-ROADMAP.md](docs/CLOUDOPS-V1-ROADMAP.md) | The approved phase order (0–13) and the first milestones |
+| [docs/CLOUDOPS-V1-ROADMAP.md](docs/CLOUDOPS-V1-ROADMAP.md) | The V1 roadmap as proposed and reviewed. The working phase plan is `docs/04-roadmap.md` |
 | [docs/01-overview-and-scope.md](docs/01-overview-and-scope.md) | What CloudOps is, users, use cases, V1 goals and non-goals, application types, capability areas |
 | [docs/02-architecture.md](docs/02-architecture.md) | Panel, agent and security boundary, ownership rules, runtime model, deployment specification, decisions |
 | [docs/03-infrastructure-audit.md](docs/03-infrastructure-audit.md) | Audit template written for a shared server, and how to run the audit |
-| [docs/04-roadmap.md](docs/04-roadmap.md) | The original phases and exit criteria. Superseded for phase order and milestones |
+| [docs/04-roadmap.md](docs/04-roadmap.md) | **The approved phase plan**: Phases 0–13, milestones M1–M3, exit criteria, what comes after V1, the CloudForge track |
 | [docs/05-cloudforge-integration.md](docs/05-cloudforge-integration.md) | What CloudForge does, the ownership boundary, interfaces, lifecycle, failure scenarios |
 | [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md) | Review package for the host bootstrap: packages, repository, services, ports, files, secrets, rollback, commands |
 | [docs/CLOUDOPS-SERVER-BASELINE.md](docs/CLOUDOPS-SERVER-BASELINE.md) | The CloudOps server as provisioned (2026-10-07, before Nginx was installed): the "before" snapshot |

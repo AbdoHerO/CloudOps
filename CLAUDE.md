@@ -10,9 +10,9 @@ existing infrastructure tool, and must coexist safely with everything already ru
   `docs/02-architecture.md` and `docs/05-cloudforge-integration.md` before changing anything, plus
   the docs for the area you touch.
 - `docs/CLOUDOPS-V1-APPROVED-DECISIONS.md` records the owner's approval of 2026-10-08. **Where it
-  conflicts with docs 01–05, it wins.** The known conflicts are listed in its section C; each is
-  resolved by the owner, never silently by editing a document. The approved phase order is in
-  `docs/CLOUDOPS-V1-ROADMAP.md`.
+  conflicts with docs 01–05, it wins.** Conflicts are listed in its section C and are resolved
+  only by the owner, never silently by editing a document. The approved phase order is
+  `docs/04-roadmap.md`.
 - Other files in `docs/` (for example `Investigation_GPT.md`) are background research.
   Where they disagree with docs 01–05, docs 01–05 win.
 - Keep the docs synchronized with the implementation in the same change. If code and docs
@@ -50,9 +50,9 @@ existing infrastructure tool, and must coexist safely with everything already ru
 
 ## How to work
 
-- Work phase by phase, in the approved order of `docs/CLOUDOPS-V1-ROADMAP.md` (Phases 0–13; first
-  milestone M1, "the boundary holds"). `docs/04-roadmap.md` is superseded for phase order and
-  milestones (conflict C-1). Do not start a phase before the previous one meets its exit criteria.
+- Work phase by phase, following `docs/04-roadmap.md` (Phases 0–13, approved 2026-10-08; first
+  milestone M1, "the boundary holds"). Do not start a phase before the previous one meets its exit
+  criteria.
 - Nothing is run on the VPS without the owner's explicit approval for that action.
 - A feature is complete only when it is tested. Test agent operations on a disposable VM that
   matches the production OS, never first on the production VPS.
