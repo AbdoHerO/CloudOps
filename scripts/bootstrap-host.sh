@@ -741,7 +741,7 @@ apply_distro_fpm() {
 
 apply_composer() {
   step "Composer ${COMPOSER_MAJOR}"
-  local version work
+  local version src out
   if [[ -x $COMPOSER_BIN ]]; then
     version=$(composer_version)
     if [[ $version == "${COMPOSER_MAJOR}".* ]]; then
@@ -750,12 +750,18 @@ apply_composer() {
     fi
     die "${COMPOSER_BIN} exists but reports '${version:-no version}'; not replacing it."
   fi
-  work=$(mktemp -d "${TMP_DIR}/composer.XXXXXX")
-  chown nobody:nogroup "$work"
-  fetch_composer_installer "$work" || die "Composer installer verification failed. Nothing was installed."
-  as_nobody php "$work/composer-setup.php" --no-ansi "--${COMPOSER_MAJOR}" \
-    --install-dir="$work" --filename=composer
-  install -m 0755 -o root -g root "$work/composer" "$COMPOSER_BIN"
+  # The installer is downloaded and checked in a root-owned directory; 'nobody' may only read it
+  # and write its output to a separate directory. Root then copies the output only if it is a
+  # regular file, so nothing 'nobody' controls can redirect what root reads or writes.
+  src=$(mktemp -d "${TMP_DIR}/composer-src.XXXXXX")
+  chmod 0755 "$src"
+  fetch_composer_installer "$src" || die "Composer installer verification failed. Nothing was installed."
+  out=$(mktemp -d "${TMP_DIR}/composer-out.XXXXXX")
+  chown nobody:nogroup "$out"
+  as_nobody php "$src/composer-setup.php" --no-ansi "--${COMPOSER_MAJOR}" \
+    --install-dir="$out" --filename=composer
+  [[ -f $out/composer && ! -L $out/composer ]] || die "The Composer installer did not produce a regular file."
+  install -m 0755 -o root -g root "$out/composer" "$COMPOSER_BIN"
   version=$(composer_version)
   ok "installed ${COMPOSER_BIN} (Composer ${version}); it was never executed as root"
 }
