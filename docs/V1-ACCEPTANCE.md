@@ -28,8 +28,8 @@ the owner's Phase 8 actions, and backups are local only (D-23).
 | 9 | Laravel environment | PASS | `APP_KEY` generated once, `.env` 0600, MySQL, migrations run |
 | 10 | Storage | PASS | `shared/storage` linked into the release; `storage:link` |
 | 11 | Nginx | PASS | CloudOps site; `/up` 200 through Nginx |
-| 12 | Domain | **BLOCKED** | Served for `v1-accept.cloudops.internal` with its `Host` header; a public domain needs the owner's DNS record |
-| 13 | HTTPS where available | **BLOCKED** | `cert.issue` implemented and unit-tested (and the server's `nginx -t` accepts the HTTPS site); the issuance needs the owner's Cloudflare token, DNS and port 443 |
+| 12 | Domain | **BLOCKED** (re-run 2026-10-08, agent 0.9.0) | `abdocloud.com` is attached to an application and answers on the server; the public route waits on port 443 at the firewall (CloudForge). The item passes by itself once `https://abdocloud.com/up` answers from the Internet |
+| 13 | HTTPS where available | **BLOCKED** (re-run 2026-10-08, agent 0.9.0) | Served on the server with the managed `abdocloud.com` certificate (Origin CA, automatic renewal); same wait on port 443 |
 | 14 | Queue worker | PASS | systemd unit as `co-v1-accept`, restarted after the deployment (a job processed without loss across a deployment: `integration-workers.sh`) |
 | 15 | Scheduler | PASS | cron ran `schedule:run` as `co-v1-accept` within two minutes |
 | 16 | Successful release | PASS | A second deployment live; workers restarted |

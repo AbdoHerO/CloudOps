@@ -616,3 +616,48 @@ V1 acceptance 24 pass, 2 blocked, 0 fail. `/etc/nginx`, the firewall and port 44
   Cloudflare token on the server.
 - The `test-laravel` deploy key 165738011 is still on the fixture repository (owner decision:
   keep for the M3 suite, or remove).
+
+---
+
+## Phase 8 — Managed-domain certificates · agent 0.9.0 (2026-10-08)
+
+The owner bought `abdocloud.com`, added it to Cloudflare (proxied records `@` → 51.170.131.166,
+`www` → CNAME), and created CloudOps' own token `cloudops-origin-ca` (Zone · SSL and
+Certificates · Edit on `abdocloud.com` only, client IP 51.170.131.166). The token was moved from
+the owner's clipboard to the server over SSH stdin, never displayed, and the clipboard cleared.
+Certificate management: `docs/CERTIFICATES.md`.
+
+Agent 0.9.0 (SHA-256 `9c4dc4d08f552ea70db58bebf2b61252f0d27ef19320156fea724d4e20f71dbb`).
+
+| Change | State | Undo |
+|---|---|---|
+| `/etc/cloudops/cloudflare-token` | CloudOps' token, root:root 0600, verified active from the server | delete the file; roll or delete the token at Cloudflare |
+| `test-laravel` hostnames | `test-laravel.cloudops.internal` (primary), `abdocloud.com`, `www.abdocloud.com` (`app.hostnames.set`; panel records updated the same way) | `app.hostnames.set` back to the internal name |
+| Managed domain | `abdocloud.com` (`/var/lib/cloudops/tls/zones.json`) | remove it from the file, re-run `tls.renew` |
+| Certificate `zone-abdocloud.com` | `abdocloud.com` + `*.abdocloud.com`, Cloudflare Origin CA (ECDSA), 365 days, in `/etc/cloudops/certs/zone-abdocloud.com/` (key root 0600) | delete the directory; revoke at Cloudflare (SSL/TLS → Origin Server) |
+| `test-laravel` site | HTTPS for `abdocloud.com` and `www.abdocloud.com` (HTTP redirects to HTTPS); the internal hostname stays HTTP | — |
+| `/etc/cloudops/nginx/sites/_https-default.conf` | port 443 refuses unknown names; Nginx listens on 443 (the firewall still closes it) | delete the file, `nginx -t`, reload |
+| `/etc/cloudops/nginx/cloudflare-realip.conf` | client address from `CF-Connecting-IP` on Cloudflare's ranges only | — |
+| `cloudops-tls-renew.timer` / `.service` | daily at 04:15 (±45 min), `tls.renew` | `systemctl disable --now cloudops-tls-renew.timer`, remove the units |
+| `/var/log/cloudops/tls.log` | root 0600, rotated with the other CloudOps logs | — |
+
+Not changed: `/etc/nginx` (the bridge include was already in place), the host firewall and
+the OCI security list (port 443 is still closed: owner action through CloudForge), DNS records.
+
+### Tests run on the server
+
+`integration-tls.sh` **62/62** (real Origin CA certificates: test hostnames `tls-shop`,
+`tls-api` and `deep.tls-shop` under abdocloud.com, created and removed; the token was moved aside
+for one check and put back). All suites re-run on 0.9.0: M1 40/40, M2 60/60, panel 13/13,
+M3 72/72, webhooks 29/29, auth 49/49, databases 46/46, workers 40/40, backups 49/49 (its old
+check that deleted the token is gone), hosting H1–H25 123/123 (deploy keys 165845112 and
+165845115 added and removed). V1 acceptance: 24 pass, 2 blocked (12, 13: the public route waits
+on port 443 at the firewall), 0 fail.
+
+### State of the server after the run
+
+- `https://abdocloud.com` and `https://www.abdocloud.com` are served on the server (checked with
+  `curl --resolve … 127.0.0.1`). From the Internet they answer Cloudflare 52x until port 443 is
+  opened through CloudForge; `http://` redirects to `https://`.
+- Applications: `test-laravel` only. Certificates: `zone-abdocloud.com` (renewed once by the
+  lifecycle test; the previous version kept).
