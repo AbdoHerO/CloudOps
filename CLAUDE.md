@@ -63,7 +63,8 @@ existing infrastructure tool, and must coexist safely with everything already ru
 
 ## Current status
 
-Phases 0–7, 9 and 10 done, Phases 8 and 11 partly (2026-10-08): decisions approved, host bootstrap,
+Phases 0–7, 9 and 10 done, Phases 8, 11 and 13 partly, Phase 12 blocked (2026-10-08); V1
+acceptance 24 of 26 (`docs/V1-ACCEPTANCE.md`), hardening in `docs/HARDENING-CHECKLIST.md`: decisions approved, host bootstrap,
 repository and CI, contracts, the agent (M1), panel ↔ agent, application provisioning (M2),
 Laravel deployment with automatic rollback and signed webhooks (M3), panel sign-in with mandatory
 2FA and the web UI, application databases, queue workers and the scheduler, logs, health

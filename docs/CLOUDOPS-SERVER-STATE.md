@@ -543,3 +543,36 @@ the panel hostname: an Access application (with a bypass for `/hooks/*`), then
 `CLOUDOPS_ACCESS_TEAM_DOMAIN`, `CLOUDOPS_ACCESS_AUD`, `APP_URL=https://…` and
 `SESSION_SECURE_COOKIE=true` in the panel's `.env`, and a public panel server block (to be added
 to `install-panel.sh` with the hostname; not written yet because the hostname is not known).
+
+---
+
+## Phase 12 — First real Laravel application · BLOCKED (owner's choice of application)
+
+Nothing was done: the application, its repository and its hostname are the owner's choice, and it
+needs Phase 8 (HTTPS) to be public.
+
+---
+
+## Phase 13 — Production hardening · PARTIAL (2026-10-08)
+
+Agent 0.7.1 (SHA-256 `88bf2855d4b96ee67e8f301d8a7d537daccf752842556647aead49d18b8d3376`); panel
+release `20261008T042834Z`. Checklist with evidence: `docs/HARDENING-CHECKLIST.md`.
+
+| Change | State |
+|---|---|
+| `cloudops-php8.3-fpm.service` | `MemoryMax=6G`, `CPUQuota=180%`, `TasksMax=2048`, `LimitNOFILE=65536` (rewritten by the agent at start; the running cgroup took the new limit) |
+| `cloudops-panel-fpm`, `-worker`, `-scheduler` | memory, CPU and task limits |
+| `cloudops:scan` | hourly (panel scheduler) and on the dashboard; read-only |
+| `scripts/uninstall.sh` | written; `--dry-run` run on the server: changed nothing; `--apply` not run (it needs a disposable server) |
+
+### V1 acceptance — `agent/test/acceptance-v1.sh`: **24 PASS, 2 BLOCKED, 0 FAIL**
+
+Recorded in `docs/V1-ACCEPTANCE.md`. Blocked: a public domain (12) and HTTPS (13). The throwaway
+application `v1-accept` was created, used and removed: nothing left.
+
+### State of the server after the run
+
+- Applications: `test-laravel` only (database `co_test_laravel`, no worker, no scheduler,
+  `QUEUE_CONNECTION=database`, live release from `fixture/test-laravel-db`).
+- No owner account in the panel (owner action).
+- Nothing listens on 443; no certificate; no Cloudflare token on the server.

@@ -207,7 +207,7 @@ dropping a job; jobs run as the application user; workers survive crashes.
 **Exit:** a backup taken, shipped off the server and **restored** into a working application;
 secrets are masked in every log view.
 
-## Phase 12 — First real Laravel application
+## Phase 12 — First real Laravel application · *blocked* (the owner chooses the application; needs Phase 8)
 
 - The application chosen by the owner: repository, database and environment; deploy; hostname and
   certificate; workers and cron; a backup immediately after.
@@ -215,7 +215,7 @@ secrets are masked in every log view.
 **Exit:** a production application runs on CloudOps and redeploys from a push with the CloudForge
 desktop app closed. **From here on the server is no longer disposable.**
 
-## Phase 13 — Production hardening
+## Phase 13 — Production hardening · *partial* (`HARDENING-CHECKLIST.md`; V1 acceptance 24 pass, 2 blocked: `V1-ACCEPTANCE.md`)
 
 - Cloudflare Access policy reviewed; webhook signature, replay and rate-limit tests;
   `open_basedir` per pool; resource limits on every CloudOps unit; periodic conflict scan

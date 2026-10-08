@@ -1,0 +1,45 @@
+# CloudOps V1 — acceptance test
+
+`agent/test/acceptance-v1.sh`, run as root on the CloudOps server (`always-free-arm`, Ubuntu 24.04
+aarch64) on **2026-10-08 at 04:35 UTC**, agent 0.7.1, panel release `20261008T042834Z`.
+
+Part A creates a brand-new application, `v1-accept`, through the panel from the public
+`laravel/laravel` repository (13.x, over HTTPS), takes it through its whole life and removes it
+(nothing left: user, directory, site, cron entry, MySQL user). Part B uses a `test-laravel`
+fixture that fails after the switch. Part C checks the security boundary. An item that needs the
+owner is **BLOCKED**, never passed.
+
+**Result: 24 PASS, 2 BLOCKED, 0 FAIL.** V1 is therefore **not complete**: items 12 and 13 wait on
+the owner's Phase 8 actions, and backups are local only (D-23).
+
+| # | Item | Result | What was shown |
+|---|---|---|---|
+| 1 | Application creation | PASS | `cloudops:app:create` → agent: Linux user, directories, deploy key, pool, site; panel record |
+| 2 | Linux user isolation | PASS | `co-v1-accept`, no login shell, directory 0750; it cannot enter `test-laravel` or read its `.env` |
+| 3 | PHP-FPM pool | PASS | Own socket, pool user `co-v1-accept`, `open_basedir` = its directory |
+| 4 | MySQL database | PASS | `co_v1_accept` |
+| 5 | Database user | PASS | Privileges on its database only; the password only in its `.env` |
+| 6 | Git deployment | PASS | Release directory, `current` switched |
+| 7 | Composer | PASS | As the application user (`vendor/` owned by it) |
+| 8 | npm/build where applicable | PASS | Skipped for `laravel/laravel` (no `package-lock.json`); `npm ci` and the Vite build run for `test-laravel` (M3) |
+| 9 | Laravel environment | PASS | `APP_KEY` generated once, `.env` 0600, MySQL, migrations run |
+| 10 | Storage | PASS | `shared/storage` linked into the release; `storage:link` |
+| 11 | Nginx | PASS | CloudOps site; `/up` 200 through Nginx |
+| 12 | Domain | **BLOCKED** | Served for `v1-accept.cloudops.internal` with its `Host` header; a public domain needs the owner's DNS record |
+| 13 | HTTPS where available | **BLOCKED** | `cert.issue` implemented and unit-tested (and the server's `nginx -t` accepts the HTTPS site); the issuance needs the owner's Cloudflare token, DNS and port 443 |
+| 14 | Queue worker | PASS | systemd unit as `co-v1-accept`, restarted after the deployment (a job processed without loss across a deployment: `integration-workers.sh`) |
+| 15 | Scheduler | PASS | cron ran `schedule:run` as `co-v1-accept` within two minutes |
+| 16 | Successful release | PASS | A second deployment live; workers restarted |
+| 17 | Failed release | PASS | Never live: `current` unchanged, the site still healthy |
+| 18 | Automatic rollback | PASS | Fails after the switch → `rolled_back` to the previous release, not rebuilt |
+| 19 | Logs | PASS | `logs.read` of the application's Nginx access log, secrets masked |
+| 20 | Backup | PASS | Database and `shared/`, checksummed — **on this server only** (D-23) |
+| 21 | Restore | PASS | Deleted rows back, application healthy |
+| 22 | Agent authorization | PASS | `nobody` and a stranger in group `cloudops` refused; the panel user served |
+| 23 | Agent deny rules | PASS | No shell operation; nothing outside CloudOps; fixed log sources; reserved names |
+| 24 | CloudForge ownership protection | PASS | `/etc/nginx` and the firewall unchanged by the whole run; nothing on 443 |
+| 25 | Panel authentication | PASS | `integration-auth.sh`: password and TOTP, CSRF, lockouts, no fixation, Deploy now, backups from the UI |
+| 26 | Panel ↔ agent communication | PASS | `cloudops:agent:check` as the panel user: ready |
+
+The individual suites, on the same build: M1 40/40, M2 60/60, panel ↔ agent 13/13, M3 72/72,
+webhooks 29/29, sign-in and UI 40/40, databases 46/46, workers 40/40, logs and backups 50/50.

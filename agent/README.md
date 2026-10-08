@@ -1,6 +1,6 @@
 # agent/ — CloudOps agent (Go)
 
-**Status: agent 0.7.0 — Phases 4–7, 9, 10, 11 (local) VERIFIED ON VPS, 2026-10-08; `cert.issue` (Phase 8) implemented and unit-tested, waiting on the owner's token.** Implemented: `system.prerequisites.read`,
+**Status: agent 0.7.1 — Phases 4–7, 9, 10, 11 (local) VERIFIED ON VPS, 2026-10-08; `cert.issue` (Phase 8) implemented and unit-tested, waiting on the owner's token.** Implemented: `system.prerequisites.read`,
 `nginx.hostnames.read`, `app.list`, `app.read`, `app.create`, `app.delete`, `app.env.write`,
 `app.deploykey.read`, `app.git.check`, `deploy.run`, `deploy.revert`, `deploy.list`, `deploy.read`,
 `db.create`, `db.rotate`, `db.status`, `db.delete`, `worker.apply`, `worker.restart`,
@@ -72,6 +72,7 @@ sudo bash agent/test/integration-auth.sh     # panel sign-in, 2FA and UI (Phase 
 sudo bash agent/test/integration-db.sh       # databases (Phase 9; after scripts/setup-mysql.sh --apply)
 sudo bash agent/test/integration-workers.sh  # queue workers and the scheduler (Phase 10)
 sudo bash agent/test/integration-backup.sh   # logs, disk floor, backups, restore drill (Phase 11)
+sudo bash agent/test/acceptance-v1.sh        # the 26 V1 acceptance items, end to end
 
 # talk to it
 sudo -u cloudops /usr/local/sbin/cloudops-agent call system.prerequisites.read
