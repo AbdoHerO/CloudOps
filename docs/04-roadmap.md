@@ -180,7 +180,10 @@ As built: operations `db.create`, `db.rotate`, `db.status`, `db.delete`; export 
 users reach only their own database; apart from the application users, no MySQL account can log
 in with a password; an export restored into a scratch database matches.
 
-## Phase 10 — Workers and cron
+## Phase 10 — Workers and cron · *done 2026-10-08* (40/40 on the server)
+
+As built: no custom cron lines; the Laravel scheduler runs the application's own schedule.
+
 
 - Queue workers as systemd units per application, running as the application user with resource
   limits; graceful restart after the `current` switch; worker count and queue names.

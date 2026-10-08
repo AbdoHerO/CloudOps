@@ -389,3 +389,48 @@ sudo mysql -e "DROP USER 'cloudops_admin'@'localhost'; REVOKE SYSTEM_USER ON *.*
 # debian-sys-maint back to its password (value from /etc/mysql/debian.cnf):
 # sudo mysql -e "ALTER USER 'debian-sys-maint'@'localhost' IDENTIFIED WITH caching_sha2_password BY '<password>'"
 ```
+
+---
+
+## Phase 10 — Workers and cron · VERIFIED ON VPS (2026-10-08)
+
+Agent 0.5.0 (SHA-256 `71c9a6aa961b633b54df01bae9852bbddb3f2bb897040a4b2a73cb840a12bfc5`); panel
+release `20261008T032654Z`. New operations `worker.apply`, `worker.restart`, `worker.status`,
+`scheduler.apply`.
+
+### What the operations create (only while enabled)
+
+| Resource | Details |
+|---|---|
+| `/etc/systemd/system/cloudops-<slug>-worker@.service` | root 0644; instances `@1..@4`: `php8.3 artisan queue:work` as `co-<slug>` from `current`, `NoNewPrivileges`, `ProtectSystem=strict` with only `/srv/cloudops/apps/<slug>` writable, `ProtectHome`, `PrivateTmp`, `MemoryMax=512M`, `CPUQuota=50%`, `TasksMax=64`, `Restart=always`, `KillSignal=SIGTERM`, `TimeoutStopSec=330` (job timeout 300 s) |
+| `/etc/cron.d/cloudops-<slug>` | root 0644: `schedule:run` every minute as `co-<slug>` in `current`, output to `logs/scheduler.log` |
+
+### Workers test — `agent/test/integration-workers.sh`: **40 passed, 0 failed**
+
+`QUEUE_CONNECTION=database` through `app.env.write`; `fixture/test-laravel-db` deployed. Two
+workers: both active, both processes owned by `co-test-laravel`, `NoNewPrivs: 1`,
+`ProtectSystem=strict`, 512 MiB limit. A job dispatched by the application is processed within
+30 s, by `co-test-laravel`, from the live release. **A 25-second job in progress during a
+deployment is finished, not dropped, on the release it started on; the next job runs on the new
+release**; both workers active again. `kill -9` of a worker: systemd starts a new process and jobs
+are still processed. `worker.restart` restarts both. Scheduler on: the cron entry is root 0644 and
+**cron ran `schedule:run` as `co-test-laravel` within 2.5 minutes** (rows in `fixture_ticks`).
+`app.delete` is refused while workers or the scheduler exist. Off again: no cron entry, no worker
+process, no template unit, no enablement symlink.
+
+Regression on agent 0.5.0: M1 45/45, M2 60/60, panel 13/13, M3 72/72, webhooks 29/29, sign-in
+31/31, databases 46/46.
+
+`test-laravel` is left with **no worker and no scheduler** (as before the test), its database and
+`QUEUE_CONNECTION=database`.
+
+### Not built
+
+Custom cron lines per application (roadmap Phase 10): a Laravel application schedules its own
+commands in `routes/console.php`, which the scheduler entry runs; nothing else runs from cron.
+
+### Undo
+
+```bash
+sudo -u cloudops sh -c 'cd /srv/cloudops/panel/current && php8.3 artisan cloudops:workers test-laravel --count=0 --scheduler=off'
+```
