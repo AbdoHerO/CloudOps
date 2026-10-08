@@ -89,7 +89,14 @@ check "the session from before sign-in is not signed in (no fixation)" bash -c "
 
 echo "== The UI against the real agent =="
 check "applications page lists $SLUG" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/apps' -w '%{http_code}' $PANEL/applications) == 200 ]] && grep -q '$SLUG' '$WORK/apps'"
-check "$SLUG page shows its deploy key and retained releases" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/show' -w '%{http_code}' $PANEL/applications/$SLUG) == 200 ]] && grep -q 'ssh-ed25519' '$WORK/show' && grep -q 'Revert to this release' '$WORK/show'"
+check "$SLUG overview shows its deploy key and the actions" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/show' -w '%{http_code}' $PANEL/applications/$SLUG) == 200 ]] && grep -q 'ssh-ed25519' '$WORK/show' && grep -q 'Deploy now' '$WORK/show' && grep -q 'Edit environment' '$WORK/show'"
+check "$SLUG deployments page lists the retained releases with rollback" bash -c "curl -s -b '$JAR' $PANEL/applications/$SLUG/deployments | grep -q 'Roll back to this release'"
+check "$SLUG domains page gives the A record for this server" bash -c "curl -s -b '$JAR' $PANEL/applications/$SLUG/domains | grep -q '51.170.131.166'"
+check "$SLUG environment page is masked (no APP_KEY or DB password value)" bash -c "curl -s -b '$JAR' $PANEL/applications/$SLUG/environment >'$WORK/env' && grep -q 'APP_KEY=\*\*\*' '$WORK/env' && ! grep -qF -- \"\$(sed -n 's/^APP_KEY=//p' /srv/cloudops/apps/$SLUG/shared/.env)\" '$WORK/env' && ! grep -qF -- \"\$(sed -n 's/^DB_PASSWORD=//p' /srv/cloudops/apps/$SLUG/shared/.env)\" '$WORK/env'"
+for tab in database workers logs backups settings; do
+  check "$SLUG $tab page answers" bash -c "[[ \$(curl -s -b '$JAR' -o /dev/null -w '%{http_code}' $PANEL/applications/$SLUG/$tab) == 200 ]]"
+done
+check "the dashboard shows the server's capacity" bash -c "curl -s -b '$JAR' $PANEL/ | grep -q 'Capacity'"
 check "the webhook secret is not on the page" bash -c "! grep -qF -- \"\$(cd /srv/cloudops/panel/current && setpriv --reuid=cloudops --regid=cloudops --init-groups env -i PATH=/usr/bin:/bin HOME=/srv/cloudops/panel /usr/bin/php8.3 artisan cloudops:app:webhook $SLUG | sed -n 's/^Secret: //p')\" '$WORK/show'"
 get "/applications/$SLUG" >/dev/null
 check "Deploy now -> queued (302 to the deployment)" test "$(post "/applications/$SLUG/deployments")" = 302
@@ -119,7 +126,7 @@ done
 check "the queued backup succeeded" test "$(sql "SELECT status FROM backup_runs ORDER BY id DESC LIMIT 1")" = successful
 check "  ... one run was recorded" test "$(sql "SELECT COUNT(*) FROM backup_runs")" = $((RUNS0 + 1))
 BID=$(sql "SELECT backup_id FROM backup_runs ORDER BY id DESC LIMIT 1")
-check "the application page lists the new backup" bash -c "curl -s -b '$JAR' '$PANEL/applications/$SLUG' | grep -q '$BID'"
+check "the backups page lists the new backup" bash -c "curl -s -b '$JAR' '$PANEL/applications/$SLUG/backups' | grep -q '$BID'"
 check "the panel scheduler timer is active" systemctl is-active --quiet cloudops-panel-scheduler.timer
 HC0=$(sql "SELECT COUNT(*) FROM health_checks")
 for _ in $(seq 1 75); do
