@@ -21,9 +21,9 @@ beforeEach(function () {
         'name' => 'Owner', 'email' => 'owner@example.com', 'password' => Hash::make(OWNER_PASSWORD),
         'two_factor_secret' => $this->secret, 'two_factor_recovery_codes' => $hashes, 'two_factor_confirmed_at' => now(),
     ]);
-    $agent = (new RecordingAgent)->answer('system.prerequisites.read', [
-        'ready' => true, 'agent_version' => '0.3.0', 'os' => ['id' => 'ubuntu', 'version_id' => '24.04', 'arch' => 'aarch64', 'supported' => true], 'checks' => [],
-    ]);
+    $ready = ['ready' => true, 'agent_version' => '0.3.0', 'os' => ['id' => 'ubuntu', 'version_id' => '24.04', 'arch' => 'aarch64', 'supported' => true], 'checks' => []];
+    $agent = (new RecordingAgent)->answer('system.prerequisites.read', $ready)
+        ->answer('nginx.hostnames.read', ['hostnames' => []])->answer('system.prerequisites.read', $ready);
     app()->instance(Agent::class, $agent);
 });
 

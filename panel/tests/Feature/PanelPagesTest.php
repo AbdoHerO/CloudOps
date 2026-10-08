@@ -32,7 +32,9 @@ function hostReady(): array
 }
 
 it('shows the dashboard with the server state, applications and deployments', function () {
-    $this->agent->answer('system.prerequisites.read', hostReady());
+    $this->agent->answer('system.prerequisites.read', hostReady())
+        ->answer('nginx.hostnames.read', ['hostnames' => [['hostname' => 'shop.example.com', 'owner' => 'cloudops', 'file' => '/etc/cloudops/nginx/sites/shop.conf', 'slug' => 'shop']]])
+        ->answer('system.prerequisites.read', hostReady());
     $this->get('/')->assertOk()->assertSee('Agent 0.3.0')->assertSee('ready')->assertSee('shop');
 });
 

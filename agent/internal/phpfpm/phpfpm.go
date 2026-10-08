@@ -106,6 +106,11 @@ PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
+# Every application's pool together: the host keeps room for the services CloudForge runs.
+MemoryMax=6G
+CPUQuota=180%
+TasksMax=2048
+LimitNOFILE=65536
 
 [Install]
 WantedBy=multi-user.target

@@ -7,5 +7,8 @@ use Illuminate\Support\Facades\Schedule;
  */
 Schedule::command('cloudops:monitor')->everyFiveMinutes()->withoutOverlapping();
 
+// Hostname conflicts and the CloudOps Nginx include (read-only).
+Schedule::command('cloudops:scan')->hourly()->withoutOverlapping();
+
 // Local backups of every application; the queue worker runs them one at a time.
 Schedule::command('cloudops:backup --all')->dailyAt('03:30')->withoutOverlapping();

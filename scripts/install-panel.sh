@@ -167,6 +167,9 @@ ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
+MemoryMax=1G
+CPUQuota=100%
+TasksMax=256
 
 [Install]
 WantedBy=multi-user.target
@@ -196,6 +199,8 @@ PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=full
 MemoryMax=512M
+CPUQuota=100%
+TasksMax=64
 
 [Install]
 WantedBy=multi-user.target
@@ -219,6 +224,9 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=full
+MemoryMax=512M
+CPUQuota=100%
+TasksMax=64
 EOF
 
   cat >"/etc/systemd/system/$SCHEDULER.timer" <<EOF

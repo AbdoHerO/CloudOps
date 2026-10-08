@@ -28,6 +28,19 @@
     @endif
 </section>
 
+@if ($findings !== null)
+<section class="card @if (count($findings) > 0) danger @endif">
+    <h2>Conflict scan</h2>
+    @if (count($findings) === 0)
+        <p class="good">No hostname conflict; the CloudOps include is in place.</p>
+    @else
+        @foreach ($findings as $f)
+            <p class="bad">{{ $f }}</p>
+        @endforeach
+    @endif
+</section>
+@endif
+
 <section class="card">
     <h2>Applications <a class="button small" href="{{ route('applications.create') }}">New application</a></h2>
     @include('applications._table', ['applications' => $applications])

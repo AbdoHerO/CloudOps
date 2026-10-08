@@ -82,6 +82,15 @@ func (d *Deps) RefreshApplications(ctx context.Context) []string {
 		return []string{"refresh: the application registry could not be read"}
 	}
 	var report []string
+	versions := map[string]bool{}
+	for _, a := range list {
+		if !versions[a.PHPVersion] {
+			versions[a.PHPVersion] = true
+			if err := d.FPM.EnsureMaster(ctx, a.PHPVersion); err != nil {
+				report = append(report, outcome("php "+a.PHPVersion+" master unit", err))
+			}
+		}
+	}
 	for _, a := range list {
 		for _, c := range a.TLS {
 			if c.Method == "origin_ca" {
