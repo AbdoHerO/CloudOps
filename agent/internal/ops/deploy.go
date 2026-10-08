@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"os"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
+	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
 	"github.com/AbdoHerO/CloudOps/agent/internal/users"
 )
@@ -153,32 +155,55 @@ func (d *Deps) appEnvWrite(ctx context.Context, call Call) (any, *protocol.Error
 		return nil, fail(protocol.CodeBusy, "a deployment of this application is running")
 	}
 	defer d.Deploy.Unlock(p.Slug)
-	uid, gid, err := users.IDs(a.LinuxUser)
-	if err != nil {
-		return nil, fail(protocol.CodeOperationFailed, "the application user could not be resolved")
-	}
 	content := p.Content
 	if content != "" && !strings.HasSuffix(content, "\n") {
 		content += "\n"
 	}
-	if err := d.FS.WriteFileAtomic(d.appDir(p.Slug)+"/shared/.env", []byte(content), 0o600, int(uid), int(gid)); err != nil {
-		if perr := refusal(err); perr != nil {
-			return nil, perr
-		}
-		return nil, fail(protocol.CodeOperationFailed, "shared/.env could not be written")
-	}
-	refreshed := false
-	if a.Type == "laravel" && a.CurrentRelease != nil {
-		current := d.appDir(p.Slug) + "/current"
-		if _, err := d.Deploy.AsApp(ctx, a, current, 5*time.Minute, "/usr/bin/php"+a.PHPVersion, "artisan", "optimize", "--no-interaction"); err != nil {
-			return nil, fail(protocol.CodeOperationFailed, "shared/.env was written but the configuration cache could not be refreshed")
-		}
-		refreshed = true
-		if d.Deploy.RestartWorkers != nil && a.Workers.Count > 0 {
-			_ = d.Deploy.RestartWorkers(ctx, a)
-		}
+	refreshed, perr := d.writeEnv(ctx, a, content)
+	if perr != nil {
+		return nil, perr
 	}
 	return map[string]any{"bytes": len(content), "refreshed": refreshed}, nil
+}
+
+// writeEnv replaces shared/.env (0600, the application user) and, for a deployed Laravel
+// application, refreshes the configuration cache and restarts its workers so the new values
+// take effect without a deployment. The caller holds the application's deployment lock.
+func (d *Deps) writeEnv(ctx context.Context, a apps.Application, content string) (bool, *protocol.Error) {
+	uid, gid, err := users.IDs(a.LinuxUser)
+	if err != nil {
+		return false, fail(protocol.CodeOperationFailed, "the application user could not be resolved")
+	}
+	if err := d.FS.WriteFileAtomic(d.appDir(a.Slug)+"/shared/.env", []byte(content), 0o600, int(uid), int(gid)); err != nil {
+		if perr := refusal(err); perr != nil {
+			return false, perr
+		}
+		return false, fail(protocol.CodeOperationFailed, "shared/.env could not be written")
+	}
+	if a.Type != "laravel" || a.CurrentRelease == nil {
+		return false, nil
+	}
+	current := d.appDir(a.Slug) + "/current"
+	if _, err := d.Deploy.AsApp(ctx, a, current, 5*time.Minute, "/usr/bin/php"+a.PHPVersion, "artisan", "optimize", "--no-interaction"); err != nil {
+		return false, fail(protocol.CodeOperationFailed, "shared/.env was written but the configuration cache could not be refreshed")
+	}
+	if d.Deploy.RestartWorkers != nil && a.Workers.Count > 0 {
+		_ = d.Deploy.RestartWorkers(ctx, a)
+	}
+	return true, nil
+}
+
+// readEnv returns shared/.env, read without following symlinks (the application owns shared/),
+// or "" when there is none yet.
+func (d *Deps) readEnv(slug string) (string, bool, error) {
+	b, err := fsx.ReadNoFollow(d.appDir(slug)+"/shared/.env", 1<<20)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return string(b), true, nil
 }
 
 func (d *Deps) appDeployKeyRead(ctx context.Context, call Call) (any, *protocol.Error) {

@@ -98,20 +98,26 @@
     {
       "name": "db.create",
       "summary": "Create database co_<slug> and user co_<slug>@localhost with a generated password, written to shared/.env and never returned.",
-      "phase": 9, "status": "planned", "mutating": true, "roles": ["panel", "root"],
-      "timeout_seconds": 60, "secret_params": [], "idempotency": "An existing database is 'conflict'."
+      "phase": 9, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 300, "secret_params": [], "idempotency": "An application that already has a database is 'conflict'; a co_ database or user it did not create is 'denied_resource' (never adopted)."
     },
     {
       "name": "db.delete",
       "summary": "Drop database co_<slug> and its user. Requires confirm == slug.",
-      "phase": 9, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "phase": 9, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 60, "secret_params": [], "idempotency": "Unknown database is 'not_found'."
     },
     {
       "name": "db.status",
       "summary": "Whether the application's database exists, its table count and size.",
-      "phase": 9, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "phase": 9, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 20, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "db.rotate",
+      "summary": "Give the application's MySQL user a new generated password, written to shared/.env (configuration cache refreshed) and never returned.",
+      "phase": 9, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 300, "secret_params": [], "idempotency": "Each call is a new password."
     },
     {
       "name": "worker.apply",

@@ -45,7 +45,8 @@ it('lists, shows and creates applications through the agent', function () {
     $this->get('/applications')->assertOk()->assertSee('shop.example.com');
 
     $this->agent->answer('deploy.list', ['current_release' => '20261008T120000Z', 'releases' => ['20261007T120000Z', '20261008T120000Z'], 'deployments' => []])
-        ->answer('app.deploykey.read', ['public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl cloudops-shop', 'fingerprint' => 'SHA256:abc']);
+        ->answer('app.deploykey.read', ['public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl cloudops-shop', 'fingerprint' => 'SHA256:abc'])
+        ->answer('db.status', ['exists' => false, 'database' => 'co_shop', 'user' => 'co_shop', 'tables' => 0, 'size_bytes' => 0]);
     $this->get('/applications/shop')->assertOk()
         ->assertSee('ssh-ed25519')->assertSee('Revert to this release')->assertSee('/hooks/github/shop')
         ->assertDontSee($this->shop->webhook_secret);
@@ -116,4 +117,23 @@ it('deletes an application only with the exact name typed', function () {
     $this->agent->answer('app.delete', ['deleted' => true, 'removed' => ['/srv/cloudops/apps/shop']]);
     $this->delete('/applications/shop', ['confirm' => 'shop'])->assertRedirect('/applications');
     expect(Application::query()->where('slug', 'shop')->exists())->toBeFalse();
+});
+
+it('creates, rotates and drops the database through the agent', function () {
+    $this->agent->answer('db.create', ['database' => 'co_shop', 'user' => 'co_shop', 'env_updated' => true])
+        ->answer('db.rotate', ['user' => 'co_shop', 'env_updated' => true])
+        ->answer('db.delete', ['deleted' => true]);
+
+    $this->from('/applications/shop')->post('/applications/shop/database')->assertRedirect('/applications/shop')->assertSessionHas('status');
+    $this->from('/applications/shop')->post('/applications/shop/database/rotate')->assertSessionHas('status');
+    $this->from('/applications/shop')->delete('/applications/shop/database', ['confirm_database' => 'nope'])->assertSessionHasErrors('confirm_database');
+    $this->from('/applications/shop')->delete('/applications/shop/database', ['confirm_database' => 'shop'])->assertSessionHas('status');
+
+    expect(array_column($this->agent->calls, 'op'))->toBe(['db.create', 'db.rotate', 'db.delete'])
+        ->and($this->agent->calls[2]['params'])->toBe(['slug' => 'shop', 'confirm' => 'shop']);
+});
+
+it('shows the database refusal from the agent', function () {
+    $this->agent->answer('db.create', new AgentError('denied_resource', 'a MySQL database or user with this name already exists'));
+    $this->from('/applications/shop')->post('/applications/shop/database')->assertSessionHasErrors('database');
 });

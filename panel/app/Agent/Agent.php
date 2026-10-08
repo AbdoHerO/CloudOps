@@ -159,6 +159,41 @@ class Agent
     }
 
     /**
+     * db.create: database and MySQL user co_<slug>; the generated password goes to shared/.env
+     * and never reaches the panel.
+     *
+     * @return array{database: string, user: string, env_updated: bool}
+     */
+    public function createDatabase(string $slug): array
+    {
+        /** @var array{database: string, user: string, env_updated: bool} */
+        return $this->run('db.create', ['slug' => $slug]);
+    }
+
+    /**
+     * @return array{user: string, env_updated: bool}
+     */
+    public function rotateDatabasePassword(string $slug): array
+    {
+        /** @var array{user: string, env_updated: bool} */
+        return $this->run('db.rotate', ['slug' => $slug]);
+    }
+
+    /**
+     * @return array{exists: bool, database: string, user: string, tables: int, size_bytes: int}
+     */
+    public function databaseStatus(string $slug): array
+    {
+        /** @var array{exists: bool, database: string, user: string, tables: int, size_bytes: int} */
+        return $this->run('db.status', ['slug' => $slug]);
+    }
+
+    public function deleteDatabase(string $slug, string $confirm): bool
+    {
+        return (bool) $this->run('db.delete', ['slug' => $slug, 'confirm' => $confirm])['deleted'];
+    }
+
+    /**
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */

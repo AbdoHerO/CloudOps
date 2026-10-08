@@ -25,6 +25,10 @@ const SAMPLES = [
     'deploy.revert' => ['slug' => 'shop', 'release' => '20261008T120000Z'],
     'deploy.list' => ['slug' => 'shop', 'limit' => 20],
     'deploy.read' => ['slug' => 'shop', 'deployment_id' => '20261008T120000Z'],
+    'db.create' => ['slug' => 'shop'],
+    'db.rotate' => ['slug' => 'shop'],
+    'db.status' => ['slug' => 'shop'],
+    'db.delete' => ['slug' => 'shop', 'confirm' => 'shop'],
 ];
 
 it('has a sample for every implemented operation', function () {

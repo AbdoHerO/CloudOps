@@ -3,6 +3,7 @@
 use App\Http\Controllers\ApplicationController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DeploymentController;
 use Illuminate\Support\Facades\Route;
 
@@ -30,4 +31,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/applications/{application:slug}/deployments', [DeploymentController::class, 'store'])->name('deployments.store');
     Route::post('/applications/{application:slug}/revert', [DeploymentController::class, 'revert'])->name('deployments.revert');
     Route::get('/deployments/{deployment}', [DeploymentController::class, 'show'])->name('deployments.show');
+
+    Route::post('/applications/{application:slug}/database', [DatabaseController::class, 'store'])->name('databases.store');
+    Route::post('/applications/{application:slug}/database/rotate', [DatabaseController::class, 'rotate'])->name('databases.rotate');
+    Route::delete('/applications/{application:slug}/database', [DatabaseController::class, 'destroy'])->name('databases.destroy');
 });

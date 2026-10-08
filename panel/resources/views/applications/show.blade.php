@@ -54,6 +54,34 @@
 @endif
 
 <section class="card">
+    <h2>Database</h2>
+    @if ($database && $database['exists'])
+        <p>
+            MySQL database <span class="mono">{{ $database['database'] }}</span>, user <span class="mono">{{ $database['user'] }}</span>:
+            {{ $database['tables'] }} table(s), {{ number_format($database['size_bytes'] / 1048576, 1) }} MiB.
+            The credentials are in the application's <span class="mono">.env</span> only; the panel never sees the password.
+        </p>
+        <form method="POST" action="{{ route('databases.rotate', $application) }}" class="inline">
+            @csrf
+            <button type="submit" class="small secondary">Generate a new password</button>
+        </form>
+        <form method="POST" action="{{ route('databases.destroy', $application) }}" class="inline">
+            @csrf
+            @method('DELETE')
+            <label for="confirm_database">Type <span class="mono">{{ $application->slug }}</span> to drop the database and all its data</label>
+            <input id="confirm_database" name="confirm_database" required autocomplete="off">
+            <button type="submit" class="small danger">Drop database</button>
+        </form>
+    @elseif ($database)
+        <p class="muted">No database. Creating one adds <span class="mono">{{ $database['database'] }}</span> and a MySQL user with access to it only, and writes the DB_ settings into the application's <span class="mono">.env</span>.</p>
+        <form method="POST" action="{{ route('databases.store', $application) }}" class="inline">
+            @csrf
+            <button type="submit">Create database</button>
+        </form>
+    @endif
+</section>
+
+<section class="card">
     <h2>Details</h2>
     <dl>
         <dt>Hostnames</dt><dd>{{ $application->hostnames->pluck('hostname')->implode(', ') }}</dd>
@@ -76,7 +104,8 @@
 
 <section class="card danger">
     <h2>Delete</h2>
-    <p>Removes the Linux user, the files, the PHP-FPM pool and the Nginx site of this application. It cannot be undone.</p>
+    <p>Removes the Linux user, the files, the PHP-FPM pool and the Nginx site of this application. It cannot be undone.
+    @if ($database && $database['exists']) Drop its database first. @endif</p>
     <form method="POST" action="{{ route('applications.destroy', $application) }}" class="inline">
         @csrf
         @method('DELETE')

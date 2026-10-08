@@ -289,3 +289,39 @@ sudo rm -f /etc/systemd/system/cloudops-panel-worker.service /etc/systemd/system
 sudo rm -rf /etc/cloudops/panel && sudo systemctl daemon-reload && sudo nginx -t && sudo systemctl reload nginx
 # agent: reinstall 0.2.0 with install-agent.sh --apply --binary <0.2.0> --sha256 23d9283c…
 ```
+
+---
+
+## Phase 8 — Domains, SSL, port 443 · PARTIAL: panel sign-in VERIFIED ON VPS (2026-10-08); HTTPS BLOCKED
+
+Panel release `20261008T024810Z` (`install-panel.sh --apply`), migration `2026_10_08_000300`
+(two-factor columns). No change to Nginx, the firewall or port 443.
+
+### Panel sign-in and UI — `agent/test/integration-auth.sh`: **31 passed, 0 failed**
+
+Through `http://127.0.0.1:8090` with a cookie jar, as a browser: guests are sent to `/login`;
+strict CSP (`default-src 'none'`, no script); session cookie `HttpOnly`, `SameSite=Strict`; a
+POST without the CSRF token is 419; a wrong password and an unknown account get the same message;
+the two-factor page needs the password step; a wrong code is refused; the current TOTP code signs
+in; the pre-sign-in session is not signed in (no fixation); the dashboard shows the live agent;
+the applications page and the `test-laravel` page (deploy key, retained releases, webhook
+endpoints, no secret); **Deploy now from the UI** ran through the worker and the agent and
+succeeded, its page shows the steps and the masked log; deleting with a wrong name is refused and
+deletes nothing; sign-out ends the session; the same TOTP code cannot be used twice; sign-ins and
+failures are audited; the TOTP secret is stored encrypted; the password and the secret are in no
+log. The temporary account the test creates is removed by the test (0 accounts afterwards).
+
+The owner account itself is **not created**: `cloudops:owner:create` asks for the owner's own
+password and enrols the owner's authenticator on the terminal (owner action, below).
+
+### Blocked — owner actions needed
+
+| # | Action | Unblocks |
+|---|---|---|
+| 1 | Create the owner account on the server: `sudo -u cloudops sh -c 'cd /srv/cloudops/panel/current && php8.3 artisan cloudops:owner:create YOUR-EMAIL'` (choose the password; scan the otpauth URI; keep the recovery codes offline) | Signing in to the panel (today through `ssh -L 8090:127.0.0.1:8090 ubuntu@51.170.131.166`) |
+| 2 | Choose the hostnames: the panel's (e.g. `panel.<zone>`) and the first application's; say whether each is proxied (orange cloud, Origin CA) or DNS-only (Let's Encrypt) | Phase 8 |
+| 3 | Create the DNS records in Cloudflare for those hostnames (A → 51.170.131.166) | Phase 8 |
+| 4 | Create a **dedicated CloudOps API token** limited to the zone(s): *Zone → SSL and Certificates → Edit* (Origin CA), nothing else; put it on the server as root in `/etc/cloudops/cloudflare-token` (0600). Never CloudForge's credentials | `cert.issue` (Origin CA) |
+| 5 | In the CloudForge desktop app: **open port 443** ("Open required ports" / Firewall) for this server, and the provider security list if it is separate | HTTPS from the Internet |
+| 6 | In Cloudflare Zero Trust: an **Access application** for the panel hostname (owner's identity only), with a **bypass policy for `/hooks/*`** (GitHub/GitLab cannot pass Access); give CloudOps the team domain and the application AUD tag | Public panel behind Access |
+| 7 | For DNS-only hostnames only: approve adding `certbot` (Ubuntu package) to `bootstrap-host.sh` | Let's Encrypt fallback |

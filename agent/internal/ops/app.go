@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
+	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/manifest"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/ownership"
@@ -313,7 +314,7 @@ func (d *Deps) createDeployKey(ctx context.Context, slug, appDir string, uid, gi
 }
 
 func (d *Deps) readDeployKey(ctx context.Context, appDir string, uid, gid uint32) (PublicKey, error) {
-	pub, err := os.ReadFile(appDir + "/.ssh/id_ed25519.pub")
+	pub, err := fsx.ReadNoFollow(appDir+"/.ssh/id_ed25519.pub", 16<<10) // .ssh/ belongs to the application
 	if err != nil {
 		return PublicKey{}, err
 	}

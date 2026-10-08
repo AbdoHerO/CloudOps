@@ -30,6 +30,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/manifest"
+	"github.com/AbdoHerO/CloudOps/agent/internal/mysql"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/ops"
 	"github.com/AbdoHerO/CloudOps/agent/internal/ownership"
@@ -135,6 +136,7 @@ func serve(args []string) error {
 		FPM:   phpfpm.Manager{Runner: runner, FS: files},
 		Users: users.Manager{Runner: runner, Own: own},
 	}
+	deps.MySQL = mysql.Admin{Runner: runner}
 	deps.Deploy = &deploy.Engine{
 		Runner: runner, FS: files, Apps: deps.Apps, Socket: deps.FPM.Socket,
 		AppsRoot: cfg.AppsRoot, StateDir: cfg.StateDir, Keep: 5,

@@ -62,10 +62,12 @@ final class ApplicationController
         $application->load('hostnames');
         $releases = null;
         $deployKey = null;
+        $database = null;
         $agentError = null;
         try {
             $releases = $agent->deployments($application->slug, 10);
             $deployKey = $agent->deployKey($application->slug);
+            $database = $agent->databaseStatus($application->slug);
         } catch (AgentError $e) {
             $agentError = "{$e->errorCode}: {$e->getMessage()}";
         } catch (AgentException $e) {
@@ -77,6 +79,7 @@ final class ApplicationController
             'deployments' => $application->deployments()->latest('id')->limit(20)->get(),
             'releases' => $releases,
             'deployKey' => $deployKey,
+            'database' => $database,
             'agentError' => $agentError,
             'webhookBase' => rtrim((string) config('app.url'), '/'),
         ]);

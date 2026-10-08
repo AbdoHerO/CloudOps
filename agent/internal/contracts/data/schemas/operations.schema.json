@@ -280,6 +280,16 @@
       "required": ["deleted"],
       "properties": { "deleted": { "type": "boolean" } }
     },
+    "db.rotate.params": { "$ref": "#/$defs/slugOnly" },
+    "db.rotate.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["user", "env_updated"],
+      "properties": {
+        "user": { "type": "string", "pattern": "^co_[a-z][a-z0-9_]{1,24}[a-z0-9]$" },
+        "env_updated": { "description": "The new password was written to shared/.env; it is never returned.", "type": "boolean" }
+      }
+    },
     "db.status.params": { "$ref": "#/$defs/slugOnly" },
     "db.status.result": {
       "type": "object",

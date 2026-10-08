@@ -469,31 +469,39 @@ func (r *run) ensureEnv() (string, error) {
 	if fileExists(p) {
 		return "shared/.env kept", nil
 	}
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
+	env, err := InitialEnv(r.app, r.appDir)
+	if err != nil {
 		return "", err
 	}
-	host := r.app.Hostnames[0]
-	env := strings.Join([]string{
-		"APP_NAME=" + r.app.Slug,
-		"APP_ENV=production",
-		"APP_KEY=base64:" + base64.StdEncoding.EncodeToString(key),
-		"APP_DEBUG=false",
-		"APP_URL=http://" + host,
-		"LOG_CHANNEL=single",
-		"LOG_LEVEL=info",
-		"DB_CONNECTION=sqlite",
-		"DB_DATABASE=" + r.appDir + "/shared/database.sqlite",
-		"SESSION_DRIVER=file",
-		"CACHE_STORE=file",
-		"QUEUE_CONNECTION=sync",
-		"",
-	}, "\n")
 	if err := r.e.FS.WriteFileAtomic(p, []byte(env), 0o600, int(r.cred.UID), r.gid); err != nil {
 		return "", err
 	}
 	r.mask = secretMasker(p)
 	return "shared/.env created with a new APP_KEY (generated once)", nil
+}
+
+// InitialEnv is the first shared/.env of an application, with a newly generated APP_KEY. It is
+// written once (by the first deployment, or by db.create if that comes first) and never again.
+func InitialEnv(app apps.Application, appDir string) (string, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return "", err
+	}
+	return strings.Join([]string{
+		"APP_NAME=" + app.Slug,
+		"APP_ENV=production",
+		"APP_KEY=base64:" + base64.StdEncoding.EncodeToString(key),
+		"APP_DEBUG=false",
+		"APP_URL=http://" + app.Hostnames[0],
+		"LOG_CHANNEL=single",
+		"LOG_LEVEL=info",
+		"DB_CONNECTION=sqlite",
+		"DB_DATABASE=" + appDir + "/shared/database.sqlite",
+		"SESSION_DRIVER=file",
+		"CACHE_STORE=file",
+		"QUEUE_CONNECTION=sync",
+		"",
+	}, "\n"), nil
 }
 
 func (r *run) preSwitchHealth(ctx context.Context) (string, error) {
@@ -813,7 +821,7 @@ var secretKeyRe = regexp.MustCompile(`(?i)(KEY|SECRET|PASSWORD|PASS|TOKEN|PRIVAT
 
 // secretMasker replaces the values of secret-looking keys of an .env file in any text.
 func secretMasker(envPath string) func(string) string {
-	b, err := os.ReadFile(envPath)
+	b, err := fsx.ReadNoFollow(envPath, 1<<20)
 	if err != nil {
 		return func(s string) string { return s }
 	}
@@ -847,7 +855,7 @@ func fileExists(p string) bool {
 }
 
 func hasBuildScript(packageJSON string) bool {
-	b, err := os.ReadFile(packageJSON)
+	b, err := fsx.ReadNoFollow(packageJSON, 1<<20)
 	if err != nil {
 		return false
 	}

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
-	"os"
 	"strings"
 	"sync"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
 	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/mysql"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/phpfpm"
 	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
@@ -42,6 +42,14 @@ type Host interface {
 	Machine() string
 }
 
+// Databases manages application databases (mysql.Admin on the server, a fake in tests).
+type Databases interface {
+	Inspect(ctx context.Context, name string) (mysql.Status, error)
+	Create(ctx context.Context, name, password string) error
+	SetPassword(ctx context.Context, name, password string) error
+	Drop(ctx context.Context, name string) error
+}
+
 // Deps are the shared dependencies of handlers.
 type Deps struct {
 	Config  config.Config
@@ -54,6 +62,7 @@ type Deps struct {
 	FPM     phpfpm.Manager
 	Users   users.Manager
 	Deploy  *deploy.Engine
+	MySQL   Databases
 
 	appMu sync.Mutex // serialises application mutations
 }
@@ -74,12 +83,16 @@ func Registry(d *Deps) map[string]Handler {
 		"deploy.revert":             d.deployRevert,
 		"deploy.list":               d.deployList,
 		"deploy.read":               d.deployRead,
+		"db.create":                 d.dbCreate,
+		"db.rotate":                 d.dbRotate,
+		"db.status":                 d.dbStatus,
+		"db.delete":                 d.dbDelete,
 	}
 }
 
 // Binaries returns the absolute paths the handlers may run. The runner refuses everything else.
 func Binaries(cfg config.Config) []string {
-	bins := []string{"/usr/bin/systemctl", "/usr/bin/ss", "/usr/bin/dpkg-query", nginx.Binary, sshKeygen, deploy.Git, deploy.Node, deploy.Chmod}
+	bins := []string{"/usr/bin/systemctl", "/usr/bin/ss", "/usr/bin/dpkg-query", nginx.Binary, sshKeygen, deploy.Git, deploy.Node, deploy.Chmod, mysql.Client}
 	bins = append(bins, users.Binaries...)
 	for _, v := range cfg.PHPVersions {
 		bins = append(bins, "/usr/bin/php"+v, phpfpm.Binary(v))
@@ -98,9 +111,10 @@ func decode(raw json.RawMessage, v any) *protocol.Error {
 	return nil
 }
 
-// tailFile returns the last n lines of a file (already masked when written).
+// tailFile returns the last n lines of a file (already masked when written). The file lives in
+// a directory the application owns, so it is read without following symlinks.
 func tailFile(path string, n int) []string {
-	b, err := os.ReadFile(path)
+	b, err := fsx.ReadNoFollow(path, 4<<20)
 	if err != nil {
 		return []string{}
 	}
