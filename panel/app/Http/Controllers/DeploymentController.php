@@ -20,6 +20,26 @@ use Illuminate\Http\Request;
  */
 final class DeploymentController
 {
+    public function index(Application $application, Agent $agent): View
+    {
+        $releases = null;
+        $agentError = null;
+        try {
+            $releases = $agent->deployments($application->slug, 20);
+        } catch (AgentError $e) {
+            $agentError = "{$e->errorCode}: {$e->getMessage()}";
+        } catch (AgentException $e) {
+            $agentError = $e->getMessage();
+        }
+
+        return view('applications.deployments', [
+            'application' => $application, 'tab' => 'deployments',
+            'deployments' => $application->deployments()->latest('id')->limit(50)->get(),
+            'releases' => $releases,
+            'agentError' => $agentError,
+        ]);
+    }
+
     public function store(Request $request, Application $application, Deployer $deployer): RedirectResponse
     {
         $deployment = $deployer->queue($application, 'manual', Actor::current(), null,
@@ -53,16 +73,17 @@ final class DeploymentController
 
     public function revert(Request $request, Application $application, Deployer $deployer): RedirectResponse
     {
-        /** @var array{release: string} $data */
-        $data = $request->validate(['release' => ['required', 'string', 'regex:/^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$/']]);
+        /** @var array{release?: ?string} $data */
+        $data = $request->validate(['release' => ['nullable', 'string', 'regex:/^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$/']]);
+        $release = ($data['release'] ?? null) ?: null; // none: the release before the live one
         try {
-            $deployment = $deployer->revert($application, Actor::current(), $data['release']);
+            $deployment = $deployer->revert($application, Actor::current(), $release);
         } catch (AgentError $e) {
             return back()->withErrors(['release' => "The agent refused: {$e->errorCode}: {$e->getMessage()}"]);
         } catch (AgentException $e) {
             return back()->withErrors(['release' => $e->getMessage()]);
         }
 
-        return redirect()->route('deployments.show', $deployment)->with('status', "Reverted to release {$data['release']}.");
+        return redirect()->route('deployments.show', $deployment)->with('status', 'Rolled back to release '.($deployment->release ?? $release ?? 'the previous one').'.');
     }
 }

@@ -7,7 +7,10 @@ use App\Http\Controllers\CertificateController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DeploymentController;
+use App\Http\Controllers\DomainController;
+use App\Http\Controllers\EnvironmentController;
 use App\Http\Controllers\LogController;
+use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\WorkerController;
 use Illuminate\Support\Facades\Route;
 
@@ -32,20 +35,35 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/applications/{application:slug}', [ApplicationController::class, 'show'])->name('applications.show');
     Route::delete('/applications/{application:slug}', [ApplicationController::class, 'destroy'])->name('applications.destroy');
 
+    Route::get('/applications/{application:slug}/deployments', [DeploymentController::class, 'index'])->name('deployments.index');
     Route::post('/applications/{application:slug}/deployments', [DeploymentController::class, 'store'])->name('deployments.store');
     Route::post('/applications/{application:slug}/revert', [DeploymentController::class, 'revert'])->name('deployments.revert');
     Route::get('/deployments/{deployment}', [DeploymentController::class, 'show'])->name('deployments.show');
 
+    Route::get('/applications/{application:slug}/domains', [DomainController::class, 'index'])->name('domains.index');
+    Route::post('/applications/{application:slug}/domains', [DomainController::class, 'store'])->name('domains.store');
+    Route::post('/applications/{application:slug}/domains/primary', [DomainController::class, 'primary'])->name('domains.primary');
+    Route::delete('/applications/{application:slug}/domains', [DomainController::class, 'destroy'])->name('domains.destroy');
+
+    Route::get('/applications/{application:slug}/environment', [EnvironmentController::class, 'edit'])->name('environment.edit');
+    Route::put('/applications/{application:slug}/environment', [EnvironmentController::class, 'update'])->name('environment.update');
+
+    Route::get('/applications/{application:slug}/settings', [SettingsController::class, 'edit'])->name('settings.edit');
+    Route::put('/applications/{application:slug}/settings', [SettingsController::class, 'update'])->name('settings.update');
+
+    Route::get('/applications/{application:slug}/database', [DatabaseController::class, 'show'])->name('databases.show');
     Route::post('/applications/{application:slug}/database', [DatabaseController::class, 'store'])->name('databases.store');
     Route::post('/applications/{application:slug}/database/rotate', [DatabaseController::class, 'rotate'])->name('databases.rotate');
     Route::delete('/applications/{application:slug}/database', [DatabaseController::class, 'destroy'])->name('databases.destroy');
 
+    Route::get('/applications/{application:slug}/workers', [WorkerController::class, 'show'])->name('workers.show');
     Route::post('/applications/{application:slug}/workers', [WorkerController::class, 'apply'])->name('workers.apply');
     Route::post('/applications/{application:slug}/workers/restart', [WorkerController::class, 'restart'])->name('workers.restart');
     Route::post('/applications/{application:slug}/scheduler', [WorkerController::class, 'scheduler'])->name('workers.scheduler');
 
     Route::get('/applications/{application:slug}/logs', [LogController::class, 'show'])->name('logs.show');
     Route::post('/applications/{application:slug}/certificates', [CertificateController::class, 'store'])->name('certificates.store');
+    Route::get('/applications/{application:slug}/backups', [BackupController::class, 'index'])->name('backups.index');
     Route::post('/applications/{application:slug}/backups', [BackupController::class, 'store'])->name('backups.store');
     Route::post('/applications/{application:slug}/backups/restore', [BackupController::class, 'restore'])->name('backups.restore');
 });

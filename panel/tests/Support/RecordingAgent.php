@@ -23,6 +23,22 @@ final class RecordingAgent extends Agent
     public function __construct() {}
 
     /**
+     * A system.capacity.read answer for a lightly loaded server.
+     *
+     * @param  list<string>  $warnings
+     * @return array<string, mixed>
+     */
+    public static function capacitySample(int $applications = 1, array $warnings = []): array
+    {
+        return [
+            'applications' => ['count' => $applications, 'limit' => 20], 'workers' => ['count' => 1, 'limit' => 12], 'databases' => 1,
+            'php_fpm' => ['children_per_pool' => 5, 'children_total' => 5 * $applications, 'memory_limit_bytes' => 6 << 30],
+            'memory' => ['total_bytes' => 12 << 30, 'available_bytes' => 9 << 30], 'swap' => ['total_bytes' => 4 << 30, 'free_bytes' => 4 << 30],
+            'disk' => ['total_bytes' => 200 << 30, 'free_bytes' => 183 << 30], 'load1' => 0.12, 'cpus' => 2, 'warnings' => $warnings,
+        ];
+    }
+
+    /**
      * @param  array<string, mixed>|Throwable  $answer
      */
     public function answer(string $operation, array|Throwable $answer): self
@@ -39,7 +55,9 @@ final class RecordingAgent extends Agent
     protected function run(string $operation, array $params = []): array
     {
         $this->calls[] = ['op' => $operation, 'params' => $params];
-        $next = array_shift($this->answers[$operation]);
+        $queue = $this->answers[$operation] ?? [];
+        $next = array_shift($queue);
+        $this->answers[$operation] = $queue;
         if ($next === null) {
             throw new RuntimeException("no scripted answer for {$operation}");
         }

@@ -8,6 +8,7 @@ use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Models\Application;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -17,6 +18,23 @@ use Illuminate\Http\Request;
  */
 final class DatabaseController
 {
+    public function show(Application $application, Agent $agent): View
+    {
+        $database = null;
+        $agentError = null;
+        try {
+            $database = $agent->databaseStatus($application->slug);
+        } catch (AgentError $e) {
+            $agentError = "{$e->errorCode}: {$e->getMessage()}";
+        } catch (AgentException $e) {
+            $agentError = $e->getMessage();
+        }
+
+        return view('applications.database', [
+            'application' => $application, 'tab' => 'database', 'database' => $database, 'agentError' => $agentError,
+        ]);
+    }
+
     public function store(Application $application, Agent $agent): RedirectResponse
     {
         return $this->attempt(fn () => $agent->createDatabase($application->slug),

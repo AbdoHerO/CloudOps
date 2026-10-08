@@ -34,8 +34,10 @@ function hostReady(): array
 it('shows the dashboard with the server state, applications and deployments', function () {
     $this->agent->answer('system.prerequisites.read', hostReady())
         ->answer('nginx.hostnames.read', ['hostnames' => [['hostname' => 'shop.example.com', 'owner' => 'cloudops', 'file' => '/etc/cloudops/nginx/sites/shop.conf', 'slug' => 'shop']]])
-        ->answer('system.prerequisites.read', hostReady());
-    $this->get('/')->assertOk()->assertSee('Agent 0.3.0')->assertSee('ready')->assertSee('shop');
+        ->answer('system.prerequisites.read', hostReady())
+        ->answer('system.capacity.read', RecordingAgent::capacitySample(1, ['swap: 60% in use']));
+    $this->get('/')->assertOk()->assertSee('Agent 0.3.0')->assertSee('ready')->assertSee('shop')
+        ->assertSee('Capacity')->assertSee('1 / 20')->assertSee('183 GiB')->assertSee('swap: 60% in use');
 });
 
 it('still renders the dashboard when the agent is down', function () {
@@ -48,16 +50,11 @@ it('lists, shows and creates applications through the agent', function () {
 
     $this->agent->answer('deploy.list', ['current_release' => '20261008T120000Z', 'releases' => ['20261007T120000Z', '20261008T120000Z'], 'deployments' => []])
         ->answer('app.deploykey.read', ['public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl cloudops-shop', 'fingerprint' => 'SHA256:abc'])
-        ->answer('db.status', ['exists' => false, 'database' => 'co_shop', 'user' => 'co_shop', 'tables' => 0, 'size_bytes' => 0])
-        ->answer('worker.status', ['workers' => [['unit' => 'cloudops-shop-worker@1.service', 'active' => 'active']], 'scheduler' => true])
-        ->answer('backup.list', ['backups' => [['id' => '20261008T030000Z', 'slug' => 'shop', 'created_at' => '2026-10-08T03:00:00Z',
-            'database' => true, 'files' => true, 'size_bytes' => 2097152, 'sha256' => str_repeat('a', 64), 'location' => 'local']]])
-        ->answer('app.read', ['application' => ['slug' => 'shop', 'tls' => ['shop.example.com' => ['method' => 'origin_ca', 'not_after' => '2041-10-08T00:00:00Z']]]]);
+        ->answer('app.read', ['application' => ['slug' => 'shop', 'workers' => ['count' => 1, 'queues' => []], 'scheduler' => true,
+            'database' => ['name' => 'co_shop', 'user' => 'co_shop'], 'tls' => []]]);
     $this->get('/applications/shop')->assertOk()
-        ->assertSee('ssh-ed25519')->assertSee('Revert to this release')->assertSee('/hooks/github/shop')
-        ->assertSee('cloudops-shop-worker@1.service')->assertSee('Turn off')
-        ->assertSee('20261008T030000Z')->assertSee('kept on this server only')
-        ->assertSee('until 2041-10-08')
+        ->assertSee('ssh-ed25519')->assertSee('Roll back to 20261007T120000Z')->assertSee('/hooks/github/shop')
+        ->assertSee('Restart workers')->assertSee('co_shop')->assertSee('Edit environment')
         ->assertDontSee($this->shop->webhook_secret);
 
     $this->agent->answer('app.create', ['application' => [
@@ -67,7 +64,7 @@ it('lists, shows and creates applications through the agent', function () {
         'workers' => ['count' => 0, 'queues' => []], 'scheduler' => false,
     ], 'deploy_key' => ['public_key' => 'ssh-ed25519 AAAA cloudops-blog', 'fingerprint' => 'SHA256:def']]);
     $this->post('/applications', [
-        'slug' => 'blog', 'type' => 'php', 'php_version' => '8.3', 'hostnames' => 'blog.example.com',
+        'slug' => 'blog', 'type' => 'php', 'php_version' => '8.3', 'primary_domain' => 'blog.example.com',
         'repository_url' => 'https://github.com/example/blog.git', 'branch' => 'main',
     ])->assertRedirect('/applications/blog');
     expect(Application::query()->where('slug', 'blog')->exists())->toBeTrue()
@@ -77,7 +74,7 @@ it('lists, shows and creates applications through the agent', function () {
 it('shows the agent refusal when an application cannot be created', function () {
     $this->agent->answer('app.create', new AgentError('conflict', 'hostname shop.example.com is already served'));
     $this->post('/applications', [
-        'slug' => 'other', 'type' => 'laravel', 'php_version' => '8.3', 'hostnames' => 'shop.example.com',
+        'slug' => 'other', 'type' => 'laravel', 'php_version' => '8.3', 'primary_domain' => 'shop.example.com',
         'repository_url' => 'git@github.com:example/other.git', 'branch' => 'main',
     ])->assertSessionHasErrors('slug');
     expect(Application::query()->where('slug', 'other')->exists())->toBeFalse();
@@ -85,7 +82,7 @@ it('shows the agent refusal when an application cannot be created', function () 
 
 it('rejects an invalid slug before calling the agent', function () {
     $this->post('/applications', [
-        'slug' => '../etc', 'type' => 'laravel', 'php_version' => '8.3', 'hostnames' => 'x.example.com',
+        'slug' => '../etc', 'type' => 'laravel', 'php_version' => '8.3', 'primary_domain' => 'x.example.com',
         'repository_url' => 'git@github.com:example/x.git', 'branch' => 'main',
     ])->assertSessionHasErrors('slug');
     expect($this->agent->calls)->toBe([]);
@@ -123,7 +120,8 @@ it('deletes an application only with the exact name typed', function () {
     $this->delete('/applications/shop', ['confirm' => 'Shop'])->assertSessionHasErrors('confirm');
     expect($this->agent->calls)->toBe([]);
 
-    $this->agent->answer('app.delete', ['deleted' => true, 'removed' => ['/srv/cloudops/apps/shop']]);
+    $this->agent->answer('app.read', ['application' => ['slug' => 'shop', 'workers' => ['count' => 0, 'queues' => []], 'scheduler' => false, 'database' => null]])
+        ->answer('app.delete', ['deleted' => true, 'removed' => ['/srv/cloudops/apps/shop']]);
     $this->delete('/applications/shop', ['confirm' => 'shop'])->assertRedirect('/applications');
     expect(Application::query()->where('slug', 'shop')->exists())->toBeFalse();
 });

@@ -75,9 +75,32 @@ final class Deployer
         $this->copy($deployment, $record);
         if ($deployment->status === 'successful') {
             $app->update(['current_release' => $deployment->release, 'status' => 'deployed']);
+            $this->startInitialProcesses($app);
         }
 
         return $deployment;
+    }
+
+    /**
+     * The queue workers and scheduler chosen when the application was created start once it has
+     * a live release. A refusal is in the audit log; they can be applied on the Workers page.
+     */
+    private function startInitialProcesses(Application $app): void
+    {
+        if ($app->initial_workers === null && $app->initial_scheduler === null) {
+            return;
+        }
+        try {
+            if (($app->initial_workers ?? 0) > 0) {
+                $this->agent->applyWorkers($app->slug, (int) $app->initial_workers);
+            }
+            if ($app->initial_scheduler === true) {
+                $this->agent->applyScheduler($app->slug, true);
+            }
+        } catch (AgentException) {
+            // Recorded by Agent::run in the audit log.
+        }
+        $app->update(['initial_workers' => null, 'initial_scheduler' => null]);
     }
 
     /**

@@ -24,9 +24,10 @@ final class LogController
 
     public function show(Request $request, Application $application, Agent $agent): View
     {
-        $source = (string) $request->query('source', 'laravel');
+        $default = $application->type === 'laravel' ? 'laravel' : 'nginx-access';
+        $source = (string) $request->query('source', $default);
         if (! array_key_exists($source, self::SOURCES)) {
-            $source = 'laravel';
+            $source = $default;
         }
         $log = null;
         $agentError = null;
@@ -39,7 +40,8 @@ final class LogController
         }
 
         return view('applications.logs', [
-            'application' => $application, 'source' => $source, 'sources' => self::SOURCES,
+            'application' => $application, 'tab' => 'logs', 'source' => $source,
+            'sources' => $application->type === 'laravel' ? self::SOURCES : array_diff_key(self::SOURCES, ['laravel' => 1, 'worker' => 1]),
             'log' => $log, 'agentError' => $agentError,
         ]);
     }

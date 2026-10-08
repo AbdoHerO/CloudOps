@@ -8,6 +8,7 @@ use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Models\Application;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -17,6 +18,27 @@ use Illuminate\Http\Request;
  */
 final class WorkerController
 {
+    public function show(Application $application, Agent $agent): View
+    {
+        $workers = null;
+        $record = null;
+        $agentError = null;
+        try {
+            $workers = $agent->workerStatus($application->slug);
+            $record = $agent->application($application->slug);
+        } catch (AgentError $e) {
+            $agentError = "{$e->errorCode}: {$e->getMessage()}";
+        } catch (AgentException $e) {
+            $agentError = $e->getMessage();
+        }
+
+        return view('applications.workers', [
+            'application' => $application, 'tab' => 'workers', 'workers' => $workers,
+            'queues' => is_array($record['workers']['queues'] ?? null) ? $record['workers']['queues'] : [],
+            'agentError' => $agentError,
+        ]);
+    }
+
     public function apply(Request $request, Application $application, Agent $agent): RedirectResponse
     {
         /** @var array{count: string, queues?: ?string} $data */

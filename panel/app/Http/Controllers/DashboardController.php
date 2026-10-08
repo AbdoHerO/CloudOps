@@ -19,6 +19,7 @@ final class DashboardController
         $host = null;
         $agentError = null;
         $findings = null;
+        $capacity = null;
         try {
             $host = $agent->prerequisites();
             $findings = $scanner->scan();
@@ -28,8 +29,17 @@ final class DashboardController
             $agentError = $e->getMessage();
         }
 
+        if ($host !== null) {
+            try {
+                $capacity = $agent->capacity();
+            } catch (AgentException) {
+                // Shown as unavailable; the server checks above still stand.
+            }
+        }
+
         return view('dashboard', [
             'host' => $host,
+            'capacity' => $capacity,
             'findings' => $findings,
             'agentError' => $agentError,
             'applications' => Application::query()->with(['hostnames', 'healthChecks' => fn ($q) => $q->latest('checked_at')->limit(1)])->orderBy('slug')->get(),

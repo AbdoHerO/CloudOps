@@ -15,6 +15,9 @@ return [
 
     'server' => [
         'name' => env('CLOUDOPS_SERVER_NAME', 'local'),
+        // The address a domain's A record must point at (DNS instructions and checks on the
+        // Domains page). Empty: the instructions say "this server's public IPv4 address".
+        'public_ip' => env('CLOUDOPS_PUBLIC_IP', ''),
     ],
 
     /*

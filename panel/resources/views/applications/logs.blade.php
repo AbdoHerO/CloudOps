@@ -1,7 +1,7 @@
 @extends('layouts.app')
-@section('title', $application->slug.' logs')
+@section('title', $application->label().' logs')
 @section('content')
-<h1>Logs <span class="muted">of <a href="{{ route('applications.show', $application) }}">{{ $application->slug }}</a></span></h1>
+@include('applications._header', ['agentError' => null])
 
 <section class="card">
     <p>

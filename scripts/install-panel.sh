@@ -52,6 +52,7 @@ readonly NGINX_LOCK="/run/lock/nginx-config.lock"
 MODE=""
 TARBALL=""
 EXPECTED_SHA=""
+PUBLIC_IP=""
 FAILS=0
 ok()   { printf '  [ ok ] %s\n' "$*"; }
 bad()  { printf '  [FAIL] %s\n' "$*"; FAILS=$((FAILS + 1)); }
@@ -76,11 +77,15 @@ parse_args() {
       --verify) MODE=verify ;;
       --tarball) TARBALL=${2:-}; shift ;;
       --sha256) EXPECTED_SHA=${2:-}; shift ;;
-      *) echo "usage: install-panel.sh --apply --tarball PATH --sha256 HEX | --verify" >&2; exit 2 ;;
+      --public-ip) PUBLIC_IP=${2:-}; shift ;;
+      *) echo "usage: install-panel.sh --apply --tarball PATH --sha256 HEX [--public-ip IPV4] | --verify" >&2; exit 2 ;;
     esac
     shift
   done
-  [[ -n $MODE ]] || { echo "usage: install-panel.sh --apply --tarball PATH --sha256 HEX | --verify" >&2; exit 2; }
+  [[ -n $MODE ]] || { echo "usage: install-panel.sh --apply --tarball PATH --sha256 HEX [--public-ip IPV4] | --verify" >&2; exit 2; }
+  if [[ -n ${PUBLIC_IP:-} && ! $PUBLIC_IP =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    echo "--public-ip must be an IPv4 address" >&2; exit 2
+  fi
 }
 
 preflight() {
@@ -354,6 +359,15 @@ apply() {
   if grep -qx 'APP_URL=http://localhost:8000' "$ROOT/shared/.env"; then
     sed -i "s|^APP_URL=http://localhost:8000\$|APP_URL=http://$LISTEN|" "$ROOT/shared/.env"
     ok "APP_URL set to http://$LISTEN"
+  fi
+  # The address the Domains page tells the owner to point A records at (and checks them against).
+  if [[ -n ${PUBLIC_IP:-} ]]; then
+    if grep -q '^CLOUDOPS_PUBLIC_IP=' "$ROOT/shared/.env"; then
+      sed -i "s|^CLOUDOPS_PUBLIC_IP=.*\$|CLOUDOPS_PUBLIC_IP=$PUBLIC_IP|" "$ROOT/shared/.env"
+    else
+      printf 'CLOUDOPS_PUBLIC_IP=%s\n' "$PUBLIC_IP" >>"$ROOT/shared/.env"
+    fi
+    ok "CLOUDOPS_PUBLIC_IP set to $PUBLIC_IP"
   fi
 
   (cd "$release" && as_panel /usr/local/bin/composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist 2>&1 | tail -n 3)

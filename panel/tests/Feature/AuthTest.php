@@ -23,7 +23,8 @@ beforeEach(function () {
     ]);
     $ready = ['ready' => true, 'agent_version' => '0.3.0', 'os' => ['id' => 'ubuntu', 'version_id' => '24.04', 'arch' => 'aarch64', 'supported' => true], 'checks' => []];
     $agent = (new RecordingAgent)->answer('system.prerequisites.read', $ready)
-        ->answer('nginx.hostnames.read', ['hostnames' => []])->answer('system.prerequisites.read', $ready);
+        ->answer('nginx.hostnames.read', ['hostnames' => []])->answer('system.prerequisites.read', $ready)
+        ->answer('system.capacity.read', RecordingAgent::capacitySample());
     app()->instance(Agent::class, $agent);
 });
 

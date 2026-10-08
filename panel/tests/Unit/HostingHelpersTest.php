@@ -1,0 +1,38 @@
+<?php
+
+use App\Applications\EnvFile;
+use App\Domains\DnsCheck;
+
+it('sets variables in place and appends new ones', function () {
+    expect(EnvFile::set("APP_NAME=a\nAPP_KEY=***\n", ['APP_NAME' => 'b', 'MAIL_HOST' => 'smtp']))->toBe("APP_NAME=b\nAPP_KEY=***\nMAIL_HOST=smtp\n")
+        ->and(EnvFile::set('', ['A' => '1']))->toBe("A=1\n");
+});
+
+it('accepts only blank lines, comments and KEY=VALUE, and never drops APP_KEY', function () {
+    expect(EnvFile::problem("# c\n\nAPP_KEY=***\nA_1=x y\n", ['APP_KEY']))->toBeNull()
+        ->and(EnvFile::problem("APP_KEY=***\nexport A=1\n", ['APP_KEY']))->toContain('Line 2')
+        ->and(EnvFile::problem("lower=1\n", []))->toContain('Line 1')
+        ->and(EnvFile::problem("APP_NAME=x\n", ['APP_KEY']))->toContain('APP_KEY')
+        ->and(EnvFile::problem("APP_NAME=x\n", []))->toBeNull();
+});
+
+it('parses creation-time assignments and refuses APP_KEY and masked values', function () {
+    expect(EnvFile::parseAssignments("A=1\n# c\n\nB=two words"))->toBe([['A' => '1', 'B' => 'two words'], null])
+        ->and(EnvFile::parseAssignments('APP_KEY=x')[1])->toContain('generated')
+        ->and(EnvFile::parseAssignments('A=***')[1])->toContain('reserved')
+        ->and(EnvFile::parseAssignments('a=1')[1])->toContain('line 1');
+});
+
+it('tells where a hostname points', function () {
+    $dns = new DnsCheck(fn (string $h): array => match ($h) {
+        'here.example.com' => ['198.51.100.7', '203.0.113.10'],
+        'cf.example.com' => ['172.67.1.2', '104.21.3.4'],
+        'away.example.com' => ['198.51.100.7'],
+        default => [],
+    });
+    expect($dns->check('here.example.com', '203.0.113.10')['status'])->toBe('ok')
+        ->and($dns->check('cf.example.com', '203.0.113.10')['status'])->toBe('cloudflare')
+        ->and($dns->check('away.example.com', '203.0.113.10')['status'])->toBe('elsewhere')
+        ->and($dns->check('none.example.com', '203.0.113.10'))->toBe(['status' => 'missing', 'addresses' => []])
+        ->and($dns->check('away.example.com', '')['status'])->toBe('unchecked');
+});

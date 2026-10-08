@@ -14,11 +14,17 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * The panel's mirror of an agent application record (contracts: application).
  *
  * @property string $slug
+ * @property ?string $name
+ * @property string $type laravel or php
+ * @property string $repository_url
  * @property string $repository_branch
+ * @property string $health_path
+ * @property ?int $initial_workers queue workers to start after the first successful deployment
+ * @property ?bool $initial_scheduler scheduler to turn on after the first successful deployment
  * @property ?string $webhook_secret encrypted with the panel's APP_KEY
  * @property bool $migrate_on_deploy
  */
-#[Fillable(['server_id', 'slug', 'type', 'php_version', 'node_version', 'document_root', 'health_path', 'repository_url', 'repository_branch', 'webhook_secret', 'migrate_on_deploy', 'status', 'current_release'])]
+#[Fillable(['server_id', 'slug', 'name', 'type', 'php_version', 'node_version', 'document_root', 'health_path', 'repository_url', 'repository_branch', 'webhook_secret', 'migrate_on_deploy', 'initial_workers', 'initial_scheduler', 'status', 'current_release'])]
 #[Hidden(['webhook_secret'])]
 class Application extends Model
 {
@@ -27,7 +33,22 @@ class Application extends Model
      */
     protected function casts(): array
     {
-        return ['webhook_secret' => 'encrypted', 'migrate_on_deploy' => 'boolean'];
+        return ['webhook_secret' => 'encrypted', 'migrate_on_deploy' => 'boolean', 'initial_workers' => 'integer', 'initial_scheduler' => 'boolean'];
+    }
+
+    /**
+     * The name shown in the panel: the display name, or the slug.
+     */
+    public function label(): string
+    {
+        return $this->name !== null && $this->name !== '' ? $this->name : $this->slug;
+    }
+
+    public function primaryHostname(): ?string
+    {
+        $primary = $this->hostnames->firstWhere('is_primary', true) ?? $this->hostnames->first();
+
+        return $primary?->hostname;
     }
 
     public static function newWebhookSecret(): string

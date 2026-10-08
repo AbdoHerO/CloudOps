@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Agent\Agent;
+use App\Agent\Exceptions\AgentError;
+use App\Agent\Exceptions\AgentException;
 use App\Jobs\RunBackupTask;
 use App\Models\Application;
 use App\Support\Actor;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -15,6 +19,27 @@ use Illuminate\Http\Request;
  */
 final class BackupController
 {
+    public function index(Application $application, Agent $agent): View
+    {
+        $list = null;
+        $agentError = null;
+        try {
+            $list = $agent->backupList($application->slug);
+        } catch (AgentError $e) {
+            $agentError = "{$e->errorCode}: {$e->getMessage()}";
+        } catch (AgentException $e) {
+            $agentError = $e->getMessage();
+        }
+
+        return view('applications.backups', [
+            'application' => $application, 'tab' => 'backups',
+            'backups' => $list['backups'] ?? null,
+            'destination' => $list['destination'] ?? ['kind' => 'local', 'off_server' => false],
+            'backupRuns' => $application->backupRuns()->latest('id')->limit(10)->get(),
+            'agentError' => $agentError,
+        ]);
+    }
+
     public function store(Application $application): RedirectResponse
     {
         $run = $application->backupRuns()->create(['kind' => 'backup', 'status' => 'pending', 'requested_by' => Actor::current()]);

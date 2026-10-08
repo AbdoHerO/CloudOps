@@ -69,14 +69,74 @@ class Agent
     }
 
     /**
-     * app.delete: removes everything CloudOps created for the application.
+     * app.delete: removes everything CloudOps created for the application (its database, workers
+     * and scheduler must be removed first), and its local backups when $deleteBackups.
      *
      * @return list<string>
      */
-    public function deleteApplication(string $slug, string $confirm): array
+    public function deleteApplication(string $slug, string $confirm, bool $deleteBackups = false): array
     {
+        $params = ['slug' => $slug, 'confirm' => $confirm];
+        if ($deleteBackups) {
+            $params['delete_backups'] = true;
+        }
+
         /** @var list<string> */
-        return $this->run('app.delete', ['slug' => $slug, 'confirm' => $confirm])['removed'];
+        return $this->run('app.delete', $params)['removed'];
+    }
+
+    /**
+     * app.hostnames.set: the application's hostnames, the first being the primary. New ones are
+     * refused when anything else on the server serves them.
+     *
+     * @param  list<string>  $hostnames
+     * @return array<string, mixed> the agent's application record
+     */
+    public function setHostnames(string $slug, array $hostnames): array
+    {
+        /** @var array<string, mixed> */
+        return $this->run('app.hostnames.set', ['slug' => $slug, 'hostnames' => $hostnames])['application'];
+    }
+
+    /**
+     * app.update: repository, branch and health path; the next deployment uses them.
+     *
+     * @param  array{url: string, branch: string}|null  $repository
+     * @return array<string, mixed> the agent's application record
+     */
+    public function updateApplication(string $slug, ?array $repository, ?string $healthPath): array
+    {
+        $params = ['slug' => $slug];
+        if ($repository !== null) {
+            $params['repository'] = $repository;
+        }
+        if ($healthPath !== null) {
+            $params['health_path'] = $healthPath;
+        }
+
+        /** @var array<string, mixed> */
+        return $this->run('app.update', $params)['application'];
+    }
+
+    /**
+     * app.env.read: shared/.env with every secret value replaced by ***.
+     *
+     * @return array{exists: bool, content: string, masked_keys: list<string>}
+     */
+    public function readEnvironment(string $slug): array
+    {
+        /** @var array{exists: bool, content: string, masked_keys: list<string>} */
+        return $this->run('app.env.read', ['slug' => $slug]);
+    }
+
+    /**
+     * system.capacity.read: what the server carries against its limits, with warnings.
+     *
+     * @return array<string, mixed>
+     */
+    public function capacity(): array
+    {
+        return $this->run('system.capacity.read');
     }
 
     /**
@@ -132,10 +192,16 @@ class Agent
      *
      * @return array{bytes: int, refreshed: bool}
      */
-    public function writeEnvironment(string $slug, string $content): array
+    public function writeEnvironment(string $slug, string $content, bool $preserveMasked = false): array
     {
+        $params = ['slug' => $slug, 'content' => $content];
+        if ($preserveMasked) {
+            // Every KEY=*** line keeps its current value (the masked content of app.env.read).
+            $params['preserve_masked'] = true;
+        }
+
         /** @var array{bytes: int, refreshed: bool} */
-        return $this->run('app.env.write', ['slug' => $slug, 'content' => $content]);
+        return $this->run('app.env.write', $params);
     }
 
     /**
@@ -257,8 +323,18 @@ class Agent
      */
     public function backups(string $slug): array
     {
-        /** @var list<array{id: string, slug: string, created_at: string, database: bool, files: bool, size_bytes: int, sha256: string, location: string}> */
-        return $this->run('backup.list', ['slug' => $slug])['backups'];
+        return $this->backupList($slug)['backups'];
+    }
+
+    /**
+     * backup.list with where backups go (V1: local only, off_server false until D-23).
+     *
+     * @return array{backups: list<array{id: string, slug: string, created_at: string, database: bool, files: bool, size_bytes: int, sha256: string, location: string}>, destination: array{kind: string, off_server: bool}}
+     */
+    public function backupList(string $slug): array
+    {
+        /** @var array{backups: list<array{id: string, slug: string, created_at: string, database: bool, files: bool, size_bytes: int, sha256: string, location: string}>, destination: array{kind: string, off_server: bool}} */
+        return $this->run('backup.list', ['slug' => $slug]);
     }
 
     /**
