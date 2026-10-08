@@ -14,6 +14,9 @@
     @if ($backups !== null && count($backups) === 0)
         <p class="muted">No backup yet.</p>
     @elseif ($backups)
+        @php $latest = collect($backups)->sortByDesc('id')->first(); @endphp
+        <p>Latest backup: <span class="mono">{{ $latest['id'] }}</span> ({{ substr((string) $latest['created_at'], 0, 16) }} UTC, {{ number_format($latest['size_bytes'] / 1048576, 1) }} MiB).
+            <span class="muted">Retention: the 7 newest are kept; older ones are deleted automatically after each backup.</span></p>
         <table>
             <thead><tr><th>Backup</th><th>Contents</th><th>Size</th><th>SHA-256</th><th>Restore</th></tr></thead>
             <tbody>

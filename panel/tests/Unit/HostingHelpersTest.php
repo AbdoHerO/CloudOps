@@ -36,3 +36,11 @@ it('tells where a hostname points', function () {
         ->and($dns->check('none.example.com', '203.0.113.10'))->toBe(['status' => 'missing', 'addresses' => []])
         ->and($dns->check('away.example.com', '')['status'])->toBe('unchecked');
 });
+
+it('names the DNS record relative to its zone', function () {
+    expect(DnsCheck::record('example.com'))->toBe(['name' => '@', 'zone' => 'example.com'])
+        ->and(DnsCheck::record('www.example.com'))->toBe(['name' => 'www', 'zone' => 'example.com'])
+        ->and(DnsCheck::record('api.example.com')['name'])->toBe('api')
+        ->and(DnsCheck::record('shop.example.co.uk'))->toBe(['name' => 'shop', 'zone' => 'example.co.uk'])
+        ->and(DnsCheck::record('example.co.uk')['name'])->toBe('@');
+});

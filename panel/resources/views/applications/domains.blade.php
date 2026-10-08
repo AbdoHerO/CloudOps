@@ -5,11 +5,11 @@
 
 @php
     $dnsLabels = [
-        'ok' => ['points here', 'good'],
-        'cloudflare' => ['proxied by Cloudflare', 'good'],
-        'elsewhere' => ['points elsewhere', 'bad'],
-        'missing' => ['no A record', 'bad'],
-        'unchecked' => ['resolves (server IP not configured)', 'wait'],
+        'ok' => ['Correct: points here', 'good'],
+        'cloudflare' => ['Correct: proxied by Cloudflare', 'good'],
+        'elsewhere' => ['Incorrect: points elsewhere', 'bad'],
+        'missing' => ['Pending: no A record yet', 'wait'],
+        'unchecked' => ['Pending: resolves, server IP not configured', 'wait'],
     ];
 @endphp
 
@@ -62,12 +62,20 @@
 
 <section class="card">
     <h2>DNS instructions</h2>
-    <p>At the DNS provider of each domain, create an <strong>A record</strong>:</p>
+    <p>DNS provider: any (Cloudflare optional; CloudOps does not change DNS records). At the provider of each domain, create an <strong>A record</strong>:</p>
     <table>
-        <thead><tr><th>Type</th><th>Name</th><th>Value</th><th>TTL</th></tr></thead>
+        <thead><tr><th>Domain</th><th>Type</th><th>Name</th><th>Value</th><th>TTL</th><th>Status</th></tr></thead>
         <tbody>
         @foreach ($hostnames as $hostname)
-            <tr><td class="mono">A</td><td class="mono">{{ $hostname }}</td><td class="mono">{{ $publicIp !== '' ? $publicIp : "this server's public IPv4 address" }}</td><td class="muted">auto / 300</td></tr>
+            @php $rec = \App\Domains\DnsCheck::record($hostname); [$dnsText, $dnsClass] = $dnsLabels[$checks[$hostname]['status']]; @endphp
+            <tr>
+                <td class="mono">{{ $hostname }}</td>
+                <td class="mono">A</td>
+                <td class="mono">{{ $rec['name'] }} <span class="muted">in {{ $rec['zone'] }}</span></td>
+                <td class="mono">{{ $publicIp !== '' ? $publicIp : "this server's public IPv4 address" }}</td>
+                <td class="muted">auto / 300</td>
+                <td><span @class(['pill', $dnsClass])>{{ explode(':', $dnsText)[0] }}</span></td>
+            </tr>
         @endforeach
         </tbody>
     </table>

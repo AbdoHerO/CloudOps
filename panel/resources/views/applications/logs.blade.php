@@ -12,6 +12,7 @@
                 <a class="pill" href="{{ route('logs.show', ['application' => $application, 'source' => $key]) }}">{{ $label }}</a>
             @endif
         @endforeach
+        <a class="pill" href="{{ route('deployments.index', $application) }}">Deployment logs</a>
     </p>
     @if ($agentError)
         <p class="bad">The log could not be read: {{ $agentError }}</p>
