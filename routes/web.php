@@ -7,5 +7,5 @@ Route::get('/', function () {
 });
 
 // CloudOps deployment fixture marker
-Route::get('/cloudops-fixture', fn () => response("fixture v1
+Route::get('/cloudops-fixture', fn () => response("fixture v2
 ", 200)->header('Content-Type', 'text/plain'));
