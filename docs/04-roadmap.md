@@ -207,6 +207,14 @@ dropping a job; jobs run as the application user; workers survive crashes.
 **Exit:** a backup taken, shipped off the server and **restored** into a working application;
 secrets are masked in every log view.
 
+## Hosting workflow (across Phases 6–11) · *done without public HTTPS* (agent 0.8.0, H1–H25 123/123: `HOSTING-WORKFLOW.md`)
+
+- Create an application with its domains, database, environment, workers and scheduler; domains
+  added, removed and re-ordered with DNS instructions and status; masked `.env` editing;
+  deployments, rollback, logs and backups on their own pages; capacity limits and warnings;
+  a delete cascade that leaves nothing behind. Verified end to end with two disposable
+  applications on the server.
+
 ## Phase 12 — First real Laravel application · *blocked* (the owner chooses the application; needs Phase 8)
 
 - The application chosen by the owner: repository, database and environment; deploy; hostname and

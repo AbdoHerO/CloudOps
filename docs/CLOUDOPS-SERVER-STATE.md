@@ -576,3 +576,43 @@ application `v1-accept` was created, used and removed: nothing left.
   `QUEUE_CONNECTION=database`, live release from `fixture/test-laravel-db`).
 - No owner account in the panel (owner action).
 - Nothing listens on 443; no certificate; no Cloudflare token on the server.
+
+---
+
+## Hosting workflow — agent 0.8.0 · DONE without public HTTPS (2026-10-08)
+
+Agent 0.8.0 (SHA-256 `69c7f9e389e736e7c4d666d03f5790bc4215f62271ae9bf1f405f69fafcea58e`);
+panel release `20261008T124212Z`. Both installed with the usual scripts over the running
+installation (reinstall verified: `install-agent.sh` and `install-panel.sh` both `verified`).
+Workflow and model: `docs/HOSTING-WORKFLOW.md`.
+
+| Change | State | Undo |
+|---|---|---|
+| New agent operations | `app.hostnames.set`, `app.update`, `app.env.read`, `system.capacity.read`; `app.env.write preserve_masked`; `app.delete delete_backups` (and it now also removes deployment records and root-written logs) | reinstall agent 0.7.1 |
+| `app.create` | writes `shared/.env` with `APP_KEY` at creation (Laravel); refuses beyond `max_applications` (default 20) | — |
+| `worker.apply` | refuses beyond `max_workers` (default 12) in all | — |
+| Nginx reload | returns only when no old worker accepts connections | — |
+| Panel `.env` | `CLOUDOPS_PUBLIC_IP=51.170.131.166` (`install-panel.sh --public-ip`) | remove the line |
+| Panel database | migration `2026_10_08_000500_add_hosting_fields` (`applications.name`, `initial_workers`, `initial_scheduler`) | `artisan migrate:rollback --step=1` |
+| Repository | branch `fixture/php-site` (plain PHP fixture) pushed | delete the branch |
+
+### Tests run on the server
+
+`integration-hosting.sh` (H1–H25, through `run-integration-hosting.sh`): **123/123**. Two
+disposable applications, `h-laravel` and `h-php`, were created, deployed, used and removed;
+the orphan check found nothing left (users, directories, pools, sockets, sites, database and
+user, worker units, cron, logrotate, logs, records, backups, certificates, secrets). Their two
+read-only deploy keys on the fixture repository (ids 165791048 and 165791051, and 165790733 and
+165790734 from the first run) were added for the run and removed after it.
+
+All earlier suites re-run on 0.8.0: M1 40/40, M2 60/60, panel 13/13, M3 72/72, webhooks 29/29,
+auth 49/49 (now also the application tabs), databases 46/46, workers 40/40, backups 50/50;
+V1 acceptance 24 pass, 2 blocked, 0 fail. `/etc/nginx`, the firewall and port 443 unchanged.
+
+### State of the server after the run
+
+- Applications: `test-laravel` only, exactly as before the hosting suite (fingerprinted).
+- No owner account in the panel (owner action). Nothing listens on 443; no certificate; no
+  Cloudflare token on the server.
+- The `test-laravel` deploy key 165738011 is still on the fixture repository (owner decision:
+  keep for the M3 suite, or remove).

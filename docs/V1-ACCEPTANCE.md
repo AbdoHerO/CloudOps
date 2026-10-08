@@ -1,7 +1,10 @@
 # CloudOps V1 — acceptance test
 
 `agent/test/acceptance-v1.sh`, run as root on the CloudOps server (`always-free-arm`, Ubuntu 24.04
-aarch64) on **2026-10-08 at 04:35 UTC**, agent 0.7.1, panel release `20261008T042834Z`.
+aarch64) on **2026-10-08 at 04:35 UTC**, agent 0.7.1, panel release `20261008T042834Z`; re-run on
+**2026-10-08 at 13:05 UTC** with agent 0.8.0, panel release `20261008T124212Z`: same result.
+The hosting workflow beyond these 26 items (domains, masked environment, capacity, delete
+cascade, isolation, leaks) is tested by `integration-hosting.sh`, H1–H25 (`docs/HOSTING-WORKFLOW.md`).
 
 Part A creates a brand-new application, `v1-accept`, through the panel from the public
 `laravel/laravel` repository (13.x, over HTTPS), takes it through its whole life and removes it

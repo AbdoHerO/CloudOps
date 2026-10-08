@@ -9,6 +9,7 @@ installation, Docker, Jenkins, Cloudflare zones) is CloudForge, the owner's exis
 
 > **Status: Phases 0–7, 9 and 10 done; 8, 11 and 13 partly; 12 blocked — verified on the CloudOps server (2026-10-08).**
 > **V1 acceptance: 24 of 26 items pass, 2 blocked on owner actions ([docs/V1-ACCEPTANCE.md](docs/V1-ACCEPTANCE.md)).**
+> **Hosting workflow (create → domains → deploy → rollback → delete) verified end to end without public HTTPS: H1–H25, 123/123 ([docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md)).**
 > The agent (Go) and the panel (Laravel, sign-in with mandatory 2FA) provision applications,
 > deploy Laravel applications from Git with automatic rollback and signed webhooks, and manage
 > their MySQL databases, queue workers and scheduler, with logs, health checks and local backups
@@ -34,6 +35,7 @@ The documents below are the source of truth for the project.
 | [docs/01-overview-and-scope.md](docs/01-overview-and-scope.md) | What CloudOps is, users, use cases, V1 goals and non-goals, application types, capability areas |
 | [docs/02-architecture.md](docs/02-architecture.md) | Panel, agent and security boundary, ownership rules, runtime model, deployment specification, decisions |
 | [docs/03-infrastructure-audit.md](docs/03-infrastructure-audit.md) | Audit template written for a shared server, and how to run the audit |
+| [docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md) | **How hosting works**: what happens when an application is created for a domain and deployed; domains, DNS, PHP-FPM, Nginx, MySQL, environment, deployment, rollback, workers, scheduler, logs, backups, capacity, deletion, security, HTTPS later, production checklist |
 | [docs/V1-ACCEPTANCE.md](docs/V1-ACCEPTANCE.md) | The V1 acceptance test (26 items) and its results on the server |
 | [docs/HARDENING-CHECKLIST.md](docs/HARDENING-CHECKLIST.md) | Phase 13 checklist and the security properties, each with its evidence |
 | [docs/04-roadmap.md](docs/04-roadmap.md) | **The approved phase plan**: Phases 0–13, milestones M1–M3, exit criteria, what comes after V1, the CloudForge track |

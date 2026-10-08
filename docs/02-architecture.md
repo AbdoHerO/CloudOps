@@ -109,9 +109,9 @@ Adding an operation means updating this table in the same change.
 
 | Area | Operations |
 |---|---|
-| System | `system.info` (read-only facts: OS, PHP versions, services, ports); `system.prerequisites` (read-only check of the host prerequisites contract, `05-cloudforge-integration.md` section 7.3); `manifest.write` (rewrites `/var/lib/cloudops/manifest.json` after every change) |
-| Applications | `app.create`, `app.delete` (CloudOps-owned apps only, requires typed confirmation), `app.php.set` (version and per-app PHP settings) |
-| Environment | `app.env.write` (writes `shared/.env`, mode 0600; for Laravel, then re-runs `php artisan optimize` in `current` and restarts the workers so the new values take effect without a full deployment) |
+| System | `system.info` (read-only facts: OS, PHP versions, services, ports); `system.prerequisites` (read-only check of the host prerequisites contract, `05-cloudforge-integration.md` section 7.3); `manifest.write` (rewrites `/var/lib/cloudops/manifest.json` after every change); `system.capacity.read` (applications, workers, databases, PHP-FPM, memory, swap, disk against the limits, with warnings) |
+| Applications | `app.create`, `app.delete` (CloudOps-owned apps only, requires typed confirmation; optionally its local backups), `app.php.set` (version and per-app PHP settings), `app.hostnames.set` (domains, the first primary; conflicts refused), `app.update` (repository, branch, health path) |
+| Environment | `app.env.read` (secret values masked as `***`); `app.env.write` (writes `shared/.env`, mode 0600; `preserve_masked` keeps every `KEY=***`; for Laravel, then re-runs `php artisan optimize` in `current` and restarts the workers so the new values take effect without a full deployment) |
 | Nginx | `nginx.site.write`, `nginx.site.remove`, `nginx.test`, `nginx.reload`, `nginx.include.check`, `nginx.include.restore` (CloudOps' own include file only, owner confirmation), `nginx.hostnames.scan` (read-only list of every `server_name` for conflict detection) |
 | PHP-FPM | `fpm.pool.write`, `fpm.pool.remove`, `fpm.reload` (CloudOps FPM masters only) |
 | Certificates | `cert.issue`, `cert.renew`, `cert.remove` (CloudOps-issued only) |
