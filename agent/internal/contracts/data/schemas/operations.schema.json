@@ -471,6 +471,98 @@
       }
     },
 
+    "tls.status.params": { "$ref": "#/$defs/empty" },
+    "tls.status.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zones", "token", "validity_days", "renew_before_days", "certificates", "hostnames", "last_run"],
+      "properties": {
+        "zones": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/hostname" } },
+        "token": { "description": "The CloudOps Cloudflare token file, checked locally (never its value).", "type": "string", "enum": ["ok", "missing", "invalid", "not_configured"] },
+        "validity_days": { "type": "integer", "minimum": 1 },
+        "renew_before_days": { "type": "integer", "minimum": 1 },
+        "certificates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "names", "not_before", "not_after", "days_left", "status", "in_use"],
+            "properties": {
+              "name": { "$ref": "common.schema.json#/$defs/certName" },
+              "names": { "type": "array", "items": { "type": "string", "maxLength": 255 } },
+              "not_before": { "$ref": "common.schema.json#/$defs/timestamp" },
+              "not_after": { "$ref": "common.schema.json#/$defs/timestamp" },
+              "days_left": { "type": "integer" },
+              "status": { "type": "string", "enum": ["valid", "renewal_due", "expired"] },
+              "in_use": { "type": "boolean" }
+            }
+          }
+        },
+        "hostnames": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["hostname", "slug", "zone", "certificate", "status"],
+            "properties": {
+              "hostname": { "$ref": "common.schema.json#/$defs/hostname" },
+              "slug": { "$ref": "common.schema.json#/$defs/slug" },
+              "zone": { "oneOf": [{ "$ref": "common.schema.json#/$defs/hostname" }, { "type": "null" }] },
+              "certificate": { "oneOf": [{ "$ref": "common.schema.json#/$defs/certName" }, { "type": "null" }] },
+              "status": { "description": "https; pending (under a managed domain, no certificate yet); http (outside every managed domain).", "type": "string", "enum": ["https", "pending", "http"] }
+            }
+          }
+        },
+        "last_run": { "oneOf": [{ "$ref": "#/$defs/tlsRun" }, { "type": "null" }] }
+      }
+    },
+    "tls.zone.add.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zone"],
+      "properties": { "zone": { "$ref": "common.schema.json#/$defs/hostname" } }
+    },
+    "tls.zone.add.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zone", "run"],
+      "properties": { "zone": { "$ref": "common.schema.json#/$defs/hostname" }, "run": { "$ref": "#/$defs/tlsRun" } }
+    },
+    "tls.renew.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "force": { "description": "Reissue every certificate, due or not.", "type": "boolean" },
+        "renew_before_days": { "description": "Renew what ends within this many days (default: the configured window, 30).", "type": "integer", "minimum": 1, "maximum": 5475 }
+      }
+    },
+    "tls.renew.result": { "$ref": "#/$defs/tlsRun" },
+    "tlsRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "trigger", "failed", "results"],
+      "properties": {
+        "at": { "$ref": "common.schema.json#/$defs/timestamp" },
+        "trigger": { "type": "string", "maxLength": 32 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action"],
+            "properties": {
+              "certificate": { "$ref": "common.schema.json#/$defs/certName" },
+              "application": { "$ref": "common.schema.json#/$defs/slug" },
+              "action": { "type": "string", "enum": ["valid", "issued", "renewed", "failed", "removed", "site_updated", "site_failed"] },
+              "not_after": { "$ref": "common.schema.json#/$defs/timestamp" },
+              "detail": { "type": "string", "maxLength": 300 }
+            }
+          }
+        }
+      }
+    },
+
     "app.hostnames.set.params": {
       "type": "object",
       "additionalProperties": false,

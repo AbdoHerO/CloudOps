@@ -1,0 +1,12 @@
+# Managed by scripts/install-agent.sh (CloudOps repository).
+# Daily certificate check; Persistent: a run missed while the server was off happens at boot.
+[Unit]
+Description=Daily CloudOps certificate renewal check
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+RandomizedDelaySec=45min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

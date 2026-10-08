@@ -18,12 +18,15 @@ import (
 const LogrotateDir = "/etc/logrotate.d"
 
 func (d *Deps) siteParams(a apps.Application) nginx.SiteParams {
-	var certs map[string]bool
+	var certs map[string]nginx.SiteCert
 	for h, c := range a.TLS {
-		if certs == nil {
-			certs = map[string]bool{}
+		if c.Certificate == "" {
+			continue // a record from before managed certificates: refreshed at start
 		}
-		certs[h] = c.Method == "origin_ca" // Origin CA: proxied through Cloudflare
+		if certs == nil {
+			certs = map[string]nginx.SiteCert{}
+		}
+		certs[h] = nginx.SiteCert{Name: c.Certificate, Proxied: c.Method == "origin_ca"} // Origin CA: proxied through Cloudflare
 	}
 	return nginx.SiteParams{Slug: a.Slug, Hostnames: a.Hostnames, AppDir: d.appDir(a.Slug), DocumentRoot: a.DocumentRoot,
 		PHPVersion: a.PHPVersion, Type: a.Type, Socket: d.FPM.Socket(a.PHPVersion, a.Slug), Certs: certs}
@@ -92,15 +95,28 @@ func (d *Deps) RefreshApplications(ctx context.Context) []string {
 			}
 		}
 	}
-	for _, a := range list {
-		for _, c := range a.TLS {
-			if c.Method == "origin_ca" {
-				if err := d.Nginx.EnsureRealIP(); err != nil {
-					report = append(report, outcome(a.Slug+": cloudflare real-ip snippet", err))
-				}
-				break
+	// Each hostname is served by the live certificate covering it (nothing is issued here: the
+	// daily tls.renew run and application changes do that).
+	live, _ := d.CertStore.List()
+	httpsReady := false
+	for i, a := range list {
+		next := a
+		next.TLS = assignTLS(a.Hostnames, live)
+		if !sameTLS(a.TLS, next.TLS) {
+			if err := d.Apps.Put(next); err != nil {
+				report = append(report, outcome(a.Slug+": certificates", err))
+				continue
 			}
+			list[i] = next
 		}
+		if len(next.TLS) > 0 && !httpsReady {
+			if err := d.prepareHTTPS(ctx); err != nil {
+				report = append(report, outcome("https prerequisites", err))
+			}
+			httpsReady = true
+		}
+	}
+	for _, a := range list {
 		pool := d.pool(a)
 		if want, err := phpfpm.RenderPool(d.FPM, pool); err == nil {
 			if have, _ := os.ReadFile(d.FPM.PoolPath(a.PHPVersion, a.Slug)); !bytes.Equal(have, want) {

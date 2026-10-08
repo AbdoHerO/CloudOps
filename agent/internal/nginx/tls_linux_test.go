@@ -27,13 +27,15 @@ func TestRenderedHTTPSSiteIsValidNginx(t *testing.T) {
 	dir := t.TempDir()
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "shop.example.com"},
-		DNSNames: []string{"shop.example.com", "www.shop.example.com"}, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
+		DNSNames: []string{"shop.example.com", "*.shop.example.com", "a.b.shop.example.com"}, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
 	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	keyDER, _ := x509.MarshalECPrivateKey(key)
-	for _, h := range []string{"shop.example.com", "www.shop.example.com"} {
-		_ = os.MkdirAll(filepath.Join(dir, "certs", h), 0o700)
-		_ = os.WriteFile(filepath.Join(dir, "certs", h, "cert.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
-		_ = os.WriteFile(filepath.Join(dir, "certs", h, "key.pem"), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600)
+	for _, name := range []string{"zone-shop.example.com", "host-a.b.shop.example.com"} {
+		v := filepath.Join(dir, "certs", name, "v20261008T120000Z")
+		_ = os.MkdirAll(v, 0o700)
+		_ = os.WriteFile(filepath.Join(v, "cert.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
+		_ = os.WriteFile(filepath.Join(v, "key.pem"), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600)
+		_ = os.Symlink("v20261008T120000Z", filepath.Join(dir, "certs", name, "live"))
 	}
 	_ = os.MkdirAll(filepath.Join(dir, "logs"), 0o755)
 	params, _ := os.ReadFile("/etc/nginx/fastcgi_params")
@@ -52,6 +54,11 @@ func TestRenderedHTTPSSiteIsValidNginx(t *testing.T) {
 		"listen 80;", "listen 127.0.0.1:18080;", "listen [::]:80;", "listen [::1]:18080;",
 		"listen 443 ssl http2;", "listen 127.0.0.1:18443 ssl http2;", "listen [::]:443 ssl http2;", "listen [::1]:18443 ssl http2;",
 	).Replace(string(site)))
+	// The HTTPS default site goes with the first HTTPS site: both must load together.
+	site = append(site, []byte(strings.NewReplacer(
+		"listen 443 ssl http2 default_server;", "listen 127.0.0.1:18443 ssl http2 default_server;",
+		"listen [::]:443 ssl http2 default_server;", "listen [::1]:18443 ssl http2 default_server;",
+	).Replace(HTTPSDefaultContent))...)
 	_ = os.WriteFile(filepath.Join(dir, "site.conf"), site, 0o644)
 	conf := "pid " + filepath.Join(dir, "nginx.pid") + ";\nerror_log " + filepath.Join(dir, "error.log") + ";\n" +
 		"events {}\nhttp {\n    access_log off;\n    client_body_temp_path " + dir + ";\n    proxy_temp_path " + dir + ";\n" +

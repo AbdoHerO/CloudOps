@@ -276,8 +276,24 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 	}
 	undo = append(undo, func() { _ = d.FPM.RemovePool(cleanCtx, p.PHPVersion, p.Slug) })
 
-	site, err := nginx.RenderSite(nginx.SiteParams{Slug: p.Slug, Hostnames: p.Hostnames, AppDir: appDir,
-		DocumentRoot: p.DocumentRoot, PHPVersion: p.PHPVersion, Type: p.Type, Socket: d.FPM.Socket(p.PHPVersion, p.Slug)})
+	record := apps.Application{
+		Slug: p.Slug, Type: p.Type, PHPVersion: p.PHPVersion, NodeVersion: p.NodeVersion, Hostnames: p.Hostnames,
+		DocumentRoot: p.DocumentRoot, HealthPath: p.HealthPath, Repository: p.Repository, LinuxUser: name,
+		CreatedAt: time.Now().UTC().Format(time.RFC3339), Workers: apps.Workers{Count: 0, Queues: []string{}},
+	}
+	// Hostnames under a managed domain are HTTPS from the start: the certificate covering them
+	// is used, or issued first. One that cannot be issued stays on HTTP (the daily run retries).
+	if list, err := d.Apps.List(); err == nil {
+		var results []tlsResult
+		record.TLS, results = d.coverHostnames(ctx, p.Hostnames, certsInUse(list))
+		d.recordTLS(callerName(call), results, false)
+	}
+	if len(record.TLS) > 0 {
+		if err := d.prepareHTTPS(ctx); err != nil {
+			return nil, rollback("nginx_site", err)
+		}
+	}
+	site, err := nginx.RenderSite(d.siteParams(record))
 	if err != nil {
 		return nil, rollback("nginx_site", err)
 	}
@@ -285,12 +301,6 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, rollback("nginx_site", err)
 	}
 	undo = append(undo, func() { _ = d.Nginx.RemoveSite(cleanCtx, p.Slug) })
-
-	record := apps.Application{
-		Slug: p.Slug, Type: p.Type, PHPVersion: p.PHPVersion, NodeVersion: p.NodeVersion, Hostnames: p.Hostnames,
-		DocumentRoot: p.DocumentRoot, HealthPath: p.HealthPath, Repository: p.Repository, LinuxUser: name,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339), Workers: apps.Workers{Count: 0, Queues: []string{}},
-	}
 	if err := d.writeLogrotate(record); err != nil {
 		return nil, rollback("logrotate", err)
 	}
@@ -426,12 +436,6 @@ func (d *Deps) appDelete(ctx context.Context, call Call) (any, *protocol.Error) 
 	if err != nil {
 		return nil, step("logs", err)
 	}
-	for h := range a.TLS {
-		if err := d.FS.RemoveAll(nginx.CertDir + "/" + h); err != nil {
-			return nil, step("certificates", err)
-		}
-		removed = append(removed, nginx.CertDir+"/"+h)
-	}
 	if err := d.Users.Delete(ctx, p.Slug); err != nil {
 		return nil, step("linux_user", err)
 	}
@@ -456,6 +460,10 @@ func (d *Deps) appDelete(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, step("registry", err)
 	}
 	removed = append(removed, "registry record")
+	// A hostname certificate only this application used goes with it; zone certificates stay.
+	for _, r := range d.pruneHostCerts() {
+		removed = append(removed, "certificate "+r.Certificate)
+	}
 	d.writeManifest()
 	return map[string]any{"deleted": true, "removed": removed}, nil
 }

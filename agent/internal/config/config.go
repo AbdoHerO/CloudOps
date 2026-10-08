@@ -32,6 +32,11 @@ type Config struct {
 	// MaxApplications and MaxWorkers: what this server is sized for (defaults 20 and 12).
 	MaxApplications int `json:"max_applications,omitempty"`
 	MaxWorkers      int `json:"max_workers,omitempty"`
+	// TLSValidityDays is the lifetime asked of Cloudflare's Origin CA (one of 7, 30, 90, 365,
+	// 730, 1095, 5475; default 365); TLSRenewBeforeDays how early a certificate is renewed
+	// (default 30).
+	TLSValidityDays    int `json:"tls_validity_days,omitempty"`
+	TLSRenewBeforeDays int `json:"tls_renew_before_days,omitempty"`
 	// RootAllowed lets uid 0 call operations with the "root" role (owner CLI). Default true.
 	RootAllowed *bool `json:"root_allowed,omitempty"`
 }
@@ -99,6 +104,21 @@ func (c Config) Validate() error {
 	}
 	if c.ReadTimeoutSeconds < 1 || c.ReadTimeoutSeconds > 120 {
 		errs = append(errs, "read_timeout_seconds must be between 1 and 120")
+	}
+	switch c.TLSValidityDays {
+	case 0, 7, 30, 90, 365, 730, 1095, 5475:
+	default:
+		errs = append(errs, "tls_validity_days must be one of 7, 30, 90, 365, 730, 1095, 5475")
+	}
+	validity, before := c.TLSValidityDays, c.TLSRenewBeforeDays
+	if validity == 0 {
+		validity = 365
+	}
+	if before == 0 {
+		before = 30
+	}
+	if c.TLSRenewBeforeDays < 0 || before >= validity {
+		errs = append(errs, "tls_renew_before_days must be positive and shorter than the certificate lifetime")
 	}
 	if c.MaxApplications < 0 || c.MaxApplications > 500 {
 		errs = append(errs, "max_applications must be between 0 (default) and 500")

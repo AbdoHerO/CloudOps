@@ -280,6 +280,13 @@ func (m Manager) RemoveSite(ctx context.Context, slug string) error {
 	})
 }
 
+// Change runs mutate under the shared Nginx lock, then `nginx -t`: a failed test runs the undo
+// function returned by mutate and nothing is reloaded; a passing test reloads gracefully.
+// Certificate renewals use it to switch a certificate exactly as a site is changed.
+func (m Manager) Change(ctx context.Context, mutate func() (func() error, error)) error {
+	return m.change(ctx, mutate)
+}
+
 // change runs mutate under the shared lock, then tests; a failed test runs the undo function.
 func (m Manager) change(ctx context.Context, mutate func() (func() error, error)) error {
 	unlock, err := lock(m.lockPath())
@@ -410,11 +417,18 @@ type SiteParams struct {
 	PHPVersion   string
 	Type         string // laravel or php
 	Socket       string
-	// Certs are the hostnames with a certificate (value: proxied through Cloudflare).
-	Certs map[string]bool
+	// Certs are the hostnames with a certificate: which one, and whether the hostname is proxied
+	// through Cloudflare. Hostnames sharing a certificate share one HTTPS server.
+	Certs map[string]SiteCert
 	// LogDir and CertDir override LogDir and certs.Dir (tests only).
 	LogDir  string
 	CertDir string
+}
+
+// SiteCert is the certificate serving a hostname.
+type SiteCert struct {
+	Name    string // a certificate of package certs: zone-<domain> or host-<hostname>
+	Proxied bool
 }
 
 // CertDir is where CloudOps keeps certificates (package certs).
@@ -432,6 +446,66 @@ var CloudflareRanges = []string{
 	"2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32",
 	"2a06:98c0::/29", "2c0f:f248::/32",
 }
+
+// HTTPSDefaultName is the CloudOps site that answers port 443 for any name CloudOps does not
+// serve: the TLS handshake is refused for an unknown name, and a request whose Host is not a
+// CloudOps hostname gets no answer. It is written with the first HTTPS site.
+const HTTPSDefaultName = "_https-default"
+
+// HTTPSDefaultContent is the content of the HTTPS default site.
+const HTTPSDefaultContent = `# Managed by the CloudOps agent - do not edit.
+# Port 443 answers only for CloudOps HTTPS hostnames: the TLS handshake is refused for any other
+# name, and a request whose Host is not a CloudOps hostname is closed without an answer.
+server {
+    listen 443 ssl http2 default_server;
+    listen [::]:443 ssl http2 default_server;
+    server_name _;
+    ssl_reject_handshake on;
+    return 444;
+}
+`
+
+var (
+	default443Re    = regexp.MustCompile(`^\s*listen\s+[^;#]*\b443\b[^;#]*\bdefault_server\b`)
+	errHTTPSDefault = errors.New("nginx: another configuration already has a default server on port 443")
+)
+
+// EnsureHTTPSDefault installs the HTTPS default site (nginx -t first) unless it is in place, or
+// a configuration CloudOps does not own already has a default server on port 443 (then nothing is
+// written: that configuration's owner decides what port 443 answers).
+func (m Manager) EnsureHTTPSDefault(ctx context.Context) error {
+	p := filepath.ToSlash(filepath.Join(m.sitesDir(), HTTPSDefaultName+".conf"))
+	if b, err := os.ReadFile(p); err == nil && string(b) == HTTPSDefaultContent {
+		return nil
+	}
+	res, err := m.run(ctx, "-T", "-q")
+	if err != nil {
+		return err
+	}
+	file := ""
+	s := bufio.NewScanner(bytes.NewReader(res.Stdout))
+	s.Buffer(make([]byte, 0, 64*1024), 4<<20)
+	for s.Scan() {
+		line := s.Text()
+		if mm := confFileRe.FindStringSubmatch(line); mm != nil {
+			file = mm[1]
+			continue
+		}
+		if file != p && !strings.HasPrefix(file, m.sitesDir()+"/") && default443Re.MatchString(line) {
+			return errHTTPSDefault
+		}
+	}
+	return m.change(ctx, func() (func() error, error) {
+		uid, gid := m.owner()
+		if err := m.FS.WriteFileAtomic(p, []byte(HTTPSDefaultContent), 0o644, uid, gid); err != nil {
+			return nil, err
+		}
+		return func() error { return m.FS.Remove(p) }, nil
+	})
+}
+
+// IsHTTPSDefaultConflict reports whether err means another configuration owns port 443's default.
+func IsHTTPSDefaultConflict(err error) bool { return errors.Is(err, errHTTPSDefault) }
 
 // EnsureRealIP writes RealIPConf when it is missing or out of date.
 func (m Manager) EnsureRealIP() error {
@@ -459,6 +533,7 @@ var (
 	hostnameRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 	pathRe     = regexp.MustCompile(`^/[a-z0-9/._-]+$`)
 	versionRe  = regexp.MustCompile(`^[0-9]\.[0-9]$`)
+	certNameRe = regexp.MustCompile(`^(zone|host)-([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 )
 
 var siteTemplate = template.Must(template.New("site").Funcs(template.FuncMap{"join": func(h []string) string { return strings.Join(h, " ") }}).Parse(`# Managed by the CloudOps agent - do not edit. Application: {{.Slug}}
@@ -539,7 +614,7 @@ server {
 server {
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
-    server_name {{.Hostname}};
+    server_name {{join .Hostnames}};
     ssl_certificate {{.Cert}};
     ssl_certificate_key {{.Key}};
     ssl_protocols TLSv1.2 TLSv1.3;
@@ -574,20 +649,33 @@ func RenderSite(p SiteParams) ([]byte, error) {
 		return nil, errors.New("nginx: invalid document root")
 	}
 	logDir, certDir := or(p.LogDir, LogDir), or(p.CertDir, CertDir)
-	type tlsHost struct {
-		Hostname, Cert, Key string
-		Proxied             bool
+	type tlsServer struct {
+		Hostnames []string
+		Cert, Key string
+		Proxied   bool
 	}
 	var plain, secure []string
-	var tls []tlsHost
+	var tls []*tlsServer
+	byCert := map[string]*tlsServer{}
 	for _, h := range p.Hostnames {
-		proxied, ok := p.Certs[h]
+		c, ok := p.Certs[h]
 		if !ok {
 			plain = append(plain, h)
 			continue
 		}
+		if !certNameRe.MatchString(c.Name) {
+			return nil, errors.New("nginx: invalid certificate name")
+		}
 		secure = append(secure, h)
-		tls = append(tls, tlsHost{Hostname: h, Cert: certDir + "/" + h + "/cert.pem", Key: certDir + "/" + h + "/key.pem", Proxied: proxied})
+		key := c.Name + "|" + strconv.FormatBool(c.Proxied)
+		srv := byCert[key]
+		if srv == nil {
+			d := certDir + "/" + c.Name + "/live"
+			srv = &tlsServer{Cert: d + "/cert.pem", Key: d + "/key.pem", Proxied: c.Proxied}
+			byCert[key] = srv
+			tls = append(tls, srv)
+		}
+		srv.Hostnames = append(srv.Hostnames, h)
 	}
 	for h := range p.Certs {
 		if !slices.Contains(p.Hostnames, h) {
@@ -599,7 +687,7 @@ func RenderSite(p SiteParams) ([]byte, error) {
 		SiteParams
 		Root, LogDir, RealIP string
 		Plain, Secure        []string
-		TLS                  []tlsHost
+		TLS                  []*tlsServer
 	}{p, root, logDir, RealIPConf, plain, secure, tls})
 	return buf.Bytes(), err
 }

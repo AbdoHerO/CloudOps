@@ -38,6 +38,9 @@ type Database struct {
 type Certificate struct {
 	Method   string `json:"method"` // origin_ca or lets_encrypt
 	NotAfter string `json:"not_after"`
+	// Certificate is the certificate of package certs serving the hostname
+	// (zone-<domain> or host-<hostname>).
+	Certificate string `json:"certificate,omitempty"`
 }
 
 // Workers is the queue worker configuration.

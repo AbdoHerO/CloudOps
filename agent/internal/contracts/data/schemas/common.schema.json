@@ -220,7 +220,7 @@
           "type": "boolean"
         },
         "tls": {
-          "description": "Hostnames with a CloudOps-issued certificate (absent until the first).",
+          "description": "Hostnames served over HTTPS, with the certificate serving each (absent until the first).",
           "type": "object",
           "maxProperties": 10,
           "propertyNames": {
@@ -243,6 +243,11 @@
               },
               "not_after": {
                 "$ref": "#/$defs/timestamp"
+              },
+              "certificate": {
+                "description": "The certificate serving the hostname: zone-<domain> (the domain and its first-level wildcard) or host-<hostname>.",
+                "type": "string",
+                "pattern": "^(zone|host)-([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$"
               }
             }
           }
@@ -454,6 +459,11 @@
           ]
         }
       }
+    },
+    "certName": {
+      "description": "A CloudOps certificate: zone-<domain> or host-<hostname>.",
+      "type": "string",
+      "pattern": "^(zone|host)-([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$"
     }
   }
 }

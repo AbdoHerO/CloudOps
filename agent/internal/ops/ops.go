@@ -53,9 +53,11 @@ type Databases interface {
 	Drop(ctx context.Context, name string) error
 }
 
-// Issuer issues a certificate for a hostname (certs.OriginCA on the server).
+// Issuer issues a certificate for names (certs.OriginCA on the server).
 type Issuer interface {
-	Issue(ctx context.Context, hostname string) (certs.Issued, error)
+	Issue(ctx context.Context, names []string) (certs.Issued, error)
+	// TokenReady checks the token file without sending anything.
+	TokenReady() error
 }
 
 // Deps are the shared dependencies of handlers.
@@ -74,6 +76,11 @@ type Deps struct {
 	Workers workers.Manager
 	Backups *backup.Engine
 	Certs   Issuer
+	// CertStore keeps the certificates (/etc/cloudops/certs).
+	CertStore certs.Store
+	// KeepOwner leaves the owner of the state files the agent writes unchanged instead of
+	// root:root (unit tests run unprivileged).
+	KeepOwner bool
 
 	appMu sync.Mutex // serialises application mutations
 }
@@ -111,6 +118,9 @@ func Registry(d *Deps) map[string]Handler {
 		"app.update":                d.appUpdate,
 		"app.env.read":              d.appEnvRead,
 		"system.capacity.read":      d.systemCapacity,
+		"tls.status":                d.tlsStatus,
+		"tls.zone.add":              d.tlsZoneAdd,
+		"tls.renew":                 d.tlsRenew,
 	}
 }
 

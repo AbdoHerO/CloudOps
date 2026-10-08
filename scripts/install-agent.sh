@@ -26,6 +26,8 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly AGENT_BIN="/usr/local/sbin/cloudops-agent"
 readonly UNIT="/etc/systemd/system/cloudops-agent.service"
+readonly RENEW_SERVICE="/etc/systemd/system/cloudops-tls-renew.service"
+readonly RENEW_TIMER="/etc/systemd/system/cloudops-tls-renew.timer"
 readonly TMPFILES="/etc/tmpfiles.d/cloudops.conf"
 readonly LOGROTATE="/etc/logrotate.d/cloudops"
 readonly CONFIG="/etc/cloudops/agent.json"
@@ -107,7 +109,7 @@ preflight() {
   arch=$(uname -m)
   if [[ $id == ubuntu && $version == 24.04 ]]; then ok "Ubuntu 24.04"; else bad "OS is $id $version; Ubuntu 24.04 only"; fi
   if [[ $arch == aarch64 || $arch == "${CLOUDOPS_ALLOW_ARCH:-aarch64}" ]]; then ok "architecture $arch"; else bad "architecture $arch"; fi
-  for f in cloudops-agent.service tmpfiles.conf agent.json logrotate.conf; do
+  for f in cloudops-agent.service cloudops-tls-renew.service cloudops-tls-renew.timer tmpfiles.conf agent.json logrotate.conf; do
     if [[ -f $PACKAGING_DIR/$f ]]; then ok "packaging: $f"; else bad "packaging file missing: $PACKAGING_DIR/$f"; fi
   done
   if [[ $MODE != verify ]]; then
@@ -179,6 +181,14 @@ apply() {
   local waited=0
   while [[ ! -S $SOCKET ]] && ((waited < 50)); do sleep 0.1; waited=$((waited + 1)); done
 
+  # Daily certificate renewal (tls.renew through the socket); nothing to renew is a no-op.
+  local timers=0
+  if install_file "$PACKAGING_DIR/cloudops-tls-renew.service" "$RENEW_SERVICE" 0644; then timers=1; fi
+  if install_file "$PACKAGING_DIR/cloudops-tls-renew.timer" "$RENEW_TIMER" 0644; then timers=1; fi
+  if ((timers)); then systemctl daemon-reload; fi
+  systemctl enable --now cloudops-tls-renew.timer >/dev/null 2>&1
+  ok "cloudops-tls-renew.timer enabled"
+
   snapshot "$SNAP/after"
   if cmp -s "$SNAP/before/nginx" "$SNAP/after/nginx"; then ok "/etc/nginx unchanged"; else bad "/etc/nginx CHANGED"; fi
   if cmp -s "$SNAP/before/firewall" "$SNAP/after/firewall"; then ok "firewall unchanged"; else bad "firewall CHANGED"; fi
@@ -192,6 +202,11 @@ verify() {
   if systemctl is-active --quiet cloudops-agent.service; then ok "cloudops-agent.service active"; else bad "cloudops-agent.service not active"; fi
   if systemctl is-enabled --quiet cloudops-agent.service; then ok "cloudops-agent.service enabled"; else bad "cloudops-agent.service not enabled"; fi
   if [[ $(systemctl show -p NoNewPrivileges --value cloudops-agent.service) == yes ]]; then ok "NoNewPrivileges=yes"; else bad "NoNewPrivileges not set"; fi
+  if systemctl is-enabled --quiet cloudops-tls-renew.timer && systemctl is-active --quiet cloudops-tls-renew.timer; then
+    ok "cloudops-tls-renew.timer enabled and active"
+  else
+    bad "cloudops-tls-renew.timer not enabled and active"
+  fi
   if [[ -S $SOCKET ]]; then
     st=$(stat -c '%U:%G %a' "$SOCKET")
     if [[ $st == "root:$USER_NAME 660" ]]; then ok "socket $SOCKET $st"; else bad "socket $SOCKET is $st, expected root:$USER_NAME 660"; fi
@@ -231,6 +246,7 @@ main() {
       plan "$AGENT_BIN <- $BINARY (0755 root)"
       plan "$CONFIG (0600 root) only if absent"
       plan "$UNIT, enable and start cloudops-agent.service"
+      plan "$RENEW_SERVICE and $RENEW_TIMER (daily tls.renew), enable the timer"
       info "not touched: /etc/nginx, firewall, port 443, packages, MySQL, applications"
       ;;
     apply) apply; verify ;;

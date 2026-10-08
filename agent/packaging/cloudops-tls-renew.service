@@ -1,0 +1,25 @@
+# Managed by scripts/install-agent.sh (CloudOps repository).
+# Runs the agent's tls.renew operation through its socket (audited like any call): every
+# certificate within its renewal window is renewed, nginx -t decides, a rejected certificate is
+# replaced by the previous one. Prints certificate names, dates and outcomes, never a key or the
+# token. A run with a failure exits 1, so it shows in `systemctl --failed`.
+[Unit]
+Description=CloudOps certificate renewal (tls.renew)
+Documentation=https://github.com/AbdoHerO/CloudOps/blob/main/docs/CERTIFICATES.md
+After=cloudops-agent.service
+Wants=cloudops-agent.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cloudops-agent call -timeout 900s tls.renew
+TimeoutStartSec=960s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=64M

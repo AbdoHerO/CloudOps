@@ -141,7 +141,8 @@ func serve(args []string) error {
 	}
 	deps.MySQL = mysql.Admin{Runner: runner}
 	deps.Workers = workers.Manager{Runner: runner, FS: files}
-	deps.Certs = certs.OriginCA{}
+	deps.Certs = certs.OriginCA{ValidityDays: cfg.TLSValidityDays}
+	deps.CertStore = certs.Store{FS: files}
 	deps.Backups = &backup.Engine{Runner: runner, FS: files, DB: mysql.Admin{Runner: runner},
 		Root: cfg.StateDir + "/backups", AppsRoot: cfg.AppsRoot, Version: version, IDs: users.IDs}
 	deps.Deploy = &deploy.Engine{

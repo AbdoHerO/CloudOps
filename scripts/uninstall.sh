@@ -95,7 +95,7 @@ section "Agent, PHP-FPM masters, Nginx include"
 mapfile -t MASTERS < <(find /etc/systemd/system -maxdepth 1 -name 'cloudops-php*-fpm.service' -printf '%f\n' 2>/dev/null | sort)
 for u in "${MASTERS[@]}"; do plan "stop, disable and remove $u"; done
 plan "remove $BRIDGE, /etc/cloudops/nginx (nginx -t before the reload; restored if it fails)"
-plan "stop, disable and remove cloudops-agent.service, $AGENT, /etc/cloudops, /etc/tmpfiles.d/cloudops.conf, /etc/logrotate.d/cloudops*, /run/cloudops"
+plan "stop, disable and remove cloudops-tls-renew.timer, cloudops-agent.service, $AGENT, /etc/cloudops (certificates and the Cloudflare token included), /etc/tmpfiles.d/cloudops.conf, /etc/logrotate.d/cloudops*, /run/cloudops"
 plan "DROP USER cloudops_admin@localhost"
 plan "remove the cloudops user and group"
 if ((PURGE)); then plan "remove /var/lib/cloudops and /var/log/cloudops (--purge: backups included)"; else plan "keep /var/lib/cloudops (backups, records) and /var/log/cloudops (no --purge)"; fi
@@ -135,7 +135,9 @@ ok "panel removed"
 for u in "${MASTERS[@]}"; do systemctl disable --now "$u" 2>/dev/null || true; rm -f "/etc/systemd/system/$u"; done
 reload_nginx_without "$BRIDGE"
 ok "bridge include removed; Nginx reloaded"
+systemctl disable --now cloudops-tls-renew.timer cloudops-tls-renew.service 2>/dev/null || true
 systemctl disable --now cloudops-agent.service 2>/dev/null || true
+rm -f /etc/systemd/system/cloudops-tls-renew.timer /etc/systemd/system/cloudops-tls-renew.service
 rm -f /etc/systemd/system/cloudops-agent.service "$AGENT" /etc/tmpfiles.d/cloudops.conf /etc/logrotate.d/cloudops /etc/logrotate.d/cloudops-*
 rm -rf /etc/cloudops /run/cloudops
 systemctl daemon-reload

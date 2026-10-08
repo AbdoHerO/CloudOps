@@ -75,15 +75,18 @@ func (d *Deps) appHostnamesSet(ctx context.Context, call Call) (any, *protocol.E
 	}
 	next := a
 	next.Hostnames = p.Hostnames
-	var dropped []string // hostnames whose certificate goes with them
-	if len(a.TLS) > 0 {
-		next.TLS = map[string]apps.Certificate{}
-		for h, c := range a.TLS {
-			if slices.Contains(p.Hostnames, h) {
-				next.TLS[h] = c
-			} else {
-				dropped = append(dropped, h)
-			}
+	// A hostname under a managed domain is HTTPS at once: the certificate covering it is used, or
+	// issued first (one that cannot be issued stays on HTTP; the daily run retries).
+	list, err := d.Apps.List()
+	if err != nil {
+		return nil, fail(protocol.CodeOperationFailed, "the application registry could not be read")
+	}
+	var results []tlsResult
+	next.TLS, results = d.coverHostnames(ctx, p.Hostnames, certsInUse(list))
+	d.recordTLS(callerName(call), results, false)
+	if len(next.TLS) > 0 {
+		if err := d.prepareHTTPS(ctx); err != nil {
+			return nil, fail(protocol.CodeOperationFailed, "the HTTPS prerequisites could not be written; the previous hostnames are still served")
 		}
 	}
 	site, err := nginx.RenderSite(d.siteParams(next))
@@ -99,8 +102,8 @@ func (d *Deps) appHostnamesSet(ctx context.Context, call Call) (any, *protocol.E
 	if err := d.Apps.Put(next); err != nil {
 		return nil, fail(protocol.CodeOperationFailed, "the site is updated but the application record could not be written")
 	}
-	for _, h := range dropped {
-		_ = d.FS.RemoveAll(nginx.CertDir + "/" + h)
+	if pruned := d.pruneHostCerts(); len(pruned) > 0 {
+		d.recordTLS(callerName(call), pruned, false)
 	}
 	// APP_URL follows a new primary hostname (only when it still names the old one).
 	if a.Type == "laravel" && a.Hostnames[0] != p.Hostnames[0] {
@@ -354,6 +357,7 @@ func (d *Deps) systemCapacity(_ context.Context, call Call) (any, *protocol.Erro
 		warnings = append(warnings, fmt.Sprintf("PHP-FPM: at full load %d children could need %.1f GiB, above the %.0f GiB the PHP masters may use",
 			children, float64(worst)/(1<<30), float64(phpfpm.MasterMemoryMax)/(1<<30)))
 	}
+	warnings = append(warnings, d.tlsWarnings()...)
 	if warnings == nil {
 		warnings = []string{}
 	}

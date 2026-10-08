@@ -169,7 +169,7 @@
     },
     {
       "name": "cert.issue",
-      "summary": "Issue a certificate for a CloudOps hostname (Cloudflare Origin CA or Let's Encrypt) and switch its site to HTTPS.",
+      "summary": "Serve one hostname of an application over HTTPS now: the hostname must be under a managed domain; the certificate covering it (the domain's, or the hostname's own) is issued if missing and the site rewritten. Normally automatic.",
       "phase": 8, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 300, "secret_params": [], "idempotency": "Re-issuing replaces the certificate."
     },
@@ -196,6 +196,24 @@
       "summary": "What the server carries (applications, queue workers, databases, PHP-FPM children, memory, swap, disk, load) against its limits, with warnings.",
       "phase": 13, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "tls.status",
+      "summary": "Managed domains, certificates (names, dates, days left, in use) and which application hostnames are served over HTTPS; the last renewal run. Read-only: nothing is sent to Cloudflare.",
+      "phase": 8, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 30, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "tls.zone.add",
+      "summary": "Make a domain managed: a Cloudflare Origin CA certificate for the domain and its first-level wildcard is issued (the domain is not added when Cloudflare refuses), then every application hostname under it is served over HTTPS.",
+      "phase": 8, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 600, "secret_params": [], "idempotency": "Idempotent: adding a managed domain again changes nothing that is valid."
+    },
+    {
+      "name": "tls.renew",
+      "summary": "Renew every certificate within the renewal window (or all, with force), issue missing ones, bring every site up to date (nginx -t first; a rejected certificate is replaced by the previous one) and remove certificates nothing uses. Run daily by cloudops-tls-renew.timer.",
+      "phase": 8, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 900, "secret_params": [], "idempotency": "Idempotent: with nothing due, nothing changes."
     }
   ]
 }
