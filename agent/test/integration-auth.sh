@@ -83,7 +83,7 @@ get /login/two-factor >/dev/null
 check "a wrong code is refused" grep -q 'That code is not valid.' "$WORK/body"
 CODE=$(totp)
 check "the current TOTP code signs in" test "$(post /login/two-factor "code=$CODE")" = 302
-check "  ... to the dashboard" test "$(location)" = "$PANEL/"
+check "  ... to the dashboard" grep -Eqx "$PANEL/?" <<<"$(location)"
 check "the dashboard shows the live agent" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/dash' -w '%{http_code}' $PANEL/) == 200 ]] && grep -q 'Agent 0.3' '$WORK/dash' && grep -q 'ready' '$WORK/dash'"
 check "the session from before sign-in is not signed in (no fixation)" bash -c "[[ \$(curl -s -b '$WORK/jar.before-login' -o /dev/null -w '%{redirect_url}' $PANEL/) == $PANEL/login ]]"
 

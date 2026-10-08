@@ -377,7 +377,10 @@ verify() {
   else
     ok "other users cannot read the panel's code"
   fi
+  # queue:restart makes the worker exit; systemd starts it again after RestartSec (5 s).
+  local u i
   for u in "$FPM_UNIT" "$WORKER_UNIT"; do
+    for ((i = 0; i < 20; i++)); do systemctl is-active --quiet "$u" && break; sleep 1; done
     if systemctl is-active --quiet "$u"; then ok "$u active"; else bad "$u is not active"; fi
   done
   if [[ $(stat -c '%U:%G %a' "$FPM_SOCK" 2>/dev/null) == "$WEB_GROUP:$WEB_GROUP 660" ]]; then ok "$FPM_SOCK $WEB_GROUP 0660"; else bad "$FPM_SOCK has the wrong owner or mode"; fi
