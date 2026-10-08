@@ -64,6 +64,15 @@ type Manager struct {
 	SitesDir string // default SitesDir
 	Include  string // default IncludeFile
 	LockPath string // default LockFile
+	// KeepOwner leaves file ownership unchanged instead of root:root (unit tests run unprivileged).
+	KeepOwner bool
+}
+
+func (m Manager) owner() (int, int) {
+	if m.KeepOwner {
+		return fsx.NoChange, fsx.NoChange
+	}
+	return 0, 0
 }
 
 func (m Manager) sitesDir() string { return or(m.SitesDir, SitesDir) }
@@ -115,10 +124,11 @@ func (m Manager) EnsureInclude() (bool, error) {
 	if b, err := os.ReadFile(m.include()); err == nil && string(b) == IncludeContent {
 		return false, nil
 	}
-	if err := m.FS.MkdirAll(m.sitesDir(), 0o755, 0, 0); err != nil {
+	uid, gid := m.owner()
+	if err := m.FS.MkdirAll(m.sitesDir(), 0o755, uid, gid); err != nil {
 		return false, err
 	}
-	return true, m.FS.WriteFileAtomic(m.include(), []byte(IncludeContent), 0o644, 0, 0)
+	return true, m.FS.WriteFileAtomic(m.include(), []byte(IncludeContent), 0o644, uid, gid)
 }
 
 // IncludePresent reports whether the bridge file is in place.
@@ -136,13 +146,14 @@ func (m Manager) ApplySite(ctx context.Context, slug string, content []byte) err
 			return nil, err
 		}
 		p := m.SitePath(slug)
+		uid, gid := m.owner()
 		prev, readErr := os.ReadFile(p)
-		if err := m.FS.WriteFileAtomic(p, content, 0o644, 0, 0); err != nil {
+		if err := m.FS.WriteFileAtomic(p, content, 0o644, uid, gid); err != nil {
 			return nil, err
 		}
 		return func() error {
 			if readErr == nil {
-				_ = m.FS.WriteFileAtomic(p, prev, 0o644, 0, 0)
+				_ = m.FS.WriteFileAtomic(p, prev, 0o644, uid, gid)
 			} else {
 				_ = m.FS.Remove(p)
 			}
@@ -168,7 +179,8 @@ func (m Manager) RemoveSite(ctx context.Context, slug string) error {
 		if err := m.FS.Remove(p); err != nil {
 			return nil, err
 		}
-		return func() error { return m.FS.WriteFileAtomic(p, prev, 0o644, 0, 0) }, nil
+		uid, gid := m.owner()
+		return func() error { return m.FS.WriteFileAtomic(p, prev, 0o644, uid, gid) }, nil
 	})
 }
 

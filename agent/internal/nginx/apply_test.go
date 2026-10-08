@@ -23,7 +23,7 @@ func testManager(t *testing.T, r *fakeRunner) (Manager, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Manager{Runner: r, FS: fsx.FS{Own: own}, SitesDir: root + "/sites", Include: root + "/zz-cloudops.conf", LockPath: root + "/lock"}, root
+	return Manager{Runner: r, FS: fsx.FS{Own: own}, SitesDir: root + "/sites", Include: root + "/zz-cloudops.conf", LockPath: root + "/lock", KeepOwner: true}, root
 }
 
 func TestApplySiteWritesTestsAndReloads(t *testing.T) {

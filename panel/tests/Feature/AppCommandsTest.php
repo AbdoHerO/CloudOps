@@ -60,7 +60,8 @@ it('requires a repository', function () {
 });
 
 it('deletes through the agent with a confirmation and removes the record', function () use ($created) {
-    agentAt(FakeAgent::ok($created));
+    $creating = FakeAgent::ok($created); // keep a reference: the fake stops when destroyed
+    agentAt($creating);
     $this->artisan('cloudops:app:create', ['slug' => 'shop', 'hostnames' => ['shop.example.com'], '--repo' => 'git@github.com:example/shop.git'])->assertExitCode(0);
 
     $fake = FakeAgent::ok(['deleted' => true, 'removed' => ['/etc/cloudops/nginx/sites/shop.conf']]);

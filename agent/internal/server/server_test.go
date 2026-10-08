@@ -73,11 +73,6 @@ func newHarness(t *testing.T, mutate func(*config.Config, *Server)) *harness {
 				}
 				return h.result.Load(), nil
 			},
-			// A handler for a *planned* operation: must still never be served.
-			"app.list": func(context.Context, ops.Call) (any, *protocol.Error) {
-				h.calls.Add(1)
-				return map[string]any{"applications": []any{}}, nil
-			},
 		},
 		Audit:     logger,
 		Identity:  Identity{PanelUID: panelUID, RootAllowed: true},
@@ -85,6 +80,13 @@ func newHarness(t *testing.T, mutate func(*config.Config, *Server)) *harness {
 		Credentials: func(*net.UnixConn) (peercred.Cred, error) {
 			return peercred.Cred{UID: h.uid.Load(), GID: 1, PID: 99}, nil
 		},
+	}
+	// A handler for a still-*planned* operation: it must never be served.
+	if planned := firstPlanned(set); planned != "" {
+		srv.Handlers[planned] = func(context.Context, ops.Call) (any, *protocol.Error) {
+			h.calls.Add(1)
+			return map[string]any{}, nil
+		}
 	}
 	if mutate != nil {
 		mutate(&srv.Config, srv)
@@ -125,6 +127,15 @@ func (h *harness) send(payload string) protocol.Response {
 		h.t.Fatal(err)
 	}
 	return r
+}
+
+func firstPlanned(set *contracts.Set) string {
+	for _, op := range set.Operations() {
+		if op.Status == contracts.StatusPlanned {
+			return op.Name
+		}
+	}
+	return ""
 }
 
 func req(op, params string) string {
@@ -216,11 +227,14 @@ func TestOnlyImplementedCatalogueOperationsAreServed(t *testing.T) {
 	for _, op := range []string{
 		"shell.execute", "exec.run", "command.run", "run.command", "docker.container.stop", "jenkins.job.build",
 		"firewall.port.open", "apt.package.install", "nginx.conf.write", "systemd.unit.restart", "sql.query",
-		"app.create", // in the catalogue, but planned
-		"app.list",   // planned AND has a handler: still refused
+		"app.create", // implemented in the catalogue, but this server has no handler for it
 		"no.such.thing",
 	} {
 		wantCode(t, h.send(req(op, "{}")), protocol.CodeUnknownOperation)
+	}
+	if planned := firstPlanned(h.set); planned != "" {
+		// Planned AND has a handler here: still refused.
+		wantCode(t, h.send(req(planned, "{}")), protocol.CodeUnknownOperation)
 	}
 	// Single-word names fail the envelope pattern before the allowlist.
 	for _, op := range []string{"exec", "bash", "sudo"} {
