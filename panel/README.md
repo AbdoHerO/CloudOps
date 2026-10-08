@@ -1,6 +1,6 @@
 # panel/ — CloudOps panel (Laravel)
 
-**Status: Phases 7–10 (deployments, webhooks, sign-in with 2FA, UI, databases, workers) — VERIFIED ON VPS, 2026-10-08.** The panel is installed
+**Status: Phases 7–11 (deployments, webhooks, sign-in with 2FA, UI, databases, workers, logs, local backups, health) — VERIFIED ON VPS, 2026-10-08.** The panel is installed
 on the CloudOps server for the unprivileged user `cloudops`, talks to the agent through its Unix
 socket, and is served by Nginx on **`127.0.0.1:8090` only**: reachable from the server itself or
 an SSH tunnel (`ssh -L 8090:127.0.0.1:8090 …`), never from the network. Phase 8 gives it a
@@ -21,7 +21,8 @@ Laravel 13 on PHP 8.3. MySQL 8.0 on the same server, database `cloudops_panel`.
 | Sign-in | Password, then a TOTP code or a recovery code, both mandatory; enrolment only on the server's terminal (`cloudops:owner:create`, `cloudops:owner:reset-2fa`); per-account and per-address limits; strict CSP (no script), `SameSite=Strict`, 60-minute sessions |
 | UI | Dashboard, applications (create, show, delete), Deploy now, deployments with the masked log, revert, database (create, new password, drop) |
 | `php artisan cloudops:db SLUG [ACTION]` | The application's MySQL database: `status` (default), `create`, `rotate`, `delete --confirm=SLUG`; passwords go to its `.env` only |
-| `php artisan cloudops:workers SLUG [--count=N] [--queues=a,b] [--restart] [--scheduler=on|off]` | Queue workers and the scheduler of an application |
+| `php artisan cloudops:workers SLUG [--count=N] [--queues=a,b] [--restart] [--scheduler=on/off]` | Queue workers and the scheduler of an application |
+| Logs, backups, health | Logs page per application (read and masked by the agent); *Back up now* and *Restore* (typed name) as queued tasks with their outcome; `cloudops:monitor` every five minutes (health path through Nginx and workers) and `cloudops:backup --all` every night, run by `cloudops-panel-scheduler.timer` |
 | `php artisan cloudops:app:webhook SLUG [--rotate]` | The webhook endpoints and secret (shown on the owner's terminal only) |
 | `php artisan cloudops:agent:check` | `system.prerequisites.read` as a table; exit 0 ready, 1 not ready, 2 refused/unreachable |
 | `php artisan cloudops:owner:create EMAIL` | The single V1 owner account (password prompted, ≥ 16 characters, hashed). No public sign-up |

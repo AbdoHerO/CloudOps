@@ -7,11 +7,12 @@ like shared hosting, alongside the applications already running on the server.
 CloudOps is the hosting layer. The infrastructure layer (servers, firewalls, packages, Nginx
 installation, Docker, Jenkins, Cloudflare zones) is CloudForge, the owner's existing tool.
 
-> **Status: Phases 0–7, 9 and 10 done, Phase 8 partly, verified on the CloudOps server (2026-10-08).**
+> **Status: Phases 0–7, 9 and 10 done, Phases 8 and 11 partly, verified on the CloudOps server (2026-10-08).**
 > The agent (Go) and the panel (Laravel, sign-in with mandatory 2FA) provision applications,
 > deploy Laravel applications from Git with automatic rollback and signed webhooks, and manage
-> their MySQL databases, queue workers and scheduler. HTTPS and the public panel hostname (rest
-> of Phase 8) wait on owner actions; backups (11) are next. Progress: [docs/04-roadmap.md](docs/04-roadmap.md);
+> their MySQL databases, queue workers and scheduler, with logs, health checks and local backups
+> with a tested restore. HTTPS and the public panel hostname (Phase 8) and off-server backups
+> (Phase 11, decision D-23) wait on owner actions. Progress: [docs/04-roadmap.md](docs/04-roadmap.md);
 > server changes: [docs/CLOUDOPS-SERVER-STATE.md](docs/CLOUDOPS-SERVER-STATE.md).
 
 ## Why

@@ -1,10 +1,10 @@
 # agent/ — CloudOps agent (Go)
 
-**Status: Phase 10 — VERIFIED ON VPS, 2026-10-08 (agent 0.5.0).** Implemented: `system.prerequisites.read`,
+**Status: Phase 11 (local) — VERIFIED ON VPS, 2026-10-08 (agent 0.6.0).** Implemented: `system.prerequisites.read`,
 `nginx.hostnames.read`, `app.list`, `app.read`, `app.create`, `app.delete`, `app.env.write`,
 `app.deploykey.read`, `app.git.check`, `deploy.run`, `deploy.revert`, `deploy.list`, `deploy.read`,
 `db.create`, `db.rotate`, `db.status`, `db.delete`, `worker.apply`, `worker.restart`,
-`worker.status`, `scheduler.apply`.
+`worker.status`, `scheduler.apply`, `logs.read`, `backup.run`, `backup.list`, `backup.restore`.
 Every other catalogue operation is refused until its phase marks it implemented.
 
 The agent is the only privileged CloudOps component. It runs as root under systemd
@@ -38,6 +38,8 @@ handler. It never listens on TCP.
 | `internal/system` | No shell. A command is an absolute path from a fixed allowlist plus an argument array. Shells, `env`, `sudo`, `su`, `runuser` and `setpriv` can never be allowlisted. Clean environment, timeout that kills the whole process group, output capped |
 | `internal/mysql` | Application databases as `cloudops_admin` (auth_socket as root, no password; `scripts/setup-mysql.sh`): names only in the `co_` namespace, SQL on the client's stdin (never in argv), GRANT wildcards escaped, a database or user CloudOps did not create never adopted, MySQL messages never passed on |
 | `internal/workers` | Queue workers as instances of a CloudOps-written systemd template (`cloudops-<slug>-worker@.service`, as `co-<slug>`, `ProtectSystem=strict`, limits, a stop timeout above the job timeout) and the scheduler entry `/etc/cron.d/cloudops-<slug>`; only these units are ever started, stopped or restarted, by exact name |
+| `internal/backup` | `mysqldump` as `cloudops_admin` and `tar` of `shared/` **as the application user**, streamed through gzip and SHA-256 into root-only `/var/lib/cloudops/backups/<slug>/<id>/` (7 kept, `local` until D-23); a restore verifies every checksum first, recreates the database, extracts as the application user and swaps `shared/` atomically |
+| Logs | Nginx's and PHP-FPM's root masters write only to root-owned `/var/log/cloudops/{nginx,php}/` (never into an application directory); `logs.read` serves fixed sources, without following symlinks, with every `.env` secret masked; logrotate rotates an application's own logs as that user |
 | `internal/fsx` | The only way to change files. Every path is checked against `contracts/ownership.json`, again after resolving symlinks in the parent; a final symlink is never followed; writes are atomic |
 | `internal/ownership` | "Owned AND not denied." `/etc/nginx` (except `conf.d/zz-cloudops.conf`), CloudForge's paths, Docker, Jenkins, the firewall, apt, SSH, sudoers, MySQL's files, `/usr`, `/home`, `/root`… are refused |
 | `internal/contracts` | Embeds `contracts/`; a test fails if the embedded copy differs |
@@ -68,6 +70,7 @@ sudo bash agent/test/integration-webhook.sh
 sudo bash agent/test/integration-auth.sh     # panel sign-in, 2FA and UI (Phase 8)
 sudo bash agent/test/integration-db.sh       # databases (Phase 9; after scripts/setup-mysql.sh --apply)
 sudo bash agent/test/integration-workers.sh  # queue workers and the scheduler (Phase 10)
+sudo bash agent/test/integration-backup.sh   # logs, disk floor, backups, restore drill (Phase 11)
 
 # talk to it
 sudo -u cloudops /usr/local/sbin/cloudops-agent call system.prerequisites.read

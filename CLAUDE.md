@@ -63,11 +63,12 @@ existing infrastructure tool, and must coexist safely with everything already ru
 
 ## Current status
 
-Phases 0–7, 9 and 10 done, Phase 8 partly (2026-10-08): decisions approved, host bootstrap,
+Phases 0–7, 9 and 10 done, Phases 8 and 11 partly (2026-10-08): decisions approved, host bootstrap,
 repository and CI, contracts, the agent (M1), panel ↔ agent, application provisioning (M2),
 Laravel deployment with automatic rollback and signed webhooks (M3), panel sign-in with mandatory
-2FA and the web UI, application databases, queue workers and the scheduler, all verified on
-the server. HTTPS waits on the owner
+2FA and the web UI, application databases, queue workers and the scheduler, logs, health
+checks and local backups with a tested restore, all verified on the server. Off-server backups
+wait on decision D-23. HTTPS waits on the owner
 actions listed in `docs/CLOUDOPS-SERVER-STATE.md` (Phase 8). Everything done to the server is
 recorded in `docs/CLOUDOPS-SERVER-STATE.md`; keep it current with every server change. Phases are
 worked in the order of `docs/04-roadmap.md`, under the owner's standing authorisation of

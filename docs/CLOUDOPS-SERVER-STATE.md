@@ -434,3 +434,82 @@ commands in `routes/console.php`, which the scheduler entry runs; nothing else r
 ```bash
 sudo -u cloudops sh -c 'cd /srv/cloudops/panel/current && php8.3 artisan cloudops:workers test-laravel --count=0 --scheduler=off'
 ```
+
+---
+
+## Phase 11 — Logs, monitoring, backups, restore · PARTIAL: everything local VERIFIED ON VPS (2026-10-08); OFF-SERVER BLOCKED (D-23)
+
+Agent 0.6.0 (SHA-256 `8b8b0ca3cb2f2c205db96cfa68ac8b275842232798aff5a6d670483d701ad755`); panel
+release `20261008T035717Z`. New operations `logs.read`, `backup.run`, `backup.list`,
+`backup.restore`.
+
+### Security fix: root no longer opens logs inside application directories
+
+Nginx's and PHP-FPM's masters (root) opened `access_log`, `error_log` and `slowlog` in
+`/srv/cloudops/apps/<slug>/logs/`, which the application owns: by swapping a log for a symlink, an
+application could have made root append request data (headers it controls) to any file, for
+example under `/etc/cron.d`. From 0.6.0 these logs are in root-owned
+`/var/log/cloudops/nginx/<slug>-{access,error}.log` and `/var/log/cloudops/php/<slug>-slow.log`; at
+start the agent re-rendered `test-laravel`'s site and pool (through `nginx -t` and `php-fpm --test`)
+and removed the old root-owned files. Tested: a symlink planted at the old path is no longer
+written by root after a reload.
+
+### Server changes
+
+| Resource | State |
+|---|---|
+| `/var/log/cloudops/nginx`, `/var/log/cloudops/php` | root 0750 (install-agent.sh and the agent) |
+| `/etc/logrotate.d/cloudops` | root-written CloudOps logs, daily, 14 kept, 50 MiB cap, `copytruncate` (CloudForge's Nginx is never signalled) |
+| `/etc/logrotate.d/cloudops-test-laravel` | the application's own logs (`php-error.log`, `scheduler.log`, `storage/logs/*.log`), weekly, rotated **as the application user** (`su`) |
+| `/var/lib/cloudops/backups/` | root 0700; `test-laravel` keeps its 7 newest backups (LOCAL) |
+| `cloudops-panel-scheduler.timer` | every minute, `schedule:run` as `cloudops`: health checks every five minutes, `cloudops:backup --all` at 03:30 |
+| Panel database | migration `2026_10_08_000400` (`backup_runs`, `health_checks`) |
+
+### Test — `agent/test/integration-backup.sh`: **44 passed, 0 failed**
+
+Log locations and the symlink fix (above); both logrotate files accepted by `logrotate -d`; a
+forced rotation leaves `php-error.log.1` owned by the application. `logs.read`: the Nginx access
+log shows a probe request; a Laravel log line containing the database password comes back with
+`***`; the workers' journal; line limits; an unknown source is refused; `php-error.log` swapped
+for a symlink to `/etc/shadow` is not read. **Disk floor**: with `deploy_min_free_mb` raised above
+the free space, `deploy.run` is `precondition_failed` and nothing changes (the configuration is
+restored afterwards). **Backup**: database and files, `local`; root 0700 directory, 0600 files;
+the backup's sha256 is the manifest's; the dump holds the rows, the archive holds `.env` and
+storage; `backup.list`. **Restore drill**: rows deleted and replaced, a file deleted, the `.env`
+changed — a wrong confirmation is refused; `backup.restore` brings back the rows, the file (owned
+by the application), the `.env` and the same `APP_KEY`; `shared/` 0750 with the archive's modes
+and Laravel's complete storage skeleton; no staging directory left; **the application serves the
+restored data**. A backup with a damaged dump is refused and the database is not touched. The dump
+restored into a scratch database gives the same `CHECKSUM TABLE` and the same migrations (the
+Phase 9 export check). Seven backups are kept.
+
+Panel (`integration-auth.sh`, now **40 passed, 0 failed**): the logs page; *Back up now* queued
+and successful; the backup listed on the application page; the scheduler timer ran the health
+checks by itself and `test-laravel` is healthy; the dashboard shows it.
+
+Regression on 0.6.0: M1 41/41, M2 60/60, panel 13/13, M3 72/72, webhooks 29/29, databases 46/46,
+workers 40/40.
+
+Found and fixed during the drill: the archive excluded Laravel's cache, session and view
+directories themselves (a restored application answered 500), and `tar` running as the
+application user applied the agent's umask (a restored `shared/` was 0700). The archive now
+excludes only their contents, extraction keeps the archive's modes, and a restore recreates the
+storage skeleton.
+
+### Blocked — owner decision D-23
+
+Backups are **local**: they protect against a bad deployment, a deleted row or a broken
+`.env`, **not against losing the server**. Shipping them off the server, encrypted before they
+leave it, needs the owner's choice of destination (for example an S3-compatible bucket or a
+second server over SSH) and of who holds the encryption key. The restore drill on a **fresh
+server** also needs that destination and a second server (a CloudForge action). Until then
+backups must not be called production-ready. Monitoring of the public hostnames and certificate
+expiry waits on Phase 8.
+
+### Undo
+
+```bash
+sudo systemctl disable --now cloudops-panel-scheduler.timer
+sudo rm -rf /var/lib/cloudops/backups/test-laravel
+sudo rm -f /etc/logrotate.d/cloudops /etc/logrotate.d/cloudops-test-laravel
+```
