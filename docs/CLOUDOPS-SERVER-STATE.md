@@ -325,3 +325,67 @@ password and enrols the owner's authenticator on the terminal (owner action, bel
 | 5 | In the CloudForge desktop app: **open port 443** ("Open required ports" / Firewall) for this server, and the provider security list if it is separate | HTTPS from the Internet |
 | 6 | In Cloudflare Zero Trust: an **Access application** for the panel hostname (owner's identity only), with a **bypass policy for `/hooks/*`** (GitHub/GitLab cannot pass Access); give CloudOps the team domain and the application AUD tag | Public panel behind Access |
 | 7 | For DNS-only hostnames only: approve adding `certbot` (Ubuntu package) to `bootstrap-host.sh` | Let's Encrypt fallback |
+
+---
+
+## Phase 9 — Database management · VERIFIED ON VPS (2026-10-08)
+
+Agent 0.4.0 (SHA-256 `8377713111fa9361b4cccbdddeed1b5370a8cb37e96ba535c0c65cd089dd9abb`); panel
+release `20261008T031219Z`. New operations `db.create`, `db.rotate`, `db.status`, `db.delete`.
+
+### MySQL accounts — `scripts/setup-mysql.sh --dry-run`, then `--apply` (15/15 verified)
+
+| Account | Change |
+|---|---|
+| `cloudops_admin@localhost` | **Created**, `IDENTIFIED WITH auth_socket AS 'root'` (no password: only the root OS user, i.e. the agent, can log in). `ALL` on `` `co\_%`.* `` with grant option, `CREATE USER`, `SELECT (User, Host)` on `mysql.user`. No `SYSTEM_USER`, no `SUPER` |
+| `debian-sys-maint@localhost` | Switched from `caching_sha2_password` to **`auth_socket AS 'root'`**; Ubuntu's `debian.cnf` login still works (as root). `/etc/mysql` not edited |
+| `cloudops_panel@localhost` | `SYSTEM_USER` granted (and nothing else), so `cloudops_admin` cannot change it |
+
+Verified: `cloudops_admin` cannot read `cloudops_panel`, cannot read `mysql.user` beyond `User`
+and `Host`, cannot change `root`, `cloudops_panel` or `debian-sys-maint` (probed with a harmless
+`COMMENT`); another OS user cannot log in as it; **apart from application users (`co_*`), no
+unlocked MySQL account can log in with a password**.
+
+### Database test — `agent/test/integration-db.sh`: **46 passed, 0 failed**
+
+`db.create test-laravel` → `co_test_laravel` (utf8mb4) and user `co_test_laravel@localhost`
+(`caching_sha2_password`), privileges on `` `co\_test\_laravel`.* `` only (GRANT wildcards
+escaped); a 32-character password written to `shared/.env` (still 0600, `APP_KEY` kept), never in
+the response or the audit log; a second `db.create` is `conflict`. A deployment of
+`fixture/test-laravel-db` with migrations; the page `/cloudops-db`, served by the application's
+PHP-FPM pool under `open_basedir`, reports `mysql` / `co_test_laravel`; the password is masked in
+the deployment log. Isolation: a `co_m9_other` user created outside CloudOps is **never adopted**
+(`denied_resource`) and left untouched; the application's user sees only its own database,
+cannot read another application's database or the panel's, cannot create users; `app.delete` is
+refused while the application has a database. `db.rotate`: a new password, the old one rejected
+(1045), the application still connected (configuration cache refreshed). `db.delete`: wrong
+confirmation refused; database and user gone; `DB_PASSWORD` emptied; again → `not_found`.
+`deploy.read` through a log swapped for a symlink to `/etc/shadow` returns an empty log.
+`/etc/mysql` and `/etc/nginx` unchanged; MySQL still on 127.0.0.1 only.
+
+`test-laravel` **keeps** `co_test_laravel` (Phases 10–11). The throwaway `m9-other` was created
+and deleted. Regression on agent 0.4.0: M1 49/49, M2 60/60, panel 13/13, M3 72/72, webhooks 29/29,
+sign-in 31/31.
+
+### Found and fixed: root reads through application symlinks
+
+Applications own their directories, so they can swap a file for a symlink or a FIFO. The agent
+read `shared/.env`, deployment logs, `package.json` and the deploy key as root with a plain open.
+Only `deploy.read` could actually leak (the deploy key goes through `ssh-keygen` as the
+application user and a result schema; the others never leave the agent), but all four now use
+`fsx.ReadNoFollow`: `openat(O_NOFOLLOW)` on every path component, `O_NONBLOCK`, regular files only.
+
+### Roadmap items folded
+
+Database **export and import** are not separate operations: they are `backup.run` /
+`backup.restore` (Phase 11), whose restore drill is the "export restored into a scratch database"
+check.
+
+### Undo
+
+```bash
+sudo -u cloudops sh -c 'cd /srv/cloudops/panel/current && php8.3 artisan cloudops:db test-laravel delete --confirm=test-laravel'
+sudo mysql -e "DROP USER 'cloudops_admin'@'localhost'; REVOKE SYSTEM_USER ON *.* FROM 'cloudops_panel'@'localhost';"
+# debian-sys-maint back to its password (value from /etc/mysql/debian.cnf):
+# sudo mysql -e "ALTER USER 'debian-sys-maint'@'localhost' IDENTIFIED WITH caching_sha2_password BY '<password>'"
+```

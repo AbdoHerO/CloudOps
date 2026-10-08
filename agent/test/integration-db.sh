@@ -47,6 +47,10 @@ ETC_BEFORE=$(mysql_etc_hash)
 NGINX_BEFORE=$(find /etc/nginx -xdev -type f -print0 | sort -z | xargs -0 -r sha256sum)
 
 echo "== Before =="
+# Start from a test-laravel without a database (a previous run keeps one for Phases 10-11).
+if [[ $(call db.status "{\"slug\":\"$SLUG\"}" | jget 'd["result"]["exists"]') == True ]]; then
+  call db.delete "{\"slug\":\"$SLUG\",\"confirm\":\"$SLUG\"}" >/dev/null
+fi
 check "test-laravel has no database yet" test "$(call db.status "{\"slug\":\"$SLUG\"}" | jget 'd["result"]["exists"]')" = False
 
 echo "== db.create =="

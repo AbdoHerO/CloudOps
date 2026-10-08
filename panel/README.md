@@ -1,6 +1,6 @@
 # panel/ — CloudOps panel (Laravel)
 
-**Status: Phase 7 (deployments, webhooks) — VERIFIED ON VPS, 2026-10-08.** The panel is installed
+**Status: Phases 7–9 (deployments, webhooks, sign-in with 2FA, UI, databases) — VERIFIED ON VPS, 2026-10-08.** The panel is installed
 on the CloudOps server for the unprivileged user `cloudops`, talks to the agent through its Unix
 socket, and is served by Nginx on **`127.0.0.1:8090` only**: reachable from the server itself or
 an SSH tunnel (`ssh -L 8090:127.0.0.1:8090 …`), never from the network. Phase 8 gives it a
@@ -18,6 +18,9 @@ Laravel 13 on PHP 8.3. MySQL 8.0 on the same server, database `cloudops_panel`.
 | `POST /hooks/{github,gitlab}/{slug}` | The only public route (Phase 8). GitHub `X-Hub-Signature-256` (HMAC-SHA256 of the raw body) or GitLab `X-Gitlab-Token`, compared in constant time with the application's secret (stored **encrypted**). An unknown application and a bad signature get the same 403; nothing is stored before the signature is verified; payloads are never stored; a replayed delivery id is refused; only pushes to the application's branch deploy; branch deletions are ignored; 1 MiB limit; 30 deliveries a minute; no session, cookie or CSRF token. Migrations run on a webhook deployment only if the owner turned on `migrate_on_deploy` |
 | `php artisan cloudops:deploy SLUG [--ref=] [--migrate] [--no-assets] [--queue]` | Deploy now; prints the steps; exit 1 when the release did not go live |
 | `php artisan cloudops:deploy:list SLUG`, `cloudops:deploy:revert SLUG [RELEASE]` | The agent's history and retained releases; revert without a rebuild |
+| Sign-in | Password, then a TOTP code or a recovery code, both mandatory; enrolment only on the server's terminal (`cloudops:owner:create`, `cloudops:owner:reset-2fa`); per-account and per-address limits; strict CSP (no script), `SameSite=Strict`, 60-minute sessions |
+| UI | Dashboard, applications (create, show, delete), Deploy now, deployments with the masked log, revert, database (create, new password, drop) |
+| `php artisan cloudops:db SLUG [ACTION]` | The application's MySQL database: `status` (default), `create`, `rotate`, `delete --confirm=SLUG`; passwords go to its `.env` only |
 | `php artisan cloudops:app:webhook SLUG [--rotate]` | The webhook endpoints and secret (shown on the owner's terminal only) |
 | `php artisan cloudops:agent:check` | `system.prerequisites.read` as a table; exit 0 ready, 1 not ready, 2 refused/unreachable |
 | `php artisan cloudops:owner:create EMAIL` | The single V1 owner account (password prompted, ≥ 16 characters, hashed). No public sign-up |

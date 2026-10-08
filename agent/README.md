@@ -1,8 +1,9 @@
 # agent/ — CloudOps agent (Go)
 
-**Status: M3 — VERIFIED ON VPS, 2026-10-08 (agent 0.3.0).** Implemented: `system.prerequisites.read`,
+**Status: Phase 9 — VERIFIED ON VPS, 2026-10-08 (agent 0.4.0).** Implemented: `system.prerequisites.read`,
 `nginx.hostnames.read`, `app.list`, `app.read`, `app.create`, `app.delete`, `app.env.write`,
-`app.deploykey.read`, `app.git.check`, `deploy.run`, `deploy.revert`, `deploy.list`, `deploy.read`.
+`app.deploykey.read`, `app.git.check`, `deploy.run`, `deploy.revert`, `deploy.list`, `deploy.read`,
+`db.create`, `db.rotate`, `db.status`, `db.delete`.
 Every other catalogue operation is refused until its phase marks it implemented.
 
 The agent is the only privileged CloudOps component. It runs as root under systemd
@@ -34,6 +35,7 @@ handler. It never listens on TCP.
 | Package | Property |
 |---|---|
 | `internal/system` | No shell. A command is an absolute path from a fixed allowlist plus an argument array. Shells, `env`, `sudo`, `su`, `runuser` and `setpriv` can never be allowlisted. Clean environment, timeout that kills the whole process group, output capped |
+| `internal/mysql` | Application databases as `cloudops_admin` (auth_socket as root, no password; `scripts/setup-mysql.sh`): names only in the `co_` namespace, SQL on the client's stdin (never in argv), GRANT wildcards escaped, a database or user CloudOps did not create never adopted, MySQL messages never passed on |
 | `internal/fsx` | The only way to change files. Every path is checked against `contracts/ownership.json`, again after resolving symlinks in the parent; a final symlink is never followed; writes are atomic |
 | `internal/ownership` | "Owned AND not denied." `/etc/nginx` (except `conf.d/zz-cloudops.conf`), CloudForge's paths, Docker, Jenkins, the firewall, apt, SSH, sudoers, MySQL's files, `/usr`, `/home`, `/root`… are refused |
 | `internal/contracts` | Embeds `contracts/`; a test fails if the embedded copy differs |
@@ -61,6 +63,8 @@ sudo bash agent/test/integration-panel.sh
 sudo bash agent/test/integration-m2.sh
 sudo bash agent/test/integration-m3.sh
 sudo bash agent/test/integration-webhook.sh
+sudo bash agent/test/integration-auth.sh     # panel sign-in, 2FA and UI (Phase 8)
+sudo bash agent/test/integration-db.sh       # databases (Phase 9; after scripts/setup-mysql.sh --apply)
 
 # talk to it
 sudo -u cloudops /usr/local/sbin/cloudops-agent call system.prerequisites.read

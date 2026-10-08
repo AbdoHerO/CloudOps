@@ -164,7 +164,11 @@ deployment cannot run while one is in progress; `APP_KEY` stays the same across 
 reachable only through Cloudflare Access and its own 2FA login; CloudForge's sites keep working
 throughout.
 
-## Phase 9 — Database management
+## Phase 9 — Database management · *done 2026-10-08* (accounts 15/15, databases 46/46 on the server)
+
+As built: operations `db.create`, `db.rotate`, `db.status`, `db.delete`; export and import are
+`backup.run` / `backup.restore` (Phase 11), whose restore drill covers the scratch-database check.
+
 
 - Create `cloudops_admin` with **`auth_socket` mapped to the OS root user** (no password),
   privileges limited to `co\_%` databases (D-11). Never created by the bootstrap.
