@@ -1,0 +1,429 @@
+// Package backup takes and restores backups of an application: its database (mysqldump as
+// cloudops_admin) and its shared/ directory (.env and storage/, archived by tar running as the
+// application user, so root never reads through a symlink the application planted).
+//
+//	/var/lib/cloudops/backups/<slug>/<id>/   root 0700
+//	    db.sql.gz      shared.tar.gz          root 0600
+//	    manifest.json  the parts' SHA-256; the backup's sha256 is the manifest's
+//
+// V1 keeps backups on the server only ("local"): shipping them off the server waits for the
+// owner's destination and key-custody decision (D-23). A local backup is not a backup of the
+// server.
+package backup
+
+import (
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"time"
+
+	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
+	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/system"
+)
+
+// Programs and limits.
+const (
+	Tar  = "/usr/bin/tar"
+	Keep = 7
+)
+
+var idRe = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$`)
+
+// Errors.
+var (
+	ErrNotFound  = errors.New("backup: no such backup")
+	ErrCorrupt   = errors.New("backup: a part does not match its checksum")
+	ErrNoDB      = errors.New("backup: the backup holds a database but the application has none")
+	ErrMoveFiles = errors.New("backup: shared/ could not be swapped")
+)
+
+// Database dumps and imports an application database (mysql.Admin).
+type Database interface {
+	Dump(ctx context.Context, name string, w io.Writer) error
+	Recreate(ctx context.Context, name string) error
+	Import(ctx context.Context, name string, r io.Reader) error
+}
+
+// Part is one file of a backup.
+type Part struct {
+	File     string `json:"file"`
+	SHA256   string `json:"sha256"`
+	Size     int64  `json:"size"`
+	Database string `json:"database,omitempty"`
+}
+
+// Manifest describes a backup.
+type Manifest struct {
+	Format       int     `json:"format"`
+	ID           string  `json:"id"`
+	Slug         string  `json:"slug"`
+	CreatedAt    string  `json:"created_at"`
+	AgentVersion string  `json:"agent_version"`
+	Release      *string `json:"release"`
+	Database     *Part   `json:"database"`
+	Files        *Part   `json:"files"`
+}
+
+// Summary is a backup as the contracts describe it.
+type Summary struct {
+	ID        string `json:"id"`
+	Slug      string `json:"slug"`
+	CreatedAt string `json:"created_at"`
+	Database  bool   `json:"database"`
+	Files     bool   `json:"files"`
+	SizeBytes int64  `json:"size_bytes"`
+	SHA256    string `json:"sha256"`
+	Location  string `json:"location"`
+}
+
+// Engine runs backups.
+type Engine struct {
+	Runner   system.Runner
+	FS       fsx.FS
+	DB       Database
+	Root     string // /var/lib/cloudops/backups
+	AppsRoot string // /srv/cloudops/apps
+	Version  string
+	IDs      func(name string) (uint32, uint32, error)
+	// KeepOwner leaves file ownership unchanged instead of root:root (unit tests run unprivileged).
+	KeepOwner bool
+}
+
+func (e *Engine) root() (int, int) {
+	if e.KeepOwner {
+		return fsx.NoChange, fsx.NoChange
+	}
+	return 0, 0
+}
+
+func (e *Engine) dir(slug, id string) string {
+	return filepath.ToSlash(filepath.Join(e.Root, slug, id))
+}
+
+func (e *Engine) appDir(slug string) string { return filepath.ToSlash(filepath.Join(e.AppsRoot, slug)) }
+
+// hashingFile writes to a file and hashes what it writes.
+type hashingFile struct {
+	f    *os.File
+	h    io.Writer
+	size int64
+}
+
+func (w *hashingFile) Write(p []byte) (int, error) {
+	n, err := w.f.Write(p)
+	_, _ = w.h.Write(p[:n])
+	w.size += int64(n)
+	return n, err
+}
+
+// create opens a new part file in a root-only backup directory.
+func create(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+}
+
+// Run takes a backup of the application.
+func (e *Engine) Run(ctx context.Context, a apps.Application) (Summary, error) {
+	if !apps.SlugRe.MatchString(a.Slug) {
+		return Summary{}, errors.New("backup: invalid slug")
+	}
+	id := e.newID(a.Slug)
+	dir := e.dir(a.Slug, id)
+	uid, gid := e.root()
+	if err := e.FS.MkdirAll(filepath.Dir(dir), 0o700, uid, gid); err != nil {
+		return Summary{}, err
+	}
+	if err := e.FS.MkdirAll(dir, 0o700, uid, gid); err != nil {
+		return Summary{}, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			_ = e.FS.RemoveAll(dir)
+		}
+	}()
+	m := Manifest{Format: 1, ID: id, Slug: a.Slug, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		AgentVersion: e.Version, Release: a.CurrentRelease}
+
+	if a.Database != nil {
+		part, err := e.dumpDatabase(ctx, dir, a.Database.Name)
+		if err != nil {
+			return Summary{}, fmt.Errorf("backup: database: %w", err)
+		}
+		m.Database = part
+	}
+	part, err := e.archiveShared(ctx, dir, a)
+	if err != nil {
+		return Summary{}, fmt.Errorf("backup: files: %w", err)
+	}
+	m.Files = part
+
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return Summary{}, err
+	}
+	if err := e.FS.WriteFileAtomic(dir+"/manifest.json", append(b, '\n'), 0o600, uid, gid); err != nil {
+		return Summary{}, err
+	}
+	ok = true
+	e.prune(a.Slug)
+	return summarize(m, b), nil
+}
+
+func (e *Engine) dumpDatabase(ctx context.Context, dir, name string) (*Part, error) {
+	f, err := create(dir + "/db.sql.gz")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	hf := &hashingFile{f: f, h: h}
+	gz := gzip.NewWriter(hf)
+	if err := e.DB.Dump(ctx, name, gz); err != nil {
+		return nil, err
+	}
+	if err := gz.Close(); err != nil {
+		return nil, err
+	}
+	if err := f.Sync(); err != nil {
+		return nil, err
+	}
+	return &Part{File: "db.sql.gz", SHA256: hex.EncodeToString(h.Sum(nil)), Size: hf.size, Database: name}, nil
+}
+
+// archiveShared runs tar as the application user: it can only read what the application can.
+func (e *Engine) archiveShared(ctx context.Context, dir string, a apps.Application) (*Part, error) {
+	uid, gid, err := e.IDs(a.LinuxUser)
+	if err != nil {
+		return nil, err
+	}
+	f, err := create(dir + "/shared.tar.gz")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	hf := &hashingFile{f: f, h: h}
+	shared := e.appDir(a.Slug) + "/shared"
+	res, err := e.Runner.Run(ctx, system.Cmd{
+		Path: Tar,
+		Args: []string{"--create", "--gzip", "--file=-", "--directory=" + shared,
+			"--exclude=./storage/framework/cache/data", "--exclude=./storage/framework/sessions",
+			"--exclude=./storage/framework/views", "--warning=no-file-changed", "."},
+		Dir: shared, Env: []string{"PATH=/usr/bin:/bin", "LC_ALL=C"},
+		Credential: &system.Credential{UID: uid, GID: gid}, StdoutWriter: hf, Timeout: 25 * time.Minute,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// 1: a file changed while it was read (a live log); the archive is still complete.
+	if res.ExitCode != 0 && res.ExitCode != 1 {
+		return nil, fmt.Errorf("tar exited with %d", res.ExitCode)
+	}
+	if err := f.Sync(); err != nil {
+		return nil, err
+	}
+	return &Part{File: "shared.tar.gz", SHA256: hex.EncodeToString(h.Sum(nil)), Size: hf.size}, nil
+}
+
+func summarize(m Manifest, manifestJSON []byte) Summary {
+	sum := sha256.Sum256(append(manifestJSON, '\n'))
+	var size int64
+	if m.Database != nil {
+		size += m.Database.Size
+	}
+	if m.Files != nil {
+		size += m.Files.Size
+	}
+	return Summary{ID: m.ID, Slug: m.Slug, CreatedAt: m.CreatedAt, Database: m.Database != nil, Files: m.Files != nil,
+		SizeBytes: size, SHA256: hex.EncodeToString(sum[:]), Location: "local"}
+}
+
+func (e *Engine) newID(slug string) string {
+	base := time.Now().UTC().Format("20060102T150405Z")
+	id := base
+	for i := 1; i < 1000; i++ {
+		if _, err := os.Lstat(e.dir(slug, id)); errors.Is(err, os.ErrNotExist) {
+			return id
+		}
+		id = fmt.Sprintf("%s-%d", base, i)
+	}
+	return id
+}
+
+// manifest reads and checks one backup's manifest.
+func (e *Engine) manifest(slug, id string) (Manifest, []byte, error) {
+	if !apps.SlugRe.MatchString(slug) || !idRe.MatchString(id) {
+		return Manifest{}, nil, ErrNotFound
+	}
+	b, err := os.ReadFile(e.dir(slug, id) + "/manifest.json")
+	if errors.Is(err, os.ErrNotExist) {
+		return Manifest{}, nil, ErrNotFound
+	}
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	var m Manifest
+	if err := json.Unmarshal(b, &m); err != nil || m.ID != id || m.Slug != slug {
+		return Manifest{}, nil, ErrCorrupt
+	}
+	return m, b, nil
+}
+
+// List returns the application's backups, newest first.
+func (e *Engine) List(slug string) ([]Summary, error) {
+	out := []Summary{}
+	entries, err := os.ReadDir(filepath.Join(e.Root, slug))
+	if errors.Is(err, os.ErrNotExist) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, en := range entries {
+		if !en.IsDir() || !idRe.MatchString(en.Name()) {
+			continue
+		}
+		m, b, err := e.manifest(slug, en.Name())
+		if err != nil {
+			continue
+		}
+		out = append(out, summarize(m, bytesTrimNL(b)))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	return out, nil
+}
+
+func bytesTrimNL(b []byte) []byte {
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		return b[:len(b)-1]
+	}
+	return b
+}
+
+func (e *Engine) prune(slug string) {
+	list, err := e.List(slug)
+	if err != nil {
+		return
+	}
+	for i, s := range list {
+		if i >= Keep {
+			_ = e.FS.RemoveAll(e.dir(slug, s.ID))
+		}
+	}
+}
+
+func verify(path, want string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	if hex.EncodeToString(h.Sum(nil)) != want {
+		return ErrCorrupt
+	}
+	return nil
+}
+
+// Restore puts a backup back over the application's database and shared/ directory. Every part
+// is verified first; nothing is changed when one does not match.
+func (e *Engine) Restore(ctx context.Context, a apps.Application, id string) (db, files bool, err error) {
+	m, _, err := e.manifest(a.Slug, id)
+	if err != nil {
+		return false, false, err
+	}
+	dir := e.dir(a.Slug, id)
+	for _, p := range []*Part{m.Database, m.Files} {
+		if p == nil {
+			continue
+		}
+		if err := verify(dir+"/"+p.File, p.SHA256); err != nil {
+			return false, false, err
+		}
+	}
+	if m.Database != nil && (a.Database == nil || a.Database.Name != m.Database.Database) {
+		return false, false, ErrNoDB
+	}
+
+	if m.Database != nil {
+		if err := e.restoreDatabase(ctx, dir+"/"+m.Database.File, m.Database.Database); err != nil {
+			return false, false, fmt.Errorf("backup: database: %w", err)
+		}
+		db = true
+	}
+	if m.Files != nil {
+		if err := e.restoreShared(ctx, dir+"/"+m.Files.File, a, id); err != nil {
+			return db, false, fmt.Errorf("backup: files: %w", err)
+		}
+		files = true
+	}
+	return db, files, nil
+}
+
+func (e *Engine) restoreDatabase(ctx context.Context, path, name string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return ErrCorrupt
+	}
+	if err := e.DB.Recreate(ctx, name); err != nil {
+		return err
+	}
+	return e.DB.Import(ctx, name, gz)
+}
+
+// restoreShared extracts the archive as the application user next to shared/, then swaps the
+// two directories, so the application never sees a half-restored shared/.
+func (e *Engine) restoreShared(ctx context.Context, path string, a apps.Application, id string) error {
+	uid, gid, err := e.IDs(a.LinuxUser)
+	if err != nil {
+		return err
+	}
+	appDir := e.appDir(a.Slug)
+	staging := appDir + "/shared.restore-" + id
+	_ = e.FS.RemoveAll(staging)
+	if err := e.FS.MkdirAll(staging, 0o750, int(uid), int(gid)); err != nil {
+		return err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	res, err := e.Runner.Run(ctx, system.Cmd{
+		Path: Tar, Args: []string{"--extract", "--gzip", "--file=-", "--directory=" + staging, "--no-same-owner", "--delay-directory-restore"},
+		Dir: staging, Env: []string{"PATH=/usr/bin:/bin", "LC_ALL=C"},
+		Credential: &system.Credential{UID: uid, GID: gid}, StdinReader: f, Timeout: 25 * time.Minute,
+	})
+	if err != nil || res.ExitCode != 0 {
+		_ = e.FS.RemoveAll(staging)
+		return errors.New("tar could not extract the archive")
+	}
+	old := appDir + "/shared.pre-restore-" + id
+	if err := os.Rename(appDir+"/shared", old); err != nil {
+		_ = e.FS.RemoveAll(staging)
+		return ErrMoveFiles
+	}
+	if err := os.Rename(staging, appDir+"/shared"); err != nil {
+		_ = os.Rename(old, appDir+"/shared")
+		return ErrMoveFiles
+	}
+	return e.FS.RemoveAll(old)
+}

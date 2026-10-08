@@ -146,25 +146,25 @@
     {
       "name": "logs.read",
       "summary": "Tail of one log of one application, secrets masked; can never read outside that application.",
-      "phase": 11, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "phase": 11, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
     },
     {
       "name": "backup.run",
-      "summary": "Back up the application's database and shared/ directory.",
-      "phase": 11, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "summary": "Back up the application's database and shared/ directory, on this server (location 'local'); shipping off the server waits for D-23.",
+      "phase": 11, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 1800, "secret_params": [], "idempotency": "Each call is a new backup."
     },
     {
       "name": "backup.list",
       "summary": "The application's backups.",
-      "phase": 11, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "phase": 11, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
     },
     {
       "name": "backup.restore",
       "summary": "Restore a backup over the application's database and shared/ directory. Requires confirm == slug.",
-      "phase": 11, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "phase": 11, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 1800, "secret_params": [], "idempotency": "Restoring the same backup twice gives the same state."
     },
     {

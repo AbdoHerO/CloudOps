@@ -34,6 +34,10 @@ const (
 	SitesDir    = "/etc/cloudops/nginx/sites"
 	LockFile    = "/run/lock/nginx-config.lock"
 	PIDFile     = "/run/nginx.pid"
+	// LogDir holds the access and error logs of CloudOps sites. Nginx's master runs as root and
+	// opens these paths itself, so they must never be in a directory an application can write:
+	// a log swapped for a symlink would make root append request data to any file.
+	LogDir = "/var/log/cloudops/nginx"
 )
 
 // IncludeContent is the whole bridge file.
@@ -207,8 +211,13 @@ func (m Manager) ApplySite(ctx context.Context, slug string, content []byte) err
 		if err != nil {
 			return nil, err
 		}
-		p := m.SitePath(slug)
 		uid, gid := m.owner()
+		if !m.KeepOwner {
+			if err := m.FS.MkdirAll(LogDir, 0o750, 0, 0); err != nil {
+				return nil, err
+			}
+		}
+		p := m.SitePath(slug)
 		prev, readErr := os.ReadFile(p)
 		if err := m.FS.WriteFileAtomic(p, content, 0o644, uid, gid); err != nil {
 			return nil, err
@@ -399,8 +408,8 @@ server {
     # cannot make Nginx (a member of every application group) serve another application's files.
     disable_symlinks if_not_owner;
 
-    access_log {{.AppDir}}/logs/nginx-access.log;
-    error_log {{.AppDir}}/logs/nginx-error.log;
+    access_log {{.LogDir}}/{{.Slug}}-access.log;
+    error_log {{.LogDir}}/{{.Slug}}-error.log;
 
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
@@ -470,8 +479,9 @@ func RenderSite(p SiteParams) ([]byte, error) {
 	var buf bytes.Buffer
 	err := siteTemplate.Execute(&buf, struct {
 		SiteParams
-		Root string
-	}{p, root})
+		Root   string
+		LogDir string
+	}{p, root, LogDir})
 	return buf.Bytes(), err
 }
 

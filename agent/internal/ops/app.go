@@ -267,6 +267,10 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 		DocumentRoot: p.DocumentRoot, HealthPath: p.HealthPath, Repository: p.Repository, LinuxUser: name,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339), Workers: apps.Workers{Count: 0, Queues: []string{}},
 	}
+	if err := d.writeLogrotate(record); err != nil {
+		return nil, rollback("logrotate", err)
+	}
+	undo = append(undo, func() { _ = d.removeLogrotate(p.Slug) })
 	if err := d.Apps.Put(record); err != nil {
 		return nil, rollback("registry", err)
 	}
@@ -385,6 +389,10 @@ func (d *Deps) appDelete(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, step("php_fpm_pool", err)
 	}
 	removed = append(removed, d.FPM.PoolPath(a.PHPVersion, p.Slug))
+	if err := d.removeLogrotate(p.Slug); err != nil {
+		return nil, step("logrotate", err)
+	}
+	removed = append(removed, logrotatePath(p.Slug))
 	if err := d.Users.Delete(ctx, p.Slug); err != nil {
 		return nil, step("linux_user", err)
 	}

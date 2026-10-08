@@ -39,6 +39,8 @@ func deployError(err error) *protocol.Error {
 		return fail(protocol.CodePreconditionFailed, "no retained release to revert to")
 	case errors.Is(err, deploy.ErrAlreadyLive):
 		return fail(protocol.CodeConflict, "that release is already live")
+	case errors.Is(err, deploy.ErrLowDisk):
+		return fail(protocol.CodePreconditionFailed, "less free disk space than the deployment floor; nothing was changed")
 	}
 	return fail(protocol.CodeOperationFailed, "the deployment could not start")
 }
@@ -180,12 +182,22 @@ func (d *Deps) writeEnv(ctx context.Context, a apps.Application, content string)
 		}
 		return false, fail(protocol.CodeOperationFailed, "shared/.env could not be written")
 	}
-	if a.Type != "laravel" || a.CurrentRelease == nil {
+	refreshed, err := d.refreshApp(ctx, a)
+	if err != nil {
+		return false, fail(protocol.CodeOperationFailed, "shared/.env was written but the configuration cache could not be refreshed")
+	}
+	return refreshed, nil
+}
+
+// refreshApp makes a deployed Laravel application pick up a changed shared/: it rebuilds the
+// configuration cache of the live release and restarts the queue workers.
+func (d *Deps) refreshApp(ctx context.Context, a apps.Application) (bool, error) {
+	if a.Type != "laravel" || a.CurrentRelease == nil || *a.CurrentRelease == PlaceholderRelease {
 		return false, nil
 	}
 	current := d.appDir(a.Slug) + "/current"
 	if _, err := d.Deploy.AsApp(ctx, a, current, 5*time.Minute, "/usr/bin/php"+a.PHPVersion, "artisan", "optimize", "--no-interaction"); err != nil {
-		return false, fail(protocol.CodeOperationFailed, "shared/.env was written but the configuration cache could not be refreshed")
+		return false, err
 	}
 	if d.Deploy.RestartWorkers != nil && a.Workers.Count > 0 {
 		_ = d.Deploy.RestartWorkers(ctx, a)

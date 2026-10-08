@@ -126,7 +126,7 @@ pm.process_idle_timeout = 10s
 pm.max_requests = 500
 request_terminate_timeout = 60s
 request_slowlog_timeout = 5s
-slowlog = {{.App}}/logs/php-slow.log
+slowlog = {{.LogDir}}/{{.Slug}}-slow.log
 catch_workers_output = yes
 decorate_workers_output = no
 clear_env = yes
@@ -164,6 +164,9 @@ func (m Manager) EnsureMaster(ctx context.Context, v string) error {
 	if !versionRe.MatchString(v) {
 		return errors.New("phpfpm: invalid version")
 	}
+	if err := m.FS.MkdirAll(m.SlowLogDir(), 0o750, 0, 0); err != nil {
+		return err
+	}
 	if err := m.FS.MkdirAll(m.etc(v)+"/pool.d", 0o755, 0, 0); err != nil {
 		return err
 	}
@@ -194,6 +197,15 @@ func writeIfChanged(f fsx.FS, p string, data []byte, mode fs.FileMode) error {
 	return f.WriteFileAtomic(p, data, mode, 0, 0)
 }
 
+// SlowLogDir holds the PHP-FPM slow logs (<LogDir>/php). The master runs as root and opens
+// slowlog itself, so it never lives in a directory an application can write (see nginx.LogDir).
+func (m Manager) SlowLogDir() string { return or(m.LogDir, "/var/log/cloudops") + "/php" }
+
+// RenderPool renders the pool of p.
+func RenderPool(m Manager, p Pool) ([]byte, error) {
+	return render(poolTemplate, map[string]string{"Slug": p.Slug, "User": p.User, "Socket": m.Socket(p.Version, p.Slug), "App": p.AppDir, "LogDir": m.SlowLogDir()})
+}
+
 // ApplyPool writes the pool of p, validates the master configuration, and starts or gracefully
 // reloads the master. On a failed validation the previous pool file is restored.
 func (m Manager) ApplyPool(ctx context.Context, p Pool) error {
@@ -204,7 +216,7 @@ func (m Manager) ApplyPool(ctx context.Context, p Pool) error {
 	if err := m.EnsureMaster(ctx, p.Version); err != nil {
 		return err
 	}
-	content, err := render(poolTemplate, map[string]string{"Slug": p.Slug, "User": p.User, "Socket": m.Socket(p.Version, p.Slug), "App": p.AppDir})
+	content, err := RenderPool(m, p)
 	if err != nil {
 		return err
 	}

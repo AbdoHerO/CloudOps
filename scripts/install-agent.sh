@@ -27,6 +27,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 readonly AGENT_BIN="/usr/local/sbin/cloudops-agent"
 readonly UNIT="/etc/systemd/system/cloudops-agent.service"
 readonly TMPFILES="/etc/tmpfiles.d/cloudops.conf"
+readonly LOGROTATE="/etc/logrotate.d/cloudops"
 readonly CONFIG="/etc/cloudops/agent.json"
 readonly SOCKET="/run/cloudops/agent.sock"
 readonly USER_NAME="cloudops"
@@ -39,6 +40,9 @@ readonly DIRS=(
   "/etc/cloudops/php root:root 0755"
   "/var/lib/cloudops root:root 0755"
   "/var/log/cloudops root:root 0750"
+  "/var/log/cloudops/nginx root:root 0750"
+  "/var/log/cloudops/php root:root 0750"
+  "/var/lib/cloudops/backups root:root 0700"
   "/srv/cloudops root:root 0755"
   "/srv/cloudops/apps root:root 0711"
 )
@@ -103,7 +107,7 @@ preflight() {
   arch=$(uname -m)
   if [[ $id == ubuntu && $version == 24.04 ]]; then ok "Ubuntu 24.04"; else bad "OS is $id $version; Ubuntu 24.04 only"; fi
   if [[ $arch == aarch64 || $arch == "${CLOUDOPS_ALLOW_ARCH:-aarch64}" ]]; then ok "architecture $arch"; else bad "architecture $arch"; fi
-  for f in cloudops-agent.service tmpfiles.conf agent.json; do
+  for f in cloudops-agent.service tmpfiles.conf agent.json logrotate.conf; do
     if [[ -f $PACKAGING_DIR/$f ]]; then ok "packaging: $f"; else bad "packaging file missing: $PACKAGING_DIR/$f"; fi
   done
   if [[ $MODE != verify ]]; then
@@ -151,6 +155,7 @@ apply() {
   done
 
   install_file "$PACKAGING_DIR/tmpfiles.conf" "$TMPFILES" 0644 || true
+  install_file "$PACKAGING_DIR/logrotate.conf" "$LOGROTATE" 0644 || true
   systemd-tmpfiles --create "$TMPFILES"
   ok "/run/cloudops prepared"
 
@@ -222,6 +227,7 @@ main() {
       local entry
       for entry in "${DIRS[@]}"; do plan "directory $entry"; done
       plan "$TMPFILES -> /run/cloudops, /run/cloudops/php (0755 root)"
+      plan "$LOGROTATE (root-written CloudOps logs; applications' own logs: /etc/logrotate.d/cloudops-<slug>, by the agent)"
       plan "$AGENT_BIN <- $BINARY (0755 root)"
       plan "$CONFIG (0600 root) only if absent"
       plan "$UNIT, enable and start cloudops-agent.service"

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 	"time"
@@ -25,8 +26,13 @@ type Cmd struct {
 	// Credential, when set, runs the program as that user (the agent itself runs as root).
 	Credential *Credential
 	Stdin      []byte
-	Timeout    time.Duration
-	MaxOutput  int // bytes kept per stream (default 1 MiB)
+	// StdinReader, when set, is streamed to the program (instead of Stdin): large inputs such as
+	// a database dump never have to fit in memory.
+	StdinReader io.Reader
+	// StdoutWriter, when set, receives the program's output instead of Result.Stdout.
+	StdoutWriter io.Writer
+	Timeout      time.Duration
+	MaxOutput    int // bytes kept per stream (default 1 MiB)
 }
 
 // Credential is a target identity.
@@ -102,6 +108,9 @@ func (e *Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	if c.Stdin != nil {
 		cmd.Stdin = bytes.NewReader(c.Stdin)
 	}
+	if c.StdinReader != nil {
+		cmd.Stdin = c.StdinReader
+	}
 	max := c.MaxOutput
 	if max <= 0 {
 		max = 1 << 20
@@ -109,6 +118,9 @@ func (e *Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	stdout := &capped{max: max}
 	stderr := &capped{max: max}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if c.StdoutWriter != nil {
+		cmd.Stdout = c.StdoutWriter
+	}
 	configure(cmd, c.Credential)
 	cmd.WaitDelay = 5 * time.Second
 

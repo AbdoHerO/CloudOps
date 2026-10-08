@@ -1,0 +1,176 @@
+//go:build linux
+
+package backup
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
+	"github.com/AbdoHerO/CloudOps/agent/internal/contracts"
+	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/ownership"
+	"github.com/AbdoHerO/CloudOps/agent/internal/system"
+)
+
+// fakeDB "dumps" a fixed text and records imports.
+type fakeDB struct {
+	imported   string
+	recreated  bool
+	dumpErrors bool
+}
+
+func (f *fakeDB) Dump(_ context.Context, _ string, w io.Writer) error {
+	if f.dumpErrors {
+		return errors.New("dump failed")
+	}
+	_, err := io.WriteString(w, "CREATE TABLE fixture_items (id int);\nINSERT INTO fixture_items VALUES (1);\n")
+	return err
+}
+func (f *fakeDB) Recreate(context.Context, string) error { f.recreated = true; return nil }
+func (f *fakeDB) Import(_ context.Context, _ string, r io.Reader) error {
+	b, err := io.ReadAll(r)
+	f.imported = string(b)
+	return err
+}
+
+// fakeTar: --create writes a fixed archive body; --extract writes marker into the directory.
+type fakeTar struct{ extracted string }
+
+func (f *fakeTar) Run(_ context.Context, c system.Cmd) (system.Result, error) {
+	if c.Args[0] == "--create" {
+		_, _ = c.StdoutWriter.Write([]byte("tar-bytes"))
+		return system.Result{}, nil
+	}
+	b, _ := io.ReadAll(c.StdinReader)
+	f.extracted = string(b)
+	for _, a := range c.Args {
+		if dir, ok := strings.CutPrefix(a, "--directory="); ok {
+			_ = os.WriteFile(dir+"/.env", []byte("APP_KEY=restored\n"), 0o600)
+		}
+	}
+	return system.Result{}, nil
+}
+
+func testEngine(t *testing.T) (*Engine, *fakeDB, *fakeTar, apps.Application) {
+	root := t.TempDir()
+	var o contracts.Ownership
+	o.Owned.PathPrefixes = []string{root + "/"}
+	o.Denied.PathPrefixes = []string{root + "/denied/"}
+	own, err := ownership.New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(root+"/apps/shop/shared", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(root+"/apps/shop/shared/.env", []byte("APP_KEY=live\n"), 0o600)
+	db, tar := &fakeDB{}, &fakeTar{}
+	uid, gid := uint32(os.Getuid()), uint32(os.Getgid())
+	e := &Engine{Runner: tar, FS: fsx.FS{Own: own}, DB: db, Root: root + "/backups", AppsRoot: root + "/apps", Version: "test",
+		IDs: func(string) (uint32, uint32, error) { return uid, gid, nil }, KeepOwner: true}
+	return e, db, tar, apps.Application{Slug: "shop", LinuxUser: "co-shop", Database: &apps.Database{Name: "co_shop", User: "co_shop"}}
+}
+
+func TestRunListAndRestore(t *testing.T) {
+	e, db, tar, app := testEngine(t)
+	s, err := e.Run(context.Background(), app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Database || !s.Files || s.Location != "local" || len(s.SHA256) != 64 || s.SizeBytes == 0 {
+		t.Fatalf("summary %+v", s)
+	}
+	for _, f := range []string{"db.sql.gz", "shared.tar.gz", "manifest.json"} {
+		fi, err := os.Stat(e.dir("shop", s.ID) + "/" + f)
+		if err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("%s: %v %v", f, fi, err)
+		}
+	}
+	list, err := e.List("shop")
+	if err != nil || len(list) != 1 || list[0] != s {
+		t.Fatalf("list %+v %v (want %+v)", list, err, s)
+	}
+
+	dbOK, filesOK, err := e.Restore(context.Background(), app, s.ID)
+	if err != nil || !dbOK || !filesOK {
+		t.Fatalf("restore: %v %v %v", dbOK, filesOK, err)
+	}
+	if !db.recreated || !strings.Contains(db.imported, "INSERT INTO fixture_items") {
+		t.Fatalf("database not restored: %q", db.imported)
+	}
+	if tar.extracted != "tar-bytes" {
+		t.Fatalf("archive not extracted: %q", tar.extracted)
+	}
+	env, _ := os.ReadFile(e.AppsRoot + "/shop/shared/.env")
+	if string(env) != "APP_KEY=restored\n" {
+		t.Fatalf("shared/ was not swapped: %q", env)
+	}
+	if entries, _ := os.ReadDir(e.AppsRoot + "/shop"); len(entries) != 1 {
+		t.Fatalf("staging or old directories left behind: %v", entries)
+	}
+}
+
+func TestRestoreRefusesACorruptBackupAndChangesNothing(t *testing.T) {
+	e, db, _, app := testEngine(t)
+	s, err := e.Run(context.Background(), app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := e.dir("shop", s.ID) + "/db.sql.gz"
+	b, _ := os.ReadFile(f)
+	b[len(b)-1] ^= 0xff
+	_ = os.WriteFile(f, b, 0o600)
+	if _, _, err := e.Restore(context.Background(), app, s.ID); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("corrupt backup: %v", err)
+	}
+	if db.recreated {
+		t.Fatal("the database was touched")
+	}
+	if env, _ := os.ReadFile(e.AppsRoot + "/shop/shared/.env"); !bytes.Equal(env, []byte("APP_KEY=live\n")) {
+		t.Fatal("shared/ was touched")
+	}
+}
+
+func TestRestoreNeedsTheDatabase(t *testing.T) {
+	e, _, _, app := testEngine(t)
+	s, err := e.Run(context.Background(), app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Database = nil
+	if _, _, err := e.Restore(context.Background(), app, s.ID); !errors.Is(err, ErrNoDB) {
+		t.Fatalf("got %v", err)
+	}
+	if _, _, err := e.Restore(context.Background(), app, "20990101T000000Z"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown backup: %v", err)
+	}
+	if _, _, err := e.Restore(context.Background(), app, "../../etc"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("path in the id: %v", err)
+	}
+}
+
+func TestAFailedRunLeavesNothingAndRetentionKeepsSeven(t *testing.T) {
+	e, db, _, app := testEngine(t)
+	db.dumpErrors = true
+	if _, err := e.Run(context.Background(), app); err == nil {
+		t.Fatal("a failed dump must fail the backup")
+	}
+	if list, _ := e.List("shop"); len(list) != 0 {
+		t.Fatalf("a failed backup was kept: %+v", list)
+	}
+	db.dumpErrors = false
+	for i := 0; i < Keep+2; i++ {
+		if _, err := e.Run(context.Background(), app); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if list, _ := e.List("shop"); len(list) != Keep {
+		t.Fatalf("%d backups kept, want %d", len(list), Keep)
+	}
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/audit"
+	"github.com/AbdoHerO/CloudOps/agent/internal/backup"
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
 	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
@@ -65,6 +66,7 @@ type Deps struct {
 	Deploy  *deploy.Engine
 	MySQL   Databases
 	Workers workers.Manager
+	Backups *backup.Engine
 
 	appMu sync.Mutex // serialises application mutations
 }
@@ -93,12 +95,16 @@ func Registry(d *Deps) map[string]Handler {
 		"worker.restart":            d.workerRestart,
 		"worker.status":             d.workerStatus,
 		"scheduler.apply":           d.schedulerApply,
+		"logs.read":                 d.logsRead,
+		"backup.run":                d.backupRun,
+		"backup.list":               d.backupList,
+		"backup.restore":            d.backupRestore,
 	}
 }
 
 // Binaries returns the absolute paths the handlers may run. The runner refuses everything else.
 func Binaries(cfg config.Config) []string {
-	bins := []string{"/usr/bin/systemctl", "/usr/bin/ss", "/usr/bin/dpkg-query", nginx.Binary, sshKeygen, deploy.Git, deploy.Node, deploy.Chmod, mysql.Client}
+	bins := []string{"/usr/bin/systemctl", "/usr/bin/ss", "/usr/bin/dpkg-query", nginx.Binary, sshKeygen, deploy.Git, deploy.Node, deploy.Chmod, mysql.Client, mysql.Dumper, backup.Tar, Journalctl}
 	bins = append(bins, users.Binaries...)
 	for _, v := range cfg.PHPVersions {
 		bins = append(bins, "/usr/bin/php"+v, phpfpm.Binary(v))

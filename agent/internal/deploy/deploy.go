@@ -101,10 +101,20 @@ type Engine struct {
 	RestartWorkers func(ctx context.Context, a apps.Application) error
 	// IDs resolves the application user.
 	IDs func(name string) (uint32, uint32, error)
+	// MinFreeBytes: below this much free space under AppsRoot a deployment is refused
+	// (0: DefaultMinFree). FreeBytes measures it (default system.FreeBytes).
+	MinFreeBytes uint64
+	FreeBytes    func(path string) (uint64, error)
 
 	mu     sync.Mutex
 	active map[string]bool
 }
+
+// DefaultMinFree is the disk-space floor for a deployment (roadmap Phase 11).
+const DefaultMinFree = 2 << 30
+
+// ErrLowDisk means there is too little free disk space to build a release.
+var ErrLowDisk = errors.New("deploy: not enough free disk space")
 
 // ErrBusy means another deployment or change of the application is running.
 var ErrBusy = errors.New("deploy: another deployment of this application is running")
@@ -160,6 +170,9 @@ func (e *Engine) Deploy(ctx context.Context, slug string, opts Options) (Record,
 		return Record{}, ErrBusy
 	}
 	defer e.Unlock(slug)
+	if err := e.checkDisk(); err != nil {
+		return Record{}, err
+	}
 
 	r, err := e.newRun(app, opts)
 	if err != nil {
@@ -167,6 +180,26 @@ func (e *Engine) Deploy(ctx context.Context, slug string, opts Options) (Record,
 	}
 	r.execute(ctx, opts)
 	return r.rec, nil
+}
+
+// checkDisk refuses a deployment that could fill the disk the live applications share.
+func (e *Engine) checkDisk() error {
+	free := e.FreeBytes
+	if free == nil {
+		free = system.FreeBytes
+	}
+	floor := e.MinFreeBytes
+	if floor == 0 {
+		floor = DefaultMinFree
+	}
+	n, err := free(e.AppsRoot)
+	if err != nil {
+		return nil // unknown: do not block deployments on a measurement failure
+	}
+	if n < floor {
+		return ErrLowDisk
+	}
+	return nil
 }
 
 func (e *Engine) newRun(app apps.Application, opts Options) (*run, error) {
@@ -599,7 +632,37 @@ func (r *run) cleanup() (string, error) {
 		}
 		removed = append(removed, n)
 	}
-	return fmt.Sprintf("%d release(s) kept, %d removed", len(names)-len(removed), len(removed)), nil
+	pruned := r.e.pruneHistory(r.app.Slug, r.appDir, KeepHistory)
+	return fmt.Sprintf("%d release(s) kept, %d removed; %d old deployment log(s) removed", len(names)-len(removed), len(removed), pruned), nil
+}
+
+// KeepHistory is how many deployment records and logs are kept per application.
+const KeepHistory = 30
+
+// pruneHistory removes the records and logs of all but the keep newest deployments.
+func (e *Engine) pruneHistory(slug, appDir string, keep int) int {
+	entries, err := os.ReadDir(e.recordDir(slug))
+	if err != nil {
+		return 0
+	}
+	var ids []string
+	for _, en := range entries {
+		if id, ok := strings.CutSuffix(en.Name(), ".json"); ok && releaseIDRe.MatchString(id) {
+			ids = append(ids, id)
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(ids)))
+	n := 0
+	for i, id := range ids {
+		if i < keep {
+			continue
+		}
+		_ = e.FS.Remove(e.recordDir(slug) + "/" + id + ".json")
+		if e.FS.Remove(appDir+"/logs/deploy-"+id+".log") == nil {
+			n++
+		}
+	}
+	return n
 }
 
 func (r *run) cmd(ctx context.Context, timeout time.Duration, path string, args ...string) (string, error) {
@@ -768,7 +831,7 @@ func (e *Engine) Records(slug string, limit int) ([]Record, error) {
 
 // Record returns one deployment.
 func (e *Engine) Record(slug, id string) (Record, error) {
-	if !regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$`).MatchString(id) {
+	if !releaseIDRe.MatchString(id) {
 		return Record{}, errors.New("invalid deployment id")
 	}
 	b, err := os.ReadFile(e.recordDir(slug) + "/" + id + ".json")
@@ -817,9 +880,15 @@ func HTTPStatusVia127(ctx context.Context, hostname, path string) (int, error) {
 	return resp.StatusCode, nil
 }
 
+var releaseIDRe = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$`)
+
 var secretKeyRe = regexp.MustCompile(`(?i)(KEY|SECRET|PASSWORD|PASS|TOKEN|PRIVATE|CREDENTIAL)`)
 
 // secretMasker replaces the values of secret-looking keys of an .env file in any text.
+// SecretMasker replaces every secret value of an application's .env (keys that look like a key,
+// secret, password or token; values of 6 characters or more) with ***.
+func SecretMasker(envPath string) func(string) string { return secretMasker(envPath) }
+
 func secretMasker(envPath string) func(string) string {
 	b, err := fsx.ReadNoFollow(envPath, 1<<20)
 	if err != nil {

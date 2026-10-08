@@ -27,6 +27,8 @@ type Config struct {
 	ReadTimeoutSeconds int      `json:"read_timeout_seconds"`
 	MaxConnections     int      `json:"max_connections"`
 	PHPVersions        []string `json:"php_versions"`
+	// DeployMinFreeMB: a deployment is refused below this much free disk space (default 2048).
+	DeployMinFreeMB int `json:"deploy_min_free_mb,omitempty"`
 	// RootAllowed lets uid 0 call operations with the "root" role (owner CLI). Default true.
 	RootAllowed *bool `json:"root_allowed,omitempty"`
 }
@@ -94,6 +96,9 @@ func (c Config) Validate() error {
 	}
 	if c.ReadTimeoutSeconds < 1 || c.ReadTimeoutSeconds > 120 {
 		errs = append(errs, "read_timeout_seconds must be between 1 and 120")
+	}
+	if c.DeployMinFreeMB < 0 || c.DeployMinFreeMB > 1<<30 {
+		errs = append(errs, "deploy_min_free_mb must be between 0 and 1073741824")
 	}
 	if c.MaxConnections < 1 || c.MaxConnections > 256 {
 		errs = append(errs, "max_connections must be between 1 and 256")
