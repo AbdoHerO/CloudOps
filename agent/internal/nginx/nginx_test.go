@@ -148,3 +148,28 @@ func (f *fakeRunner) Run(_ context.Context, c system.Cmd) (system.Result, error)
 	}
 	return system.Result{}, nil
 }
+
+func TestReloadWaitsForNewWorkers(t *testing.T) {
+	calls := 0
+	m := Manager{Runner: &fakeRunner{}, Workers: func() map[int]bool {
+		calls++
+		if calls < 4 { // before the reload, then twice still the old workers
+			return map[int]bool{100: true, 101: true}
+		}
+		return map[int]bool{100: true, 101: true, 202: true}
+	}}
+	if err := m.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 4 {
+		t.Fatalf("Reload returned after %d worker listings, want 4 (it must wait for a new worker)", calls)
+	}
+}
+
+func TestReloadWithoutMasterDoesNotWait(t *testing.T) {
+	calls := 0
+	m := Manager{Runner: &fakeRunner{}, Workers: func() map[int]bool { calls++; return map[int]bool{} }}
+	if err := m.Reload(context.Background()); err != nil || calls != 1 {
+		t.Fatalf("err %v, %d listings", err, calls)
+	}
+}

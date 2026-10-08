@@ -63,8 +63,9 @@ existing infrastructure tool, and must coexist safely with everything already ru
 
 ## Current status
 
-Phases 0–2 done (2026-10-08): decisions approved, the host bootstrap executed and verified on the
-server, repository and CI in place. Everything done to the server is recorded in
-`docs/CLOUDOPS-SERVER-STATE.md`; keep it current with every server change. Phases are worked in
-the order of `docs/04-roadmap.md`, under the owner's standing authorisation of 2026-10-08 for
-CloudOps-owned resources on the dedicated CloudOps server.
+Phases 0–7 done (2026-10-08): decisions approved, host bootstrap, repository and CI, contracts,
+the agent (M1), panel ↔ agent, application provisioning (M2), Laravel deployment with automatic
+rollback and signed webhooks (M3), all verified on the server. Everything done to the server is
+recorded in `docs/CLOUDOPS-SERVER-STATE.md`; keep it current with every server change. Phases are
+worked in the order of `docs/04-roadmap.md`, under the owner's standing authorisation of
+2026-10-08 for CloudOps-owned resources on the dedicated CloudOps server.

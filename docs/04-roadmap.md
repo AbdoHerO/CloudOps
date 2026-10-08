@@ -126,7 +126,12 @@ deleting an application leaves nothing behind; deleting a user or directory Clou
 is refused; an invalid Nginx configuration is never reloaded (test); reloading the CloudOps
 PHP-FPM master during a request loop drops no request.
 
-## Phase 7 — Laravel deployment and rollback (M3)
+## Phase 7 — Laravel deployment and rollback (M3) · *done 2026-10-08* (M3 72/72, webhooks 29/29 on the server)
+
+As built: the throwaway application `test-laravel` (fixture branches `fixture/test-laravel*` of
+this repository) deploys without a database; databases arrive in Phase 9. Deploy hooks are not
+built. The panel is served on `127.0.0.1:8090` only, until Phase 8.
+
 
 - Release model: `releases/`, `shared/` (`.env`, `storage/`), atomic `current` switch, retention, a
   per-application deployment lock, step logs with secrets masked (`02-architecture.md` section 10).

@@ -130,7 +130,11 @@ for s in "$SLUG2" "$SLUG"; do
   check "$s: the panel row is gone" test "$(panel_rows "$s")" = 0
   check "$s: its hostname is no longer served by CloudOps" bash -c "! curl -s --max-time 5 -H 'Host: $s.cloudops.internal' http://127.0.0.1/ | grep -q 'application $s'"
 done
-check "with no pool left, the CloudOps PHP master is stopped" bash -c '! systemctl is-active --quiet cloudops-php8.3-fpm.service'
+if compgen -G '/etc/cloudops/php/8.3/pool.d/*.conf' >/dev/null; then
+  check "other applications' pools remain: the CloudOps PHP master keeps running" systemctl is-active --quiet cloudops-php8.3-fpm.service
+else
+  check "with no pool left, the CloudOps PHP master is stopped" bash -c '! systemctl is-active --quiet cloudops-php8.3-fpm.service'
+fi
 check "nginx -t passes" nginx -t -q
 
 echo "== Ownership =="

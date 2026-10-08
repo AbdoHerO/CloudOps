@@ -169,16 +169,20 @@ check "the refused shell.execute is in the audit log" has_line '"op":"shell.exec
 echo "== Service and exposure =="
 no_agent_listener() { ! ss -H -ltnup | grep -q cloudops-agent; }
 unit_prop() { [[ $(systemctl show -p "$1" --value cloudops-agent.service) =~ ^(yes|true)$ ]]; }
+# The manifest lists exactly the applications the agent knows (none on a fresh server).
 manifest_ok() {
+  local known
+  known=$(setpriv --reuid=cloudops --regid=cloudops --init-groups "$AGENT" call app.list '{}' 2>/dev/null |
+    python3 -c 'import json,sys; print(" ".join(sorted(a["slug"] for a in json.load(sys.stdin)["result"]["applications"])))') || return 1
   [[ $(stat -c '%U %a' "$MANIFEST") == "root 644" ]] &&
-    python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["applications"] == [] and m["product"] == "CloudOps"' "$MANIFEST"
+    python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["product"] == "CloudOps"; assert " ".join(sorted(a["slug"] for a in m["applications"])) == sys.argv[2]' "$MANIFEST" "$known"
 }
 check "socket is root:cloudops 0660" test "$(stat -c '%U:%G %a' "$SOCK")" = "root:cloudops 660"
 check "no network listener belongs to the agent" no_agent_listener
 for p in NoNewPrivileges ProtectHome PrivateTmp ProtectKernelTunables RestrictSUIDSGID; do
   check "systemd $p" unit_prop "$p"
 done
-check "manifest is root 0644, secret-free, lists no application" manifest_ok
+check "manifest is root 0644, secret-free, lists exactly the known applications" manifest_ok
 
 echo "== Ownership =="
 AFTER=$(snapshot)

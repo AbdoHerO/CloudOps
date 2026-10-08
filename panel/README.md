@@ -1,9 +1,10 @@
 # panel/ — CloudOps panel (Laravel)
 
-**Status: Phase 5 (panel ↔ agent) — VERIFIED ON VPS, 2026-10-08.** The panel is installed on the
-CloudOps server for the unprivileged user `cloudops`, talks to the agent through its Unix socket,
-and is **not reachable over the network** (no web site before Phase 6, no public hostname before
-Phase 8).
+**Status: Phase 7 (deployments, webhooks) — VERIFIED ON VPS, 2026-10-08.** The panel is installed
+on the CloudOps server for the unprivileged user `cloudops`, talks to the agent through its Unix
+socket, and is served by Nginx on **`127.0.0.1:8090` only**: reachable from the server itself or
+an SSH tunnel (`ssh -L 8090:127.0.0.1:8090 …`), never from the network. Phase 8 gives it a
+hostname behind Cloudflare Access.
 
 Laravel 13 on PHP 8.3. MySQL 8.0 on the same server, database `cloudops_panel`.
 
@@ -12,7 +13,12 @@ Laravel 13 on PHP 8.3. MySQL 8.0 on the same server, database `cloudops_panel`.
 | Part | |
 |---|---|
 | `app/Agent/AgentClient.php` | The protocol client: one JSON line per connection, parameters always a JSON object, full writes, a 16 MiB response cap, the response id checked, socket warnings turned into typed exceptions (`AgentUnavailable`, `AgentTimeout`, `AgentProtocolError`, `AgentError` with the agent's error code). Exception messages never contain parameters |
-| `app/Agent/Agent.php` | Typed operations (`prerequisites()`); every call is recorded in `audit_events` |
+| `app/Agent/Agent.php` | Typed operations (prerequisites, hostnames, applications, deploy, revert, deployments, environment, deploy key, repository check); every call is recorded in `audit_events` |
+| `app/Deployments/Deployer.php`, `app/Jobs/RunDeployment.php` | Deployments are recorded `pending`, run by the queue worker (queue `deployments`, never retried, a delivered-twice job never deploys twice) and the agent's record is copied back |
+| `POST /hooks/{github,gitlab}/{slug}` | The only public route (Phase 8). GitHub `X-Hub-Signature-256` (HMAC-SHA256 of the raw body) or GitLab `X-Gitlab-Token`, compared in constant time with the application's secret (stored **encrypted**). An unknown application and a bad signature get the same 403; nothing is stored before the signature is verified; payloads are never stored; a replayed delivery id is refused; only pushes to the application's branch deploy; branch deletions are ignored; 1 MiB limit; 30 deliveries a minute; no session, cookie or CSRF token. Migrations run on a webhook deployment only if the owner turned on `migrate_on_deploy` |
+| `php artisan cloudops:deploy SLUG [--ref=] [--migrate] [--no-assets] [--queue]` | Deploy now; prints the steps; exit 1 when the release did not go live |
+| `php artisan cloudops:deploy:list SLUG`, `cloudops:deploy:revert SLUG [RELEASE]` | The agent's history and retained releases; revert without a rebuild |
+| `php artisan cloudops:app:webhook SLUG [--rotate]` | The webhook endpoints and secret (shown on the owner's terminal only) |
 | `php artisan cloudops:agent:check` | `system.prerequisites.read` as a table; exit 0 ready, 1 not ready, 2 refused/unreachable |
 | `php artisan cloudops:owner:create EMAIL` | The single V1 owner account (password prompted, ≥ 16 characters, hashed). No public sign-up |
 | Data model | `servers` (from the first migration), `applications` (`php_version`, nullable `node_version`), `hostnames`, `deployments`, `audit_events` |
@@ -25,18 +31,24 @@ The panel never executes a command: no `exec`, `shell_exec`, `system`, `passthru
 `scripts/install-panel.sh --apply --tarball panel.tgz --sha256 HEX` (root):
 
 ```text
-/srv/cloudops/panel/            0750 cloudops
-├── releases/<id>/              the code
+/srv/cloudops/panel/            0710 cloudops:www-data (Nginx may traverse, not list)
+├── releases/<id>/              0710; public/ readable by www-data, everything else private
 ├── current -> releases/<id>
-└── shared/.env (0600), shared/storage/
+└── shared/.env (0600), shared/storage/, shared/tmp/
+/etc/cloudops/panel/php-fpm.conf, cloudops-panel-fpm.service   the panel's own PHP-FPM master; pool as cloudops
+cloudops-panel-worker.service                                  queue worker (deployments), as cloudops
+/etc/cloudops/nginx/sites/_panel.conf                          listen 127.0.0.1:8090 only
 ```
 
 - MySQL user `cloudops_panel@localhost` is **`IDENTIFIED WITH auth_socket AS 'cloudops'`**: the panel
   connects through the socket as its OS user and **no database password exists**.
 - `APP_KEY` is generated once, only while empty; never on later releases.
-- Composer and artisan run as `cloudops`, never as root.
+- Composer and artisan run as `cloudops`, never as root, with umask 027: the configuration cache
+  (it holds `APP_KEY`) is never world-readable.
+- `www-data` is never added to the `cloudops` group: that group opens the agent socket.
 
-Phase 5 test on the server: `sudo bash agent/test/integration-panel.sh` (12 checks).
+Tests on the server: `integration-panel.sh` (panel ↔ agent, 13 checks) and
+`integration-webhook.sh` (signed webhooks and queued deployments through 127.0.0.1:8090, 29 checks).
 
 ## Tests and CI
 

@@ -95,6 +95,13 @@ Rules:
   panel's access restriction, accepts `POST` only, verifies the provider signature
   (`X-Hub-Signature-256` for GitHub, `X-Gitlab-Token` for GitLab) with a per-application secret,
   and is rate-limited.
+- As built (Phase 7): the panel is served by Nginx on **`127.0.0.1:8090` only**
+  (`/etc/cloudops/nginx/sites/_panel.conf`, written by `scripts/install-panel.sh`), by its own
+  PHP-FPM master `cloudops-panel-fpm.service` whose pool runs as `cloudops`. Deployments run in
+  `cloudops-panel-worker.service` (`queue:work`, as `cloudops`). The webhook route is
+  `POST /hooks/{github|gitlab}/{slug}`, outside the web middleware group (no session, cookie or
+  CSRF token). `www-data` is never a member of the `cloudops` group, which opens the agent socket;
+  the panel tree is `cloudops:www-data 0710` and only `public/` is readable by `www-data`.
 
 ## 4. Agent operation catalogue (V1)
 
@@ -369,20 +376,21 @@ agent never takes over the ports by itself.
 | # | Step | Notes |
 |---|---|---|
 | 1 | Take the deployment lock | |
-| 2 | Fetch the release | Shallow clone of the configured branch into `releases/<id>/` with the deploy key. The commit SHA is recorded. |
-| 3 | Link shared files | `.env` → `shared/.env`; `storage/` → `shared/storage/` |
-| 4 | `composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist` | |
+| 2 | Fetch the release | Shallow clone of the configured branch into `releases/<id>/` with the deploy key (`protocol.allow=never` except https and ssh, pinned host keys). The commit SHA is recorded, then `.git/` is removed. |
+| 3 | Link shared files | `.env` → `shared/.env`; `storage/` → `shared/storage/`. As built: `shared/.env` is created here on the first deployment, with an `APP_KEY` generated once, and kept by every later deployment |
+| 4 | `php8.3 /usr/local/bin/composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist` | Per-application `COMPOSER_HOME` |
 | 5 | `npm ci` | Only when `package-lock.json` exists |
 | 6 | `npm run build` | Only when a `build` script exists and building is enabled for the application |
 | 7 | `php artisan storage:link` | Creates `public/storage` inside the release |
 | 8 | `php artisan migrate --force` | **Only when migrations are explicitly enabled** for the application (off by default) |
-| 9 | Optional deploy hooks | Owner-defined commands, run as the application user in the release directory |
+| 9 | Optional deploy hooks | **Not built in V1** (no hook runner exists in the agent). If added: owner-defined commands, run as the application user in the release directory |
 | 10 | `php artisan optimize` | Caches config, events, routes and views for this release |
+| 10a | Permissions | Builds run under the agent's umask 0077, so the release starts private. `chmod` **as the application user**: the release root becomes 0710 and the document root `u=rwX,g=rX,o=`, so Nginx (in the application group) reads `public/` and nothing else; the configuration cache stays 0600 |
 | 11 | Pre-switch health check | Request the health path against the **new** release through the application's PHP-FPM pool (direct FastCGI request with the new release's document root), so it is not yet public. Failure aborts the deployment; `current` is untouched. |
 | 12 | Switch `current` | Atomic symlink swap |
 | 13 | Restart queue workers | `systemctl restart` of the application's worker units. Workers get `SIGTERM`, finish their current job (requires the `pcntl` extension) and are started again from the new `current`. `TimeoutStopSec` is set above the worker's job timeout. Horizon: `php artisan horizon:terminate`, then systemd restarts it. |
 | 14 | Post-switch health check | `GET <health path>` through Nginx on `127.0.0.1` with the application's `Host` header. Expect HTTP 200, with retries. |
-| 15 | On failure: automatic revert | Point `current` back to the previous release, restart workers again, mark the deployment failed, keep the log. |
+| 15 | On failure: automatic revert | Point `current` back to the previous release (or the placeholder release before the first success), restart workers again, mark the deployment `rolled_back`, keep the release for inspection and the log. A release that fails **before** the switch is `failed` and its directory is removed. |
 | 16 | First deployment only | Enable the scheduler entry and the worker units |
 | 17 | Clean up old releases | Keep the configured number |
 | 18 | Release the lock, record the result | Status, duration, commit, who started it |

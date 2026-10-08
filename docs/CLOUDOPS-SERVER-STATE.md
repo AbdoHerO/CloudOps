@@ -215,3 +215,77 @@ New operations: `app.create`, `app.delete`, `app.list`, `app.read`, `nginx.hostn
 
 M1 (now 59 checks, including every still-planned operation, read from the catalogue) and the
 panel test (12) were re-run with agent 0.2.0: all pass.
+
+---
+
+## Phase 7 — Laravel deployment and rollback (M3) · VERIFIED ON VPS (2026-10-08)
+
+Agent 0.3.0 (SHA-256 `35872135a0470f5c0c98e7be8455388e1ec55bcfb668b5ff74401067259a2a15`) with
+`install-agent.sh --apply`; panel release `20261008T022300Z` with `install-panel.sh --apply`
+(tarball `git archive HEAD:panel` without `tests/`). New operations: `deploy.run`,
+`deploy.revert`, `deploy.list`, `deploy.read`, `app.env.write`, `app.deploykey.read`,
+`app.git.check`.
+
+### Server changes
+
+| Resource | State |
+|---|---|
+| Application **`test-laravel`** | Created with `cloudops:app:create test-laravel test-laravel.cloudops.internal --repo=git@github.com:AbdoHerO/CloudOps.git --branch=fixture/test-laravel`. Linux user `co-test-laravel`, `/srv/cloudops/apps/test-laravel/`, pool, HTTP site on port 80 for `test-laravel.cloudops.internal` (no DNS; reachable only with that `Host` header). **Kept** as the throwaway application for Phases 9–11 and the V1 acceptance test |
+| GitHub deploy key | `cloudops test-laravel @ always-free-arm (M3 test, temporary)`, id 165738011, **read-only**, on `AbdoHerO/CloudOps` (the fixture branches). To be removed with `test-laravel` |
+| `cloudops-php8.3-fpm.service` | Active (it hosts the `test-laravel` pool) |
+| `/srv/cloudops/panel` | Now `cloudops:www-data 0710`; releases `0710`; only `public/` readable by `www-data` |
+| `/etc/cloudops/panel/php-fpm.conf`, `cloudops-panel-fpm.service` | The panel's own PHP-FPM master; pool `cloudops-panel` as `cloudops`, socket `/run/cloudops/panel/php-fpm.sock` (`www-data` 0660), `open_basedir` = the panel tree, the agent socket, the MySQL socket |
+| `cloudops-panel-worker.service` | `queue:work database --queue=deployments,default --tries=1 --timeout=1900`, as `cloudops`, `TimeoutStopSec=1950` |
+| `/etc/cloudops/nginx/sites/_panel.conf` | `listen 127.0.0.1:8090` — **loopback only**; new listener `127.0.0.1:8090` (Nginx). Nothing on the public or private address |
+| Panel database | Migration `2026_10_08_000200` (deployment queue, encrypted webhook secret, `webhook_deliveries`) |
+| Panel `shared/.env` | `APP_URL=http://127.0.0.1:8090` (was the default `http://localhost:8000`) |
+| `/etc/nginx` | Unchanged apart from the existing bridge include; firewall unchanged; 443 still closed |
+
+### M3 test — `agent/test/integration-m3.sh`: **72 passed, 0 failed**
+
+| Area | Result |
+|---|---|
+| First deployment (`fixture/test-laravel`) | every step `ok` (fetch, validate, link_shared, environment, composer, npm_ci, npm_build, storage_link, optimize, permissions, pre_switch_health, switch, post_switch_health, cleanup); migrations skipped (opt-in); page "fixture v1" served through Nginx; `/up` 200; Vite manifest built; no `node_modules`, no `.git`; `vendor/` owned by `co-test-laravel`; `shared/.env` 0600 with an `APP_KEY` |
+| Permissions | `public/` 0750 (group readable, never others); release root 0710; `bootstrap/cache/config.php` 0600 |
+| Second deployment (`-v2`) | live; **`APP_KEY` unchanged** |
+| Broken before the switch (`-broken`) | `failed` at `pre_switch_health`; `current` unchanged; visitors keep v2; the release directory removed, its log kept |
+| Broken after the switch (`-broken-live`) | `rolled_back`: post-switch check failed, `revert` ran, `current` back on v2, **same directory inode and untouched `vendor/` (not rebuilt)**, `/up` 200 again, the bad release kept for inspection |
+| Manual revert | to v1 and back to v2; reverting to the live release is `conflict` |
+| Lock | a concurrent deployment is `busy`; the first completes |
+| Records | `deploy.list` (live release, statuses successful / failed / rolled_back), `deploy.read` (record and log); the `APP_KEY` value is in no deployment log and not in the agent audit log |
+| `app.env.write` | 0600 file, configuration cache refreshed, a canary secret **masked** in the audit log, the application still serves |
+| Symlinks | a symlink from `test-laravel` to another application's file is **not served** (`disable_symlinks if_not_owner`); the application's own `storage` link is served |
+| Ownership | `/etc/nginx` and the firewall unchanged |
+
+The very first manual deployment, before the permissions step existed, failed its post-switch
+check (404: `public/` was 0700 under the agent's umask) and was **rolled back automatically** to
+the placeholder: the pre-switch check (straight to PHP-FPM) cannot see Nginx permissions, the
+post-switch check (through Nginx) did. The permissions step was then added.
+
+### Webhooks and queued deployments — `agent/test/integration-webhook.sh`: **29 passed, 0 failed**
+
+Through `http://127.0.0.1:8090/hooks/github/test-laravel`, signed with `openssl` as GitHub does:
+the panel answers only on 127.0.0.1 (nothing on 10.0.1.222:8090); no signature, a wrong
+signature, the signature of another body, an unknown application and a wrong GitLab token are
+all 403 and queue nothing; GET is 405; ping 200; a push to another branch is ignored (202); a
+signed push to the branch queues a deployment that **the worker runs through the agent**
+(`trigger: webhook`), and the pushed branch goes live; the same delivery again is ignored (200)
+and queues nothing; `cloudops:deploy --queue` deploys v2 again; the secret is stored encrypted, is
+in no log, and payloads are not stored; beyond 30 deliveries a minute: 429.
+
+### Regression
+
+M1 52/52, M2 60/60 (three consecutive runs), panel ↔ agent 13/13 on the final 0.3.0 binary.
+Fixed on the way: `app.create` could return before Nginx applied the reload, so a request in that
+instant reached an old worker (M2 saw the default site once); `Reload` now waits for a new worker.
+
+### Undo
+
+```bash
+sudo -u cloudops sh -c 'cd /srv/cloudops/panel/current && php8.3 artisan cloudops:app:delete test-laravel --confirm=test-laravel'
+gh repo deploy-key delete 165738011 --repo AbdoHerO/CloudOps
+sudo systemctl disable --now cloudops-panel-worker.service cloudops-panel-fpm.service
+sudo rm -f /etc/systemd/system/cloudops-panel-worker.service /etc/systemd/system/cloudops-panel-fpm.service /etc/cloudops/nginx/sites/_panel.conf
+sudo rm -rf /etc/cloudops/panel && sudo systemctl daemon-reload && sudo nginx -t && sudo systemctl reload nginx
+# agent: reinstall 0.2.0 with install-agent.sh --apply --binary <0.2.0> --sha256 23d9283c…
+```

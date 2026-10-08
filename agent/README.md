@@ -1,8 +1,9 @@
 # agent/ — CloudOps agent (Go)
 
-**Status: M2 — VERIFIED ON VPS, 2026-10-08.** Implemented: `system.prerequisites.read`,
-`nginx.hostnames.read`, `app.list`, `app.read`, `app.create`, `app.delete`. Every other catalogue
-operation is refused until its phase marks it implemented.
+**Status: M3 — VERIFIED ON VPS, 2026-10-08 (agent 0.3.0).** Implemented: `system.prerequisites.read`,
+`nginx.hostnames.read`, `app.list`, `app.read`, `app.create`, `app.delete`, `app.env.write`,
+`app.deploykey.read`, `app.git.check`, `deploy.run`, `deploy.revert`, `deploy.list`, `deploy.read`.
+Every other catalogue operation is refused until its phase marks it implemented.
 
 The agent is the only privileged CloudOps component. It runs as root under systemd
 (`cloudops-agent.service`), listens on the Unix socket `/run/cloudops/agent.sock`, and serves
@@ -38,13 +39,14 @@ handler. It never listens on TCP.
 | `internal/contracts` | Embeds `contracts/`; a test fails if the embedded copy differs |
 | `internal/users` | Only `co-<slug>`; an existing user or group of that name is never adopted; `www-data` joins the app group so Nginx can read static files |
 | `internal/phpfpm` | CloudOps' own master per version (`cloudops-php<ver>-fpm.service`); pool per app as `co-<slug>`, `open_basedir` = the app directory, socket `/run/cloudops/php/<ver>/<slug>.sock`; `php-fpm --test` before every graceful reload, previous pool restored on failure |
-| `internal/nginx` | Sites only in `/etc/cloudops/nginx/sites/`, one bridge include; `nginx -t` before every reload, previous file restored on failure and no reload; shared lock `/run/lock/nginx-config.lock` (F3); hostname conflicts detected across every `server_name` (`nginx -T`), CloudForge's included |
+| `internal/nginx` | Sites only in `/etc/cloudops/nginx/sites/`, one bridge include; `nginx -t` before every reload, previous file restored on failure and no reload; a reload returns only once Nginx runs workers with the new configuration; shared lock `/run/lock/nginx-config.lock` (F3); hostname conflicts detected across every `server_name` (`nginx -T`), CloudForge's included; `disable_symlinks if_not_owner` on every site |
+| `internal/deploy` | Release directories, shared `.env`/`storage`, Git (deploy key, `protocol.allow=never` except https/ssh, `.git` removed), Composer and npm **as the application user** (`node_modules` removed after the build), `storage:link`, `optimize`, opt-in migrations, a permissions step (only the document root becomes readable by the web server), pre-switch health check **straight to the application's PHP-FPM pool** (FastCGI, `internal/fcgi`), atomic `current` switch, post-switch health check **through Nginx** on 127.0.0.1, automatic revert to the previous release **without a rebuild**, retention (5; the live and previous releases are never removed), one deployment per application at a time, step logs with every `.env` secret value masked |
 
 ## Build, install, test
 
 ```bash
 # build (from agent/) — static linux/arm64 binary
-GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=0.1.0" -o cloudops-agent ./cmd/cloudops-agent
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=0.3.0" -o cloudops-agent ./cmd/cloudops-agent
 
 # install on the server (root): dry run first
 sudo bash scripts/install-agent.sh --dry-run --binary ./cloudops-agent --sha256 "$(sha256sum cloudops-agent | cut -d' ' -f1)"
@@ -53,9 +55,12 @@ sudo bash scripts/install-agent.sh --verify
 
 # M1 boundary test (root): real calls as cloudops, root, nobody and a stranger uid
 sudo bash agent/test/integration-m1.sh
-# panel <-> agent (Phase 5) and application provisioning (M2, Phase 6)
+# panel <-> agent (Phase 5), application provisioning (M2, Phase 6), deployment and rollback
+# (M3, Phase 7; needs the application test-laravel, see docs/CLOUDOPS-SERVER-STATE.md)
 sudo bash agent/test/integration-panel.sh
 sudo bash agent/test/integration-m2.sh
+sudo bash agent/test/integration-m3.sh
+sudo bash agent/test/integration-webhook.sh
 
 # talk to it
 sudo -u cloudops /usr/local/sbin/cloudops-agent call system.prerequisites.read

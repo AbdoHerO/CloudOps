@@ -155,14 +155,15 @@ agent): `time`, `request_id`, `caller {uid, user, pid}`, `op`, `params` (secret 
 replaced by `"***"`), `outcome`, `error_code`, `duration_ms`. Refusals — unauthorised callers,
 unknown operations, invalid parameters, denied resources — are audited like successes.
 
-### Panel data model (implemented in Phase 5)
+### Panel data model (Phase 5; deployments and webhooks Phase 7)
 
 | Table | Key columns |
 |---|---|
 | `servers` | `id`, `name`, `agent_socket`, `cloudforge_target` (nullable). **Present from the first migration**, even with one server, so multi-server is additive |
-| `applications` | `id`, `server_id`, `slug`, `type`, `php_version`, `node_version` (**nullable**), `document_root`, `health_path`, `repository_url`, `repository_branch`, `status` |
+| `applications` | `id`, `server_id`, `slug`, `type`, `php_version`, `node_version` (**nullable**), `document_root`, `health_path`, `repository_url`, `repository_branch`, `webhook_secret` (**encrypted** with the panel's `APP_KEY`), `migrate_on_deploy`, `status`, `current_release` |
 | `hostnames` | `id`, `application_id`, `hostname` (unique), `is_primary` |
-| `deployments` | `id`, `application_id`, `agent_deployment_id`, `status`, `trigger`, `commit`, `started_at`, `finished_at` |
+| `deployments` | `id`, `application_id`, `agent_deployment_id` (null while `pending`), `status` (`pending`, `running`, then the agent's `successful` / `failed` / `rolled_back`), `trigger` (`manual`, `webhook`, `revert`), `ref`, `commit`, `release`, `migrate`, `build_assets`, `requested_by`, `error_step`, `error_message`, `steps` (JSON copy of the agent's steps), `started_at`, `finished_at` |
+| `webhook_deliveries` | `application_id`, `provider`, `delivery_id` (unique per provider: replays are refused), `event`, `outcome`, `deployment_id`. Payloads are never stored |
 | `audit_events` | panel-side audit of who asked for what |
 
 The agent's records are authoritative for server state; the panel mirrors them and adds what the

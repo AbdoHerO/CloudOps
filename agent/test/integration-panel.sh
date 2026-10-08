@@ -44,7 +44,10 @@ check "the panel audit records it (cli:cloudops, ok)" test "$(last_panel_event)"
 check "the panel's AgentClient is served as cloudops" test "$(cd /tmp && panel_user "$PHP" -r "$CLIENT_PHP" 2>/dev/null)" = "served"
 
 echo "== Any other user is refused =="
-check "uid 64000 in group cloudops: the agent refuses (unauthorized)" test "$(cd /tmp && stranger "$PHP" -r "$CLIENT_PHP" 2>/dev/null)" = "unauthorized"
+# A stranger in group cloudops can open the socket but is not the panel user. It cannot read the
+# panel's code either (Phase 7: the panel tree is cloudops:www-data 0710), so it uses the agent CLI.
+check "uid 64000 in group cloudops cannot read the panel code" bash -c "! setpriv --reuid=64000 --regid=$GID --clear-groups test -r $PANEL/vendor/autoload.php"
+check "uid 64000 in group cloudops: the agent refuses (unauthorized)" test "$(cd /tmp && stranger /usr/local/sbin/cloudops-agent call system.prerequisites.read 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["error"]["code"])' 2>/dev/null)" = "unauthorized"
 check "nobody cannot even read the panel code" bash -c '! setpriv --reuid=nobody --regid=nogroup --clear-groups test -r /srv/cloudops/panel/current/artisan'
 NOBODY=$(cd /tmp && nobody_user "$PHP" -r 'try { (new SplFileInfo("/run/cloudops/agent.sock")); $s = @stream_socket_client("unix:///run/cloudops/agent.sock", $e, $m, 2); echo $s === false ? "refused" : "connected"; } catch (Throwable) { echo "refused"; }' 2>/dev/null)
 check "nobody cannot connect to the agent socket" test "$NOBODY" = "refused"

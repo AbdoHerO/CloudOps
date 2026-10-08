@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"text/template"
 	"time"
@@ -32,6 +33,7 @@ const (
 	IncludeFile = "/etc/nginx/conf.d/zz-cloudops.conf"
 	SitesDir    = "/etc/cloudops/nginx/sites"
 	LockFile    = "/run/lock/nginx-config.lock"
+	PIDFile     = "/run/nginx.pid"
 )
 
 // IncludeContent is the whole bridge file.
@@ -66,6 +68,8 @@ type Manager struct {
 	LockPath string // default LockFile
 	// KeepOwner leaves file ownership unchanged instead of root:root (unit tests run unprivileged).
 	KeepOwner bool
+	// Workers lists the PIDs of the Nginx master's children (default: read from /proc).
+	Workers func() map[int]bool
 }
 
 func (m Manager) owner() (int, int) {
@@ -107,8 +111,11 @@ func (m Manager) Test(ctx context.Context) error {
 	return nil
 }
 
-// Reload gracefully reloads nginx.service (never a restart).
+// Reload gracefully reloads nginx.service (never a restart) and waits until the master runs
+// workers with the new configuration: `systemctl reload` returns once the signal is sent, and a
+// request in between still reaches a worker that has the old configuration.
 func (m Manager) Reload(ctx context.Context) error {
+	before := m.workers()
 	res, err := m.Runner.Run(ctx, system.Cmd{Path: Systemctl, Args: []string{"reload", "nginx.service"}, Timeout: 60 * time.Second})
 	if err != nil {
 		return err
@@ -116,7 +123,62 @@ func (m Manager) Reload(ctx context.Context) error {
 	if res.ExitCode != 0 {
 		return fmt.Errorf("nginx: reload failed: %s", firstLine(res.Stderr))
 	}
-	return nil
+	if len(before) == 0 {
+		return nil // no running master to watch
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		for pid := range m.workers() {
+			if !before[pid] {
+				return nil // a new worker: the master has applied the new configuration
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	return nil // the reload was signalled and accepted; Nginx is only slow to apply it
+}
+
+func (m Manager) workers() map[int]bool {
+	if m.Workers != nil {
+		return m.Workers()
+	}
+	return childrenOf(PIDFile)
+}
+
+// childrenOf returns the PIDs whose parent is the process named in pidFile.
+func childrenOf(pidFile string) map[int]bool {
+	out := map[int]bool{}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		return out
+	}
+	master, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || master <= 1 {
+		return out
+	}
+	entries, _ := os.ReadDir("/proc")
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		stat, err := os.ReadFile("/proc/" + e.Name() + "/stat")
+		if err != nil {
+			continue
+		}
+		// "pid (comm) state ppid ...": comm may contain spaces, so parse after the last ')'.
+		i := bytes.LastIndexByte(stat, ')')
+		if i < 0 {
+			continue
+		}
+		if f := strings.Fields(string(stat[i+1:])); len(f) >= 2 && f[1] == strconv.Itoa(master) {
+			out[pid] = true
+		}
+	}
+	return out
 }
 
 // EnsureInclude installs the bridge file if it is missing or differs. Returns whether it changed.
