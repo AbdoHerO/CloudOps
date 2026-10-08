@@ -661,3 +661,17 @@ on port 443 at the firewall), 0 fail.
   opened through CloudForge; `http://` redirects to `https://`.
 - Applications: `test-laravel` only. Certificates: `zone-abdocloud.com` (renewed once by the
   lifecycle test; the previous version kept).
+
+### Port 443 opened through CloudForge (2026-10-08, 22:30 UTC)
+
+The OCI security list already allowed 443; the server's own iptables rejected it (Oracle's image
+default, CloudForge had opened only 80). CloudForge gained a **VPS firewall** section on its
+Firewall page (CloudForge 0.4.2, `HostFirewallService`), and the owner opened 443 there:
+`-A INPUT -p tcp --dport 443 -m comment --comment "CloudForge managed service" -j ACCEPT`,
+saved to `/etc/iptables/rules.v4`. CloudOps itself did not touch the firewall.
+
+Verified from the Internet: `https://abdocloud.com/up` and `https://www.abdocloud.com/up` 200
+through Cloudflare (Full strict), `http://` redirects to `https://`, the origin presents the
+Cloudflare Origin ECC certificate, an unknown name is refused at the handshake. V1 acceptance
+(agent 0.9.0): **26 PASS, 0 BLOCKED, 0 FAIL**.
+

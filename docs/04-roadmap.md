@@ -147,7 +147,7 @@ health check never goes live; a release that fails after the switch is reverted 
 (broken on purpose to prove it); webhooks with a bad or missing signature are rejected; a second
 deployment cannot run while one is in progress; `APP_KEY` stays the same across deployments.
 
-## Phase 8 — Domains, SSL, port 443 · *partial* (managed-domain certificates live for abdocloud.com: automatic HTTPS for every hostname under it, automatic renewal, `integration-tls.sh` 62/62, `CERTIFICATES.md`; waiting on port 443 through CloudForge, then Cloudflare Access for the panel)
+## Phase 8 — Domains, SSL, port 443 · *partial* (HTTPS live: `https://abdocloud.com` through Cloudflare (Full strict) to the managed Origin CA certificate, automatic HTTPS for every hostname under the domain, automatic renewal; port 443 opened through CloudForge 0.4.2; V1 acceptance 26/26. Remaining: Cloudflare Access and a public hostname for the panel)
 
 - Port 443 opened **once, through CloudForge**, never manually over SSH. If CloudForge would need
   a code change to do it (F6), stop and ask first.

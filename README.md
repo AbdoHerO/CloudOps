@@ -8,8 +8,8 @@ CloudOps is the hosting layer. The infrastructure layer (servers, firewalls, pac
 installation, Docker, Jenkins, Cloudflare zones) is CloudForge, the owner's existing tool.
 
 > **Status: Phases 0–7, 9 and 10 done; 8, 11 and 13 partly; 12 blocked — verified on the CloudOps server (2026-10-08).**
-> **V1 acceptance: 24 of 26 items pass, 2 blocked on owner actions ([docs/V1-ACCEPTANCE.md](docs/V1-ACCEPTANCE.md)).**
-> **Hosting workflow (create → domains → deploy → rollback → delete) verified end to end without public HTTPS: H1–H25, 123/123 ([docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md)).**
+> **V1 acceptance: 26 of 26 items pass ([docs/V1-ACCEPTANCE.md](docs/V1-ACCEPTANCE.md)); `https://abdocloud.com` is served by CloudOps.**
+> **Hosting workflow (create → domains → deploy → rollback → delete): H1–H25, 123/123 ([docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md)); certificates: [docs/CERTIFICATES.md](docs/CERTIFICATES.md).**
 > The agent (Go) and the panel (Laravel, sign-in with mandatory 2FA) provision applications,
 > deploy Laravel applications from Git with automatic rollback and signed webhooks, and manage
 > their MySQL databases, queue workers and scheduler, with logs, health checks and local backups

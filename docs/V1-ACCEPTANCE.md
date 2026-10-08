@@ -2,7 +2,9 @@
 
 `agent/test/acceptance-v1.sh`, run as root on the CloudOps server (`always-free-arm`, Ubuntu 24.04
 aarch64) on **2026-10-08 at 04:35 UTC**, agent 0.7.1, panel release `20261008T042834Z`; re-run on
-**2026-10-08 at 13:05 UTC** with agent 0.8.0, panel release `20261008T124212Z`: same result.
+**2026-10-08 at 13:05 UTC** with agent 0.8.0, panel release `20261008T124212Z`: same result;
+re-run on **2026-10-08 at 22:45 UTC** with agent 0.9.0 after port 443 was opened through
+CloudForge (v0.4.2, Firewall → VPS firewall): **26 PASS**.
 The hosting workflow beyond these 26 items (domains, masked environment, capacity, delete
 cascade, isolation, leaks) is tested by `integration-hosting.sh`, H1–H25 (`docs/HOSTING-WORKFLOW.md`).
 
@@ -12,8 +14,9 @@ Part A creates a brand-new application, `v1-accept`, through the panel from the 
 fixture that fails after the switch. Part C checks the security boundary. An item that needs the
 owner is **BLOCKED**, never passed.
 
-**Result: 24 PASS, 2 BLOCKED, 0 FAIL.** V1 is therefore **not complete**: items 12 and 13 wait on
-the owner's Phase 8 actions, and backups are local only (D-23).
+**Result (latest run): 26 PASS, 0 BLOCKED, 0 FAIL.** Every V1 acceptance item passes. Not part of
+these 26 items and still open: off-server backups (D-23: backups are local only), Cloudflare
+Access for a public panel hostname, and the first real application (Phase 12).
 
 | # | Item | Result | What was shown |
 |---|---|---|---|
@@ -28,8 +31,8 @@ the owner's Phase 8 actions, and backups are local only (D-23).
 | 9 | Laravel environment | PASS | `APP_KEY` generated once, `.env` 0600, MySQL, migrations run |
 | 10 | Storage | PASS | `shared/storage` linked into the release; `storage:link` |
 | 11 | Nginx | PASS | CloudOps site; `/up` 200 through Nginx |
-| 12 | Domain | **BLOCKED** (re-run 2026-10-08, agent 0.9.0) | `abdocloud.com` is attached to an application and answers on the server; the public route waits on port 443 at the firewall (CloudForge). The item passes by itself once `https://abdocloud.com/up` answers from the Internet |
-| 13 | HTTPS where available | **BLOCKED** (re-run 2026-10-08, agent 0.9.0) | Served on the server with the managed `abdocloud.com` certificate (Origin CA, automatic renewal); same wait on port 443 |
+| 12 | Domain | PASS (2026-10-08 22:45 UTC) | `abdocloud.com`, a real public domain, reaches its application through Cloudflare: `https://abdocloud.com/up` 200 from the Internet |
+| 13 | HTTPS where available | PASS (2026-10-08 22:45 UTC) | End to end: Cloudflare's edge certificate to the visitor, Full (strict) to the origin, the managed Origin CA certificate (`abdocloud.com` + `*.abdocloud.com`, renewed automatically) on the server |
 | 14 | Queue worker | PASS | systemd unit as `co-v1-accept`, restarted after the deployment (a job processed without loss across a deployment: `integration-workers.sh`) |
 | 15 | Scheduler | PASS | cron ran `schedule:run` as `co-v1-accept` within two minutes |
 | 16 | Successful release | PASS | A second deployment live; workers restarted |
