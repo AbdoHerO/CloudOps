@@ -32,6 +32,7 @@ The documents below are the source of truth for the project.
 | [docs/04-roadmap.md](docs/04-roadmap.md) | **The approved phase plan**: Phases 0–13, milestones M1–M3, exit criteria, what comes after V1, the CloudForge track |
 | [docs/05-cloudforge-integration.md](docs/05-cloudforge-integration.md) | What CloudForge does, the ownership boundary, interfaces, lifecycle, failure scenarios |
 | [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md) | Review package for the host bootstrap: packages, repository, services, ports, files, secrets, rollback, commands |
+| [docs/CLOUDOPS-SERVER-STATE.md](docs/CLOUDOPS-SERVER-STATE.md) | **What has been done to the server**, phase by phase, with verification and undo |
 | [docs/CLOUDOPS-SERVER-BASELINE.md](docs/CLOUDOPS-SERVER-BASELINE.md) | The CloudOps server as provisioned (2026-10-07, before Nginx was installed): the "before" snapshot |
 | [docs/CLOUDOPS-ARCHITECTURE-DECISION.md](docs/CLOUDOPS-ARCHITECTURE-DECISION.md) | Why CloudOps is a separate repository, and the Laravel + Go decision |
 | [docs/CLOUDOPS-V1-STARTUP-PLAN.md](docs/CLOUDOPS-V1-STARTUP-PLAN.md) | What had to exist now, before installation, and later |

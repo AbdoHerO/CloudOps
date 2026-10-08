@@ -6,7 +6,7 @@
 | **Decision** | D-19, phased hybrid (approved 2026-10-08): the owner reviews and runs it manually; the CloudOps agent never installs packages; CloudForge is not modified |
 | **Revision** | 2026-10-08, second approval: **Node.js 24** (was 22); MySQL `root` on `auth_socket` and stopping the distro `php8.3-fpm` **approved** |
 | **Target** | `always-free-arm` (51.170.131.166), Ubuntu 24.04 ARM64, 2 OCPU, 12 GB, 191 GB free |
-| **Status** | **NOT EXECUTED.** Not copied to the server, not dry-run there. The next step, `--dry-run`, needs the owner's explicit approval |
+| **Status** | **EXECUTED and VERIFIED ON VPS, 2026-10-08**: dry run clean, `--apply` exit 0, `--verify` 30 ok / 0 FAIL. Record: `CLOUDOPS-SERVER-STATE.md`, Phase 1 |
 
 This document answers the ten questions the approval asks before any change to the VPS (§1–§10),
 then gives the run procedure and the rollback for each step.

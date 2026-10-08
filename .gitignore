@@ -54,3 +54,7 @@ Thumbs.db
 *.swp
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+
+# Local credential notes: never committed
+token_*.md
+*.token

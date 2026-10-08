@@ -50,7 +50,7 @@ small, tested phases. CloudForge stays the infrastructure layer throughout
 
 **Exit:** met (`CLOUDOPS-V1-APPROVED-DECISIONS.md`).
 
-## Phase 1 — Host bootstrap
+## Phase 1 — Host bootstrap · *done 2026-10-08* (`CLOUDOPS-SERVER-STATE.md`)
 
 - `scripts/bootstrap-host.sh` (D-19): PHP 8.3 CLI + FPM + extensions, MySQL 8.0 with `root` on
   `auth_socket` (no root password), Composer 2, Node.js 24 from NodeSource, 4 GiB swap. The distro
@@ -62,7 +62,7 @@ unchanged, nothing on 443, no new non-loopback listener, and no CloudOps path or
 
 **Not in this phase:** `/srv/cloudops`, Linux users, PHP-FPM pools, databases, the agent, port 443.
 
-## Phase 2 — Repository, skeleton, CI · *in progress*
+## Phase 2 — Repository, skeleton, CI · *done 2026-10-08*
 
 - Private GitHub repository with `panel/`, `agent/`, `contracts/`, `docs/`, `scripts/`; LF line
   endings enforced.
