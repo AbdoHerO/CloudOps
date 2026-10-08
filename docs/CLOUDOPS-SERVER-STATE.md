@@ -144,3 +144,39 @@ sudo systemctl daemon-reload
 sudo rm -r /etc/cloudops /var/lib/cloudops /var/log/cloudops /run/cloudops /srv/cloudops   # only while no application exists
 sudo userdel cloudops    # also removes the group
 ```
+
+---
+
+## Phase 5 — Panel ↔ agent · VERIFIED ON VPS (2026-10-08)
+
+Installed with `scripts/install-panel.sh --apply` (release tarball SHA-256
+`a0f01801b8a8c9054880ffb65340d69257b2c3f081b03c5339ddc3b8ffd98527`, Laravel 13.35.0).
+
+| Resource | Details |
+|---|---|
+| MySQL database `cloudops_panel` | utf8mb4 |
+| MySQL user `cloudops_panel@localhost` | **`auth_socket AS 'cloudops'`** — only the OS user `cloudops` can log in; no password exists. Privileges on `cloudops_panel.*` only |
+| `/srv/cloudops/panel/` | 0750 cloudops: `releases/20261008T012038Z/`, `current` → it, `shared/.env` (0600, `DB_PASSWORD` empty, `APP_KEY` generated once), `shared/storage/`, `.cache/composer/` |
+| Migrations | Laravel defaults + CloudOps tables; one `servers` row |
+
+The first install attempt stopped part-way (the installer generated `APP_KEY` before
+`composer install`); it was fixed and re-run. The partial release directory
+`releases/20261008T012019Z/` remains and is pruned by later releases (3 are kept).
+
+No web server site, no PHP-FPM pool, no network listener: the panel is reachable only by running
+artisan as `cloudops`.
+
+### Panel ↔ agent test — `agent/test/integration-panel.sh`: **12 passed, 0 failed**
+
+`cloudops:agent:check` exits 0 as `cloudops` and reports the host ready; the panel audit records
+`cli:cloudops system.prerequisites.read ok`; the panel's `AgentClient` is served as `cloudops`,
+refused (`unauthorized`) as uid 64000 inside the `cloudops` group; `nobody` can neither read the
+panel code nor connect to the socket; the agent's audit log holds both the panel-role success and
+the refusal; no database password; `.env` 0600; no PHP network listener.
+
+### Undo
+
+```bash
+sudo rm -r /srv/cloudops/panel
+sudo mysql -e "DROP DATABASE cloudops_panel; DROP USER 'cloudops_panel'@'localhost';"
+```

@@ -52,7 +52,7 @@ jobs:
         # 24 notes are known and harmless for a read-only report).
         run: |
           shellcheck --version
-          shellcheck --severity=style --external-sources scripts/bootstrap-host.sh scripts/install-agent.sh
+          shellcheck --severity=style --external-sources scripts/bootstrap-host.sh scripts/install-agent.sh scripts/install-panel.sh
           shellcheck --severity=error --external-sources scripts/vps-audit.sh
           shellcheck --severity=warning --external-sources agent/test/*.sh
 
@@ -237,5 +237,7 @@ jobs:
       - name: Tests (Pest)
         run: |
           cp .env.example .env
+          # Production reaches MySQL through its Unix socket (auth_socket); CI uses the TCP service.
+          sed -i '/^DB_SOCKET=/d' .env
           php artisan key:generate --force
           vendor/bin/pest

@@ -101,7 +101,7 @@ the read-only prerequisites operation; the manifest contains no secrets (test); 
 caller is refused; every CloudForge-denied path or operation is refused; each refusal is audited;
 unknown operations and invalid parameters are rejected (tests). **No privileged mutation exists.**
 
-## Phase 5 — Panel ↔ agent
+## Phase 5 — Panel ↔ agent · *done 2026-10-08* (12/12 on the server)
 
 - The unprivileged `cloudops` Linux user: no sudo, no shell, in no root-equivalent group.
 - Socket `root:cloudops 0660`; protocol versioning; the PHP client library.

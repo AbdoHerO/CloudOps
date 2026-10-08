@@ -1,28 +1,45 @@
 # panel/ — CloudOps panel (Laravel)
 
-**Status: empty. The panel is scaffolded in Phase 5, after M1 is proven.**
+**Status: Phase 5 (panel ↔ agent) — VERIFIED ON VPS, 2026-10-08.** The panel is installed on the
+CloudOps server for the unprivileged user `cloudops`, talks to the agent through its Unix socket,
+and is **not reachable over the network** (no web site before Phase 6, no public hostname before
+Phase 8).
 
-The panel is the web application: UI, API, job runner, application and domain records, encrypted
-secrets, deployment history. It runs as the unprivileged Linux user `cloudops`, has no sudo and no
-shell access to the system, and reaches the server only through the agent's socket.
-See `docs/02-architecture.md` sections 2–3.
+Laravel 13 on PHP 8.3. MySQL 8.0 on the same server, database `cloudops_panel`.
 
-## Approved constraints
+## What exists
 
-| | |
+| Part | |
 |---|---|
-| Runtime | PHP 8.3 (Ubuntu's packages), served by a CloudOps-owned PHP-FPM pool |
-| Database | MySQL 8.0 on the same server, **its own database and credentials**, separate from every application database. Never MySQL `root` |
-| Access | Internet → Cloudflare → **Cloudflare Access** → panel. The panel's own authentication (mandatory TOTP 2FA, rate-limited login) still applies behind Access |
-| Data model | Carries a server identity from the first migration. Application records carry `php_version` and a nullable `node_version` |
-| Not before | Phase 5 (panel ↔ agent). No public hostname before Phase 8, and none before access control is in place |
+| `app/Agent/AgentClient.php` | The protocol client: one JSON line per connection, parameters always a JSON object, full writes, a 16 MiB response cap, the response id checked, socket warnings turned into typed exceptions (`AgentUnavailable`, `AgentTimeout`, `AgentProtocolError`, `AgentError` with the agent's error code). Exception messages never contain parameters |
+| `app/Agent/Agent.php` | Typed operations (`prerequisites()`); every call is recorded in `audit_events` |
+| `php artisan cloudops:agent:check` | `system.prerequisites.read` as a table; exit 0 ready, 1 not ready, 2 refused/unreachable |
+| `php artisan cloudops:owner:create EMAIL` | The single V1 owner account (password prompted, ≥ 16 characters, hashed). No public sign-up |
+| Data model | `servers` (from the first migration), `applications` (`php_version`, nullable `node_version`), `hostnames`, `deployments`, `audit_events` |
 
-## What CI expects once code lands
+The panel never executes a command: no `exec`, `shell_exec`, `system`, `passthru`, `proc_open`,
+`popen`, `pcntl_exec` or backtick operator anywhere in `app/` (enforced by `tests/Unit/ArchTest.php`).
 
-The `panel` job in `.github/workflows/ci.yml` runs as soon as `panel/composer.json` exists, against
-PHP 8.3 and a MySQL 8.0 service. The scaffold must provide:
+## On the server
 
-- `vendor/bin/pint` — formatting (`pint --test`)
-- `vendor/bin/phpstan` with Larastan and a `phpstan.neon` — static analysis
-- `vendor/bin/pest` — tests
-- `.env.example` — copied to `.env` in CI
+`scripts/install-panel.sh --apply --tarball panel.tgz --sha256 HEX` (root):
+
+```text
+/srv/cloudops/panel/            0750 cloudops
+├── releases/<id>/              the code
+├── current -> releases/<id>
+└── shared/.env (0600), shared/storage/
+```
+
+- MySQL user `cloudops_panel@localhost` is **`IDENTIFIED WITH auth_socket AS 'cloudops'`**: the panel
+  connects through the socket as its OS user and **no database password exists**.
+- `APP_KEY` is generated once, only while empty; never on later releases.
+- Composer and artisan run as `cloudops`, never as root.
+
+Phase 5 test on the server: `sudo bash agent/test/integration-panel.sh` (12 checks).
+
+## Tests and CI
+
+`vendor/bin/pint --test`, `vendor/bin/phpstan analyse` (Larastan, level 6), `vendor/bin/pest`.
+Unit tests use a fake agent on a real Unix socket (forked child) and validate every request the
+panel builds against `contracts/` with opis/json-schema. Feature tests run against MySQL 8.0 in CI.

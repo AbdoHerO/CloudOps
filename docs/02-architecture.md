@@ -434,6 +434,7 @@ failure, clean up. The document root is configurable (`/` or `public/`).
 | Application `.env` values | Panel database (encrypted) and `shared/.env` (mode 0600) | Panel, application user |
 | Application database passwords | Panel database (encrypted) and `.env` | Panel, application user |
 | MySQL admin (`cloudops_admin`) | **None**: `auth_socket`, usable only by the root agent | — |
+| Panel database (`cloudops_panel`) | **None**: `auth_socket AS 'cloudops'`, usable only by the panel's OS user (2026-10-08) | — |
 | Cloudflare API token | `/etc/cloudops/agent.json` | Agent (root) only |
 | Deploy keys (private) | `/srv/cloudops/apps/<slug>/.ssh/` | Application user only. Never leaves the server; the panel only sees the public key. |
 | Webhook secrets | Panel database (encrypted) | Panel |

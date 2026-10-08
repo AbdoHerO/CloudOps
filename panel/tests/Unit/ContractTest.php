@@ -1,0 +1,33 @@
+<?php
+
+use App\Agent\AgentClient;
+use Tests\Support\Contracts;
+
+/*
+ * Every operation the panel can send must conform to contracts/. Add a sample here when an
+ * operation becomes implemented; the first test fails until you do.
+ */
+const SAMPLES = [
+    'system.prerequisites.read' => [],
+];
+
+it('has a sample for every implemented operation', function () {
+    $implemented = array_column(array_filter(Contracts::operations(), fn (array $op): bool => $op['status'] === 'implemented'), 'name');
+    expect(array_values(array_diff($implemented, array_keys(SAMPLES))))->toBe([]);
+});
+
+it('builds contract-valid requests', function () {
+    foreach (SAMPLES as $op => $params) {
+        $request = AgentClient::buildRequest($op, $params);
+        expect(Contracts::request($request))->toBeTrue("envelope of {$op}")
+            ->and(Contracts::params($op, $request['params']))->toBeTrue("params of {$op}");
+    }
+});
+
+it('loads contracts that reject hostile requests', function () {
+    expect(Contracts::params('app.create', [
+        'slug' => '../../etc/nginx', 'type' => 'laravel', 'php_version' => '8.3',
+        'hostnames' => ['a.example.com'], 'repository' => ['url' => 'https://github.com/a/b.git', 'branch' => 'main'],
+    ]))->toBeFalse()
+        ->and(Contracts::request(['v' => 1, 'id' => 'x', 'op' => 'shell execute', 'params' => (object) []]))->toBeFalse();
+});
