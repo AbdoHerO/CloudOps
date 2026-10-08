@@ -1,5 +1,9 @@
 <?php
 
+// CloudOps fixture: a deliberately broken release. Every request fails, so the
+// pre-switch health check must stop it before it goes live.
+throw new RuntimeException('CloudOps fixture: deliberately broken release');
+
 use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
 
