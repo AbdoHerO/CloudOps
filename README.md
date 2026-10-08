@@ -35,6 +35,7 @@ The documents below are the source of truth for the project.
 | [docs/01-overview-and-scope.md](docs/01-overview-and-scope.md) | What CloudOps is, users, use cases, V1 goals and non-goals, application types, capability areas |
 | [docs/02-architecture.md](docs/02-architecture.md) | Panel, agent and security boundary, ownership rules, runtime model, deployment specification, decisions |
 | [docs/03-infrastructure-audit.md](docs/03-infrastructure-audit.md) | Audit template written for a shared server, and how to run the audit |
+| [docs/CERTIFICATES.md](docs/CERTIFICATES.md) | **HTTPS**: managed domains, wildcard and per-hostname certificates, automatic HTTPS for new hostnames, automatic renewal, rollback on a refused certificate, logs and monitoring |
 | [docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md) | **How hosting works**: what happens when an application is created for a domain and deployed; domains, DNS, PHP-FPM, Nginx, MySQL, environment, deployment, rollback, workers, scheduler, logs, backups, capacity, deletion, security, HTTPS later, production checklist |
 | [docs/V1-ACCEPTANCE.md](docs/V1-ACCEPTANCE.md) | The V1 acceptance test (26 items) and its results on the server |
 | [docs/HARDENING-CHECKLIST.md](docs/HARDENING-CHECKLIST.md) | Phase 13 checklist and the security properties, each with its evidence |

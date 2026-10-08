@@ -8,7 +8,7 @@ end to end on the CloudOps server by `agent/test/integration-hosting.sh` (H1–H
 Contents: 1 Architecture · 2 Agent security boundary · 3 Application lifecycle · 4 Hosting
 workflow (example.com) · 5 Domains · 6 DNS · 7 PHP-FPM · 8 Nginx boundary · 9 MySQL ·
 10 Environment · 11 Deployment · 12 Rollback · 13 Workers · 14 Scheduler · 15 Logs · 16 Backups ·
-17 Capacity · 18 Deletion · 19 CloudForge integration · 20 Cloudflare and HTTPS later ·
+17 Capacity · 18 Deletion · 19 CloudForge integration · 20 HTTPS and certificates ·
 21 Security model · 22 Disaster recovery limits · 23 Production checklist · 24 Tests
 
 ---
@@ -291,18 +291,20 @@ OCI account and CloudForge's credentials. Every integration test fingerprints `/
 the firewall before and after and fails on any difference; nothing listens on 443. A hostname
 served by any non-CloudOps configuration is refused, never taken over.
 
-## 20. Cloudflare and HTTPS (later; not active)
+## 20. HTTPS and certificates
 
-Implemented and unit-tested, not activated: `cert.issue` (Cloudflare Origin CA, key made on the
-server), HTTPS sites (HTTP then only redirects), the Cloudflare Access check for the panel. The
-production sequence, all owner or CloudForge actions first:
+Full description: [CERTIFICATES.md](CERTIFICATES.md). In short: a **managed domain**
+(`tls.zone.add`, panel → HTTPS) gets one Cloudflare Origin CA certificate for the domain and
+`*.domain`; every application hostname under it is served over HTTPS **as soon as it is assigned**
+(creating `shop.example.com` issues nothing new); a deeper hostname (`a.b.example.com`) gets a
+certificate of its own automatically; a hostname outside every managed domain stays on HTTP.
+Certificates are renewed automatically 30 days before they end by `cloudops-tls-renew.timer`
+(daily), switched atomically, kept only when `nginx -t` accepts them. Keys stay on the server
+(root 0600); CloudOps uses its own narrow Cloudflare token, never CloudForge's.
 
-1. Buy the domain. 2. Add it to Cloudflare. 3. Create the proxied DNS records (orange cloud).
-4. Create a dedicated CloudOps Cloudflare token (Origin CA only). 5. CloudOps validates DNS
-(Domains page: *Correct*). 6. CloudOps obtains the certificate (`cert.issue`). 7. CloudOps renders
-the HTTPS site. 8. Open 443 through CloudForge. 9. Verify HTTPS. 10. Configure Cloudflare Access
-for the panel hostname. 11. Keep `/hooks/*` reachable for GitHub/GitLab (an Access bypass rule;
-the webhooks are signed).
+Remaining production steps: open 443 through CloudForge (CloudOps never touches the firewall),
+SSL/TLS mode Full (strict), then Cloudflare Access for the panel hostname with a bypass for
+`/hooks/*` (the webhooks are signed).
 
 ## 21. Security model (summary)
 

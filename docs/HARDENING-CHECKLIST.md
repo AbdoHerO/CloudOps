@@ -17,6 +17,8 @@ not counted as done.
 | 9 | Repository secret scan | Done | `scripts/secret-scan.sh --history` in CI on every push: token shapes, private keys and forbidden files (`.env`, keys, `*.pem`), in every commit; prints locations only |
 | 10 | Reinstall over a running installation | Done | `install-agent.sh --apply` and `install-panel.sh --apply` re-run on the live server for 0.8.0: both `verified`, `APP_KEY` of the panel kept, the panel migrated, every application kept serving, then all suites green |
 
+| 11 | Certificate lifecycle | Done | Managed-domain certificates (domain + wildcard, deeper names their own), keys root 0600 made on the server, CloudOps' own token (root 0600, IP-limited), daily `cloudops-tls-renew.timer`, atomic switch kept only when `nginx -t` accepts it, failures leave the working certificate (`docs/CERTIFICATES.md`, `integration-tls.sh`) |
+
 ## Host verification (2026-10-08, read-only, on the server)
 
 | Area | Observed | Verdict |
