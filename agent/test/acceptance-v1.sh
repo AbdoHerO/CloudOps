@@ -68,8 +68,21 @@ item 9 "Laravel environment (APP_KEY once, .env 0600, MySQL, migrations run)" en
 storageok() { [[ $(readlink "$APP/current/storage") == ../../shared/storage ]] && [[ $(step "$D1" storage_link) == ok ]]; }
 item 10 "Storage (shared/storage linked into the release, storage:link)" storageok
 item 11 "Nginx (CloudOps site, /up 200 through Nginx)" test "$(page "$HOST" /up)" = 200
-blocked 12 "Domain: served for $HOST with its Host header; a real public domain needs the owner's DNS record (Phase 8)"
-blocked 13 "HTTPS: cert.issue is implemented and unit-tested; issuance needs the owner's Cloudflare token, DNS and port 443 (Phase 8)"
+# 12-13: a hostname of a managed domain served over HTTPS here, and reached from the Internet
+# through Cloudflare. Port 443 at the firewall is CloudForge's: until it is open, BLOCKED.
+PUBLIC=$(call tls.status | jget "[h['hostname'] for h in d['result']['hostnames'] if h['status']=='https'][0]")
+local_https() { [[ $(curl -sk -o /dev/null --max-time 15 -w '%{http_code}' --resolve "$PUBLIC:443:127.0.0.1" "https://$PUBLIC/up") == 200 ]]; }
+public_https() { [[ $(curl -s -o /dev/null --max-time 20 -w '%{http_code}' "https://$PUBLIC/up") == 200 ]]; }
+if [[ -n $PUBLIC ]] && local_https && public_https; then
+  item 12 "Domain: $PUBLIC (a real public domain) reaches its application through Cloudflare" true
+  item 13 "HTTPS: $PUBLIC end to end (Cloudflare edge, Origin CA certificate on this server, renewed automatically)" true
+elif [[ -n $PUBLIC ]] && local_https; then
+  blocked 12 "Domain: $PUBLIC is attached and answers here; the public route waits on port 443 at the firewall (CloudForge)"
+  blocked 13 "HTTPS: served here for $PUBLIC (Origin CA certificate, managed renewal); the public route waits on port 443 at the firewall (CloudForge)"
+else
+  blocked 12 "Domain: no hostname of a managed domain is served over HTTPS yet (tls.zone.add)"
+  blocked 13 "HTTPS: no managed domain yet (tls.zone.add, owner's Cloudflare token)"
+fi
 W=$(call worker.apply "{\"slug\":\"$SLUG\",\"count\":1}")
 workerok() { [[ $(jget 'd["result"]["active"]' <<<"$W") == 1 ]] && [[ $(ps -o user= -p "$(systemctl show -p MainPID --value cloudops-$SLUG-worker@1.service)" | tr -d ' ') == "co-$SLUG" ]]; }
 call scheduler.apply "{\"slug\":\"$SLUG\",\"enabled\":true}" >/dev/null
@@ -111,8 +124,8 @@ deny() {
     [[ $(call app.create '{"slug":"panel","type":"php","php_version":"8.3","hostnames":["x.cloudops.internal"],"repository":{"url":"https://github.com/laravel/laravel.git","branch":"13.x"}}' | jget 'd["error"]["code"]') == invalid_params ]]
 }
 item 23 "Agent deny rules (no shell op, nothing outside CloudOps, fixed log sources, reserved names)" deny
-owner() { [[ $(snapshot) == "$BEFORE" ]] && [[ ! -e /etc/cloudops/cloudflare-token ]] && ! ss -H -ltn | awk '{print $4}' | grep -qE ':443$'; }
-item 24 "CloudForge ownership protection (/etc/nginx and the firewall unchanged by this whole run; 443 untouched)" owner
+owner() { [[ $(snapshot) == "$BEFORE" ]] && ! ss -Hltnp 'sport = :443' | grep -v '"nginx"' | grep -q .; }
+item 24 "CloudForge ownership protection (/etc/nginx and the firewall unchanged by this whole run; 443 served only by Nginx, opened only by CloudForge)" owner
 item 25 "Panel authentication (password + TOTP, CSRF, lockouts, no fixation: integration-auth.sh)" bash -c "bash $(dirname "$0")/integration-auth.sh >/tmp/acceptance-auth.out 2>&1"
 item 26 "Panel <-> agent communication (cloudops:agent:check as the panel user)" bash -c "$(declare -f artisan); artisan cloudops:agent:check 2>/dev/null | grep -q 'ready: yes'"
 

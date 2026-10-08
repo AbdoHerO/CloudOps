@@ -96,16 +96,13 @@ check "a log swapped for a symlink to /etc/shadow is not read" lacks "$OUT" 'roo
 rm -f "$APP/logs/php-error.log"
 mv "$WORK/php-error.log" "$APP/logs/php-error.log"
 
-echo "== cert.issue refuses before any network call (Phase 8; the real issuance needs the owner's token) =="
-check "no token file: precondition_failed" bash -c "[[ ! -e /etc/cloudops/cloudflare-token ]] && [[ \$(setpriv --reuid=cloudops --regid=cloudops --init-groups $AGENT call cert.issue '{\"slug\":\"$SLUG\",\"hostname\":\"$HOST\",\"method\":\"origin_ca\"}' 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"error\"][\"code\"])') == precondition_failed ]]"
-install -m 0644 -o root -g root /dev/null /etc/cloudops/cloudflare-token
-echo not-a-real-token >/etc/cloudops/cloudflare-token
-check "a token file other users can read is refused" test "$(call cert.issue "{\"slug\":\"$SLUG\",\"hostname\":\"$HOST\",\"method\":\"origin_ca\"}" | jget 'd["error"]["message"]' | grep -c 'mode 0600')" = 1
-rm -f /etc/cloudops/cloudflare-token
+echo "== cert.issue refuses what it cannot serve (the certificate lifecycle: integration-tls.sh) =="
+SITE_BEFORE=$(sha256sum "/etc/cloudops/nginx/sites/$SLUG.conf")
+check "a hostname outside every managed domain: precondition_failed" test "$(call cert.issue "{\"slug\":\"$SLUG\",\"hostname\":\"$HOST\",\"method\":\"origin_ca\"}" | code)" = precondition_failed
 check "lets_encrypt: precondition_failed (certbot is not installed)" test "$(call cert.issue "{\"slug\":\"$SLUG\",\"hostname\":\"$HOST\",\"method\":\"lets_encrypt\"}" | code)" = precondition_failed
 check "a hostname of another application is refused" test "$(call cert.issue "{\"slug\":\"$SLUG\",\"hostname\":\"other.example.com\",\"method\":\"origin_ca\"}" | code)" = invalid_params
-check "the site is unchanged (HTTP only)" bash -c "! grep -q 'listen 443' /etc/cloudops/nginx/sites/$SLUG.conf"
-check "nothing listens on 443" bash -c "! ss -H -ltn | awk '{print \$4}' | grep -qE ':443$'"
+check "the site is unchanged" test "$(sha256sum "/etc/cloudops/nginx/sites/$SLUG.conf")" = "$SITE_BEFORE"
+check "only Nginx listens on 443" bash -c "! ss -Hltnp 'sport = :443' | grep -v '\"nginx\"' | grep -q ."
 
 echo "== The disk-space floor =="
 python3 - "$CONFIG" <<'EOF'

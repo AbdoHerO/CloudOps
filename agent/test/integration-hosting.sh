@@ -302,7 +302,7 @@ phase_run() {
   echo "== H24. CloudForge-owned resources are untouched =="
   check "H24 /etc/nginx, the firewall, Docker, Jenkins and port 443 unchanged" test "$(boundary)" = "$(cat "$WORK/boundary")"
   check "H24 nginx -t passes" nginx -t -q
-  check "H24 nothing listens on 443" test "$(ss -Hltn 'sport = :443' | wc -l)" = 0
+  check "H24 only Nginx listens on 443 (CloudOps HTTPS sites; the firewall decides who reaches it)" bash -c "! ss -Hltnp 'sport = :443' | grep -v '\"nginx\"' | grep -q ."
 
   rm -rf "$WORK"
   summary
