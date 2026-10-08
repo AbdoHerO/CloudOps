@@ -47,14 +47,14 @@
     },
     {
       "name": "app.delete",
-      "summary": "Delete an application and everything CloudOps created for it. Requires confirm == slug. Never touches its database (db.delete does).",
+      "summary": "Delete an application and everything CloudOps created for it, with its deployment records (and its local backups when delete_backups is true). Requires confirm == slug. Never touches its database (db.delete does).",
       "phase": 6, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 120, "secret_params": [],
       "idempotency": "Unknown slug is 'not_found'."
     },
     {
       "name": "app.env.write",
-      "summary": "Replace shared/.env (mode 0600, owned by the application user) and refresh the live release's configuration cache.",
+      "summary": "Replace shared/.env (mode 0600, owned by the application user) and refresh the live release's configuration cache. With preserve_masked, every KEY=*** line keeps its current value.",
       "phase": 7, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 60, "secret_params": ["content"], "idempotency": "Idempotent: same content, same result."
     },
@@ -172,6 +172,30 @@
       "summary": "Issue a certificate for a CloudOps hostname (Cloudflare Origin CA or Let's Encrypt) and switch its site to HTTPS.",
       "phase": 8, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 300, "secret_params": [], "idempotency": "Re-issuing replaces the certificate."
+    },
+    {
+      "name": "app.hostnames.set",
+      "summary": "Replace an application's hostnames (the first is the primary). A new hostname is refused when a non-CloudOps configuration or another application serves it; the site is rewritten through nginx -t and the previous site is kept on failure.",
+      "phase": 6, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "Idempotent: the same hostnames give the same site."
+    },
+    {
+      "name": "app.update",
+      "summary": "Change an application's repository, branch or health path. The next deployment uses them.",
+      "phase": 7, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "Idempotent."
+    },
+    {
+      "name": "app.env.read",
+      "summary": "shared/.env with every secret-looking value replaced by ***.",
+      "phase": 7, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "system.capacity.read",
+      "summary": "What the server carries (applications, queue workers, databases, PHP-FPM children, memory, swap, disk, load) against its limits, with warnings.",
+      "phase": 13, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
     }
   ]
 }

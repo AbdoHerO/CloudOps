@@ -107,6 +107,10 @@ func Registry(d *Deps) map[string]Handler {
 		"backup.list":               d.backupList,
 		"backup.restore":            d.backupRestore,
 		"cert.issue":                d.certIssue,
+		"app.hostnames.set":         d.appHostnamesSet,
+		"app.update":                d.appUpdate,
+		"app.env.read":              d.appEnvRead,
+		"system.capacity.read":      d.systemCapacity,
 	}
 }
 

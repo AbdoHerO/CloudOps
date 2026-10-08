@@ -140,8 +140,9 @@ func (d *Deps) deployRead(_ context.Context, call Call) (any, *protocol.Error) {
 // cached configuration. The content is a secret parameter: it is masked in the audit log.
 func (d *Deps) appEnvWrite(ctx context.Context, call Call) (any, *protocol.Error) {
 	var p struct {
-		Slug    string `json:"slug"`
-		Content string `json:"content"`
+		Slug           string `json:"slug"`
+		Content        string `json:"content"`
+		PreserveMasked bool   `json:"preserve_masked"`
 	}
 	if err := decode(call.Params, &p); err != nil {
 		return nil, err
@@ -158,6 +159,16 @@ func (d *Deps) appEnvWrite(ctx context.Context, call Call) (any, *protocol.Error
 	}
 	defer d.Deploy.Unlock(p.Slug)
 	content := p.Content
+	if p.PreserveMasked {
+		// The panel edits the masked .env of app.env.read: every KEY=*** keeps its current value.
+		current, _, err := d.readEnv(p.Slug)
+		if err != nil {
+			return nil, fail(protocol.CodeOperationFailed, "shared/.env could not be read safely")
+		}
+		if content, err = unmaskEnv(content, current); err != nil {
+			return nil, fail(protocol.CodeInvalidParams, err.Error())
+		}
+	}
 	if content != "" && !strings.HasSuffix(content, "\n") {
 		content += "\n"
 	}

@@ -497,11 +497,45 @@ func (r *run) linkShared() (string, error) {
 	return "storage and .env linked to shared/", nil
 }
 
+// NewAppKey is a Laravel APP_KEY: 32 random bytes, base64, as key:generate makes it.
+func NewAppKey() (string, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return "", err
+	}
+	return "base64:" + base64.StdEncoding.EncodeToString(key), nil
+}
+
+var (
+	appKeyRe     = regexp.MustCompile(`(?m)^APP_KEY=\S+`)
+	appKeyLineRe = regexp.MustCompile(`(?m)^APP_KEY=[ \t]*(\n|$)`)
+)
+
 // ensureEnv creates shared/.env once, with an APP_KEY generated here and never again.
 func (r *run) ensureEnv() (string, error) {
 	p := r.appDir + "/shared/.env"
 	if fileExists(p) {
-		return "shared/.env kept", nil
+		if r.app.Type != "laravel" {
+			return "shared/.env kept", nil
+		}
+		have, err := fsx.ReadNoFollow(p, 1<<20)
+		if err != nil {
+			return "", err
+		}
+		if appKeyRe.Match(have) {
+			return "shared/.env kept", nil
+		}
+		// An .env written without an APP_KEY (by hand, or before CloudOps made it at creation):
+		// one is generated now, once; an existing key is never replaced.
+		key, err := NewAppKey()
+		if err != nil {
+			return "", err
+		}
+		if err := r.e.FS.WriteFileAtomic(p, []byte(withAppKey(string(have), key)), 0o600, int(r.cred.UID), r.gid); err != nil {
+			return "", err
+		}
+		r.mask = secretMasker(p)
+		return "shared/.env kept; APP_KEY was missing and was generated (once)", nil
 	}
 	env, err := InitialEnv(r.app, r.appDir)
 	if err != nil {
@@ -514,17 +548,26 @@ func (r *run) ensureEnv() (string, error) {
 	return "shared/.env created with a new APP_KEY (generated once)", nil
 }
 
+// withAppKey adds APP_KEY=key to an .env that has no key (an empty APP_KEY= line is dropped).
+func withAppKey(env, key string) string {
+	env = strings.TrimRight(appKeyLineRe.ReplaceAllString(env, ""), "\n")
+	if env != "" {
+		env += "\n"
+	}
+	return env + "APP_KEY=" + key + "\n"
+}
+
 // InitialEnv is the first shared/.env of an application, with a newly generated APP_KEY. It is
 // written once (by the first deployment, or by db.create if that comes first) and never again.
 func InitialEnv(app apps.Application, appDir string) (string, error) {
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
+	key, err := NewAppKey()
+	if err != nil {
 		return "", err
 	}
 	return strings.Join([]string{
 		"APP_NAME=" + app.Slug,
 		"APP_ENV=production",
-		"APP_KEY=base64:" + base64.StdEncoding.EncodeToString(key),
+		"APP_KEY=" + key,
 		"APP_DEBUG=false",
 		"APP_URL=http://" + app.Hostnames[0],
 		"LOG_CHANNEL=single",
@@ -899,6 +942,10 @@ func via127(ctx context.Context, base, hostname, path string, tlsConf *tls.Confi
 var releaseIDRe = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$`)
 
 var secretKeyRe = regexp.MustCompile(`(?i)(KEY|SECRET|PASSWORD|PASS|TOKEN|PRIVATE|CREDENTIAL)`)
+
+// IsSecretKey reports whether an .env key looks like it holds a secret (key, secret, password,
+// token, private, credential).
+func IsSecretKey(k string) bool { return secretKeyRe.MatchString(k) }
 
 // SecretMasker replaces every secret value of an application's .env (keys that look like a key,
 // secret, password or token; values of 6 characters or more) with ***.

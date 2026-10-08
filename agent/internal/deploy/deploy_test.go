@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,4 +97,48 @@ func TestLock(t *testing.T) {
 	if e.Busy("shop") || !e.TryLock("shop") {
 		t.Fatal("unlock failed")
 	}
+}
+
+func TestNewAppKey(t *testing.T) {
+	a, err := NewAppKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := NewAppKey()
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(a, "base64:"))
+	if !strings.HasPrefix(a, "base64:") || err != nil || len(raw) != 32 || a == b {
+		t.Errorf("unexpected keys %d bytes, distinct %v", len(raw), a != b)
+	}
+}
+
+func TestWithAppKeyAddsExactlyOneKey(t *testing.T) {
+	cases := map[string]string{
+		"empty":           "",
+		"empty key":       "APP_NAME=x\nAPP_KEY=\nAPP_DEBUG=false\n",
+		"blank key":       "APP_KEY=  \nAPP_NAME=x",
+		"no key, no EOL":  "APP_NAME=x",
+		"commented a key": "# APP_KEY=old\nAPP_NAME=x\n",
+	}
+	for name, env := range cases {
+		got := withAppKey(env, "base64:NEW")
+		if strings.Count(got, "\nAPP_KEY=")+boolInt(strings.HasPrefix(got, "APP_KEY=")) != 1 || !strings.HasSuffix(got, "APP_KEY=base64:NEW\n") {
+			t.Errorf("%s: %q", name, got)
+		}
+		if strings.Contains(env, "APP_NAME=x") && !strings.Contains(got, "APP_NAME=x") {
+			t.Errorf("%s: lost a line: %q", name, got)
+		}
+		if strings.HasPrefix(got, "\n") {
+			t.Errorf("%s: leading blank line: %q", name, got)
+		}
+	}
+	if appKeyRe.MatchString("APP_KEY=\n") || appKeyRe.MatchString("APP_KEY=  \n") || !appKeyRe.MatchString("APP_KEY=base64:x\n") {
+		t.Error("appKeyRe decides wrongly whether a key is set")
+	}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

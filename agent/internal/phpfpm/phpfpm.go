@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"text/template"
 	"time"
@@ -107,7 +108,7 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 # Every application's pool together: the host keeps room for the services CloudForge runs.
-MemoryMax=6G
+MemoryMax={{.MemoryMax}}
 CPUQuota=180%
 TasksMax=2048
 LimitNOFILE=65536
@@ -126,7 +127,7 @@ listen.group = www-data
 listen.mode = 0660
 
 pm = ondemand
-pm.max_children = 5
+pm.max_children = {{.MaxChildren}}
 pm.process_idle_timeout = 10s
 pm.max_requests = 500
 request_terminate_timeout = 60s
@@ -182,7 +183,7 @@ func (m Manager) EnsureMaster(ctx context.Context, v string) error {
 	if err := writeIfChanged(m.FS, m.confPath(v), conf, 0o644); err != nil {
 		return err
 	}
-	unit, err := render(unitTemplate, map[string]string{"V": v, "Bin": Binary(v), "Conf": m.confPath(v)})
+	unit, err := render(unitTemplate, map[string]string{"V": v, "Bin": Binary(v), "Conf": m.confPath(v), "MemoryMax": "6G"})
 	if err != nil {
 		return err
 	}
@@ -202,13 +203,21 @@ func writeIfChanged(f fsx.FS, p string, data []byte, mode fs.FileMode) error {
 	return f.WriteFileAtomic(p, data, mode, 0, 0)
 }
 
+// Capacity figures (system.capacity.read): every pool may run this many PHP processes, and the
+// master of a PHP version (all its pools together) may use this much memory.
+const (
+	MaxChildrenPerPool = 5
+	MasterMemoryMax    = 6 << 30
+)
+
 // SlowLogDir holds the PHP-FPM slow logs (<LogDir>/php). The master runs as root and opens
 // slowlog itself, so it never lives in a directory an application can write (see nginx.LogDir).
 func (m Manager) SlowLogDir() string { return or(m.LogDir, "/var/log/cloudops") + "/php" }
 
 // RenderPool renders the pool of p.
 func RenderPool(m Manager, p Pool) ([]byte, error) {
-	return render(poolTemplate, map[string]string{"Slug": p.Slug, "User": p.User, "Socket": m.Socket(p.Version, p.Slug), "App": p.AppDir, "LogDir": m.SlowLogDir()})
+	return render(poolTemplate, map[string]string{"Slug": p.Slug, "User": p.User, "Socket": m.Socket(p.Version, p.Slug), "App": p.AppDir,
+		"LogDir": m.SlowLogDir(), "MaxChildren": strconv.Itoa(MaxChildrenPerPool)})
 }
 
 // ApplyPool writes the pool of p, validates the master configuration, and starts or gracefully

@@ -21,6 +21,8 @@ func TestParse(t *testing.T) {
 		"bad php":         `{"php_versions":["8.3; rm -rf /"]}`,
 		"no php":          `{"php_versions":[]}`,
 		"huge request":    `{"max_request_bytes":99999999}`,
+		"negative apps":   `{"max_applications":-1}`,
+		"huge workers":    `{"max_workers":100000}`,
 		"not json":        `panel_user=cloudops`,
 	}
 	for name, doc := range bad {

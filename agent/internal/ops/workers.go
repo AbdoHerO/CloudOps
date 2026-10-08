@@ -41,6 +41,9 @@ func (d *Deps) workerApply(ctx context.Context, call Call) (any, *protocol.Error
 		if perr := deployedLaravel(a); perr != nil {
 			return nil, perr
 		}
+		if perr := d.checkWorkerCapacity(p.Slug, p.Count); perr != nil {
+			return nil, perr
+		}
 	}
 	unlock, perr := d.lockApp(p.Slug)
 	if perr != nil {

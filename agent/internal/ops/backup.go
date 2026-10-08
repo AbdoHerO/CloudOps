@@ -56,7 +56,7 @@ func (d *Deps) backupList(_ context.Context, call Call) (any, *protocol.Error) {
 	if err != nil {
 		return nil, fail(protocol.CodeOperationFailed, "the backups could not be listed")
 	}
-	return map[string]any{"backups": list}, nil
+	return map[string]any{"backups": list, "destination": d.Backups.DestinationInfo()}, nil
 }
 
 // backupRestore replaces the application's database and shared/ with a backup's, then makes the

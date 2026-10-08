@@ -29,6 +29,9 @@ type Config struct {
 	PHPVersions        []string `json:"php_versions"`
 	// DeployMinFreeMB: a deployment is refused below this much free disk space (default 2048).
 	DeployMinFreeMB int `json:"deploy_min_free_mb,omitempty"`
+	// MaxApplications and MaxWorkers: what this server is sized for (defaults 20 and 12).
+	MaxApplications int `json:"max_applications,omitempty"`
+	MaxWorkers      int `json:"max_workers,omitempty"`
 	// RootAllowed lets uid 0 call operations with the "root" role (owner CLI). Default true.
 	RootAllowed *bool `json:"root_allowed,omitempty"`
 }
@@ -96,6 +99,12 @@ func (c Config) Validate() error {
 	}
 	if c.ReadTimeoutSeconds < 1 || c.ReadTimeoutSeconds > 120 {
 		errs = append(errs, "read_timeout_seconds must be between 1 and 120")
+	}
+	if c.MaxApplications < 0 || c.MaxApplications > 500 {
+		errs = append(errs, "max_applications must be between 0 (default) and 500")
+	}
+	if c.MaxWorkers < 0 || c.MaxWorkers > 200 {
+		errs = append(errs, "max_workers must be between 0 (default) and 200")
 	}
 	if c.DeployMinFreeMB < 0 || c.DeployMinFreeMB > 1<<30 {
 		errs = append(errs, "deploy_min_free_mb must be between 0 and 1073741824")

@@ -129,7 +129,19 @@
       }
     },
 
-    "app.delete.params": { "$ref": "#/$defs/slugConfirm" },
+    "app.delete.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "confirm"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "confirm": { "$ref": "common.schema.json#/$defs/confirmation" },
+        "delete_backups": {
+          "description": "Also delete the application's local backups (default false: they are kept).",
+          "type": "boolean"
+        }
+      }
+    },
     "app.delete.result": {
       "type": "object",
       "additionalProperties": false,
@@ -150,6 +162,10 @@
           "description": "The complete .env file. SECRET: masked in the audit log, never echoed.",
           "type": "string",
           "maxLength": 65536
+        },
+        "preserve_masked": {
+          "description": "Every KEY=*** line keeps the current value of KEY (the masked content of app.env.read).",
+          "type": "boolean"
         }
       }
     },
@@ -398,8 +414,20 @@
     "backup.list.result": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["backups"],
-      "properties": { "backups": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/backup" } } }
+      "required": ["backups", "destination"],
+      "properties": {
+        "backups": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/backup" } },
+        "destination": {
+          "description": "Where finished backups are copied. V1: local only (off_server false) until the owner chooses an off-server destination (D-23).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "off_server"],
+          "properties": {
+            "kind": { "type": "string", "enum": ["local", "s3", "sftp"] },
+            "off_server": { "type": "boolean" }
+          }
+        }
+      }
     },
     "backup.restore.params": {
       "type": "object",
@@ -441,6 +469,92 @@
         "method": { "type": "string", "enum": ["origin_ca", "lets_encrypt"] },
         "not_after": { "$ref": "common.schema.json#/$defs/timestamp" }
       }
+    },
+
+    "app.hostnames.set.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "hostnames"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "hostnames": {
+          "description": "The first is the primary hostname.",
+          "type": "array", "minItems": 1, "maxItems": 10, "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/hostname" }
+        }
+      }
+    },
+    "app.hostnames.set.result": { "$ref": "#/$defs/app.read.result" },
+
+    "app.update.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug"],
+      "minProperties": 2,
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "repository": { "$ref": "common.schema.json#/$defs/repository" },
+        "health_path": { "$ref": "common.schema.json#/$defs/healthPath" }
+      }
+    },
+    "app.update.result": { "$ref": "#/$defs/app.read.result" },
+
+    "app.env.read.params": { "$ref": "#/$defs/slugOnly" },
+    "app.env.read.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exists", "content", "masked_keys"],
+      "properties": {
+        "exists": { "type": "boolean" },
+        "content": { "description": "shared/.env with secret values replaced by ***.", "type": "string", "maxLength": 65536 },
+        "masked_keys": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" } }
+      }
+    },
+
+    "system.capacity.read.params": { "$ref": "#/$defs/empty" },
+    "system.capacity.read.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applications", "workers", "databases", "php_fpm", "memory", "swap", "disk", "load1", "cpus", "warnings"],
+      "properties": {
+        "applications": { "$ref": "#/$defs/countLimit" },
+        "workers": { "$ref": "#/$defs/countLimit" },
+        "databases": { "type": "integer", "minimum": 0 },
+        "php_fpm": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["children_per_pool", "children_total", "memory_limit_bytes"],
+          "properties": {
+            "children_per_pool": { "type": "integer", "minimum": 1 },
+            "children_total": { "type": "integer", "minimum": 0 },
+            "memory_limit_bytes": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "memory": { "$ref": "#/$defs/sizeAvailable" },
+        "swap": { "$ref": "#/$defs/sizeFree" },
+        "disk": { "$ref": "#/$defs/sizeFree" },
+        "load1": { "type": "number", "minimum": 0 },
+        "cpus": { "type": "integer", "minimum": 1 },
+        "warnings": { "type": "array", "items": { "type": "string", "maxLength": 300 } }
+      }
+    },
+    "countLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "limit"],
+      "properties": { "count": { "type": "integer", "minimum": 0 }, "limit": { "type": "integer", "minimum": 1 } }
+    },
+    "sizeAvailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total_bytes", "available_bytes"],
+      "properties": { "total_bytes": { "type": "integer", "minimum": 0 }, "available_bytes": { "type": "integer", "minimum": 0 } }
+    },
+    "sizeFree": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total_bytes", "free_bytes"],
+      "properties": { "total_bytes": { "type": "integer", "minimum": 0 }, "free_bytes": { "type": "integer", "minimum": 0 } }
     }
   }
 }

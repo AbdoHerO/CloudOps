@@ -174,3 +174,10 @@ func TestAFailedRunLeavesNothingAndRetentionKeepsSeven(t *testing.T) {
 		t.Fatalf("%d backups kept, want %d", len(list), Keep)
 	}
 }
+
+func TestDefaultDestinationIsLocalOnly(t *testing.T) {
+	e := &Engine{}
+	if info := e.DestinationInfo(); info.Kind != "local" || info.OffServer {
+		t.Errorf("default destination = %+v", info)
+	}
+}

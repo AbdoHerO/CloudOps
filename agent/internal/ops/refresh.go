@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
@@ -132,4 +133,28 @@ func outcome(what string, err error) string {
 		return what + ": FAILED (" + err.Error() + ")"
 	}
 	return what + ": updated"
+}
+
+// removeAppLogs deletes the logs that root processes wrote for an application outside its
+// directory (nginx.LogDir and the PHP-FPM slow log), rotated copies included. The patterns end
+// in the log's own name, so another application's slug that starts with this one never matches.
+func (d *Deps) removeAppLogs(slug string) ([]string, error) {
+	var removed []string
+	for _, pattern := range []string{
+		nginx.LogDir + "/" + slug + "-access.log*",
+		nginx.LogDir + "/" + slug + "-error.log*",
+		d.FPM.SlowLogDir() + "/" + slug + "-slow.log*",
+	} {
+		matches, err := filepath.Glob(pattern)
+		if err != nil {
+			return removed, err
+		}
+		for _, m := range matches {
+			if err := d.FS.Remove(m); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return removed, err
+			}
+			removed = append(removed, m)
+		}
+	}
+	return removed, nil
 }

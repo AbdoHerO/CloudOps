@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
+	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/manifest"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
@@ -131,7 +132,7 @@ func (d *Deps) hostnamesRead(ctx context.Context, call Call) (any, *protocol.Err
 
 // checkHostnames refuses a hostname served by any non-CloudOps configuration (denied_resource)
 // or already attached to a CloudOps application (conflict).
-func (d *Deps) checkHostnames(ctx context.Context, hostnames []string) *protocol.Error {
+func (d *Deps) checkHostnames(ctx context.Context, hostnames []string, self string) *protocol.Error {
 	entries, err := d.Nginx.Hostnames(ctx)
 	if err != nil {
 		return fail(protocol.CodeOperationFailed, "the nginx configuration could not be read")
@@ -140,6 +141,12 @@ func (d *Deps) checkHostnames(ctx context.Context, hostnames []string) *protocol
 		for _, e := range entries {
 			if !nginx.Matches(e.Hostname, h) {
 				continue
+			}
+			if e.Owner == nginx.OwnerCloudOps && self != "" && e.Slug == self {
+				continue // the application's own site
+			}
+			if e.Owner == nginx.OwnerCloudOps && e.Slug == "" {
+				return fail(protocol.CodeConflict, "hostname "+h+" is reserved by CloudOps itself (the panel)")
 			}
 			if e.Owner == nginx.OwnerCloudOps {
 				return fail(protocol.CodeConflict, "hostname "+h+" is already attached to CloudOps application "+e.Slug)
@@ -152,6 +159,9 @@ func (d *Deps) checkHostnames(ctx context.Context, hostnames []string) *protocol
 		return fail(protocol.CodeOperationFailed, "the application registry could not be read")
 	}
 	for _, a := range list {
+		if a.Slug == self {
+			continue
+		}
 		for _, h := range hostnames {
 			if slices.Contains(a.Hostnames, h) {
 				return fail(protocol.CodeConflict, "hostname "+h+" is already attached to CloudOps application "+a.Slug)
@@ -207,7 +217,10 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 	if _, err := os.Lstat(appDir); err == nil {
 		return nil, fail(protocol.CodeDeniedResource, appDir+" already exists and is not a CloudOps application")
 	}
-	if perr := d.checkHostnames(ctx, p.Hostnames); perr != nil {
+	if perr := d.checkCapacity(); perr != nil {
+		return nil, perr
+	}
+	if perr := d.checkHostnames(ctx, p.Hostnames, ""); perr != nil {
 		return nil, perr
 	}
 
@@ -244,6 +257,17 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 	key, err := d.createDeployKey(ctx, p.Slug, appDir, uid, gid)
 	if err != nil {
 		return nil, rollback("deploy_key", err)
+	}
+
+	// Laravel: shared/.env with an APP_KEY generated here, once (deployments keep it).
+	if p.Type == "laravel" {
+		env, err := deploy.InitialEnv(apps.Application{Slug: p.Slug, Hostnames: p.Hostnames}, appDir)
+		if err != nil {
+			return nil, rollback("environment", err)
+		}
+		if err := d.FS.WriteFileAtomic(appDir+"/shared/.env", []byte(env), 0o600, int(uid), int(gid)); err != nil {
+			return nil, rollback("environment", err)
+		}
 	}
 
 	pool := phpfpm.Pool{Version: p.PHPVersion, Slug: p.Slug, User: name, AppDir: appDir}
@@ -343,7 +367,11 @@ func (d *Deps) readDeployKey(ctx context.Context, appDir string, uid, gid uint32
 }
 
 func (d *Deps) appDelete(ctx context.Context, call Call) (any, *protocol.Error) {
-	var p slugParams
+	var p struct {
+		Slug          string `json:"slug"`
+		Confirm       string `json:"confirm"`
+		DeleteBackups bool   `json:"delete_backups"`
+	}
 	if err := decode(call.Params, &p); err != nil {
 		return nil, err
 	}
@@ -393,6 +421,11 @@ func (d *Deps) appDelete(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, step("logrotate", err)
 	}
 	removed = append(removed, logrotatePath(p.Slug))
+	logs, err := d.removeAppLogs(p.Slug)
+	removed = append(removed, logs...)
+	if err != nil {
+		return nil, step("logs", err)
+	}
 	for h := range a.TLS {
 		if err := d.FS.RemoveAll(nginx.CertDir + "/" + h); err != nil {
 			return nil, step("certificates", err)
@@ -407,6 +440,18 @@ func (d *Deps) appDelete(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, step("directories", err)
 	}
 	removed = append(removed, appDir)
+	records := d.Config.StateDir + "/deployments/" + p.Slug
+	if err := d.FS.RemoveAll(records); err != nil {
+		return nil, step("deployment_records", err)
+	}
+	removed = append(removed, records)
+	if p.DeleteBackups {
+		backups := d.Config.StateDir + "/backups/" + p.Slug
+		if err := d.FS.RemoveAll(backups); err != nil {
+			return nil, step("backups", err)
+		}
+		removed = append(removed, backups)
+	}
 	if err := d.Apps.Delete(p.Slug); err != nil {
 		return nil, step("registry", err)
 	}

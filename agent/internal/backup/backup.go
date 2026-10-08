@@ -97,6 +97,8 @@ type Engine struct {
 	IDs      func(name string) (uint32, uint32, error)
 	// KeepOwner leaves file ownership unchanged instead of root:root (unit tests run unprivileged).
 	KeepOwner bool
+	// Destination receives every finished backup (nil: Local, the server only).
+	Destination Destination
 }
 
 func (e *Engine) root() (int, int) {
@@ -176,7 +178,11 @@ func (e *Engine) Run(ctx context.Context, a apps.Application) (Summary, error) {
 	}
 	ok = true
 	e.prune(a.Slug)
-	return summarize(m, b), nil
+	sum := summarize(m, b)
+	if err := e.destination().Ship(ctx, a.Slug, id, dir); err != nil {
+		return sum, fmt.Errorf("backup: kept on the server, but copying it to %s failed: %w", e.destination().Kind(), err)
+	}
+	return sum, nil
 }
 
 func (e *Engine) dumpDatabase(ctx context.Context, dir, name string) (*Part, error) {
