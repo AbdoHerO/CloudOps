@@ -1,0 +1,71 @@
+// Package ops holds the agent's operation handlers. Each handler is one catalogue entry; the
+// server serves a name only if the catalogue marks it implemented AND it is in Registry.
+package ops
+
+import (
+	"context"
+	"encoding/json"
+	"io/fs"
+
+	"github.com/AbdoHerO/CloudOps/agent/internal/audit"
+	"github.com/AbdoHerO/CloudOps/agent/internal/config"
+	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
+	"github.com/AbdoHerO/CloudOps/agent/internal/system"
+)
+
+// Call is one authorised, schema-validated request.
+type Call struct {
+	ID     string
+	Caller audit.Caller
+	Params json.RawMessage
+}
+
+// Handler runs one operation. A non-nil *protocol.Error is returned to the caller as is, so it
+// must be secret-free.
+type Handler func(ctx context.Context, call Call) (any, *protocol.Error)
+
+// Host is read-only access to the machine, replaceable in tests.
+type Host interface {
+	ReadFile(path string) ([]byte, error)
+	Stat(path string) (fs.FileInfo, error)
+	LookupUser(name string) (uid, gid uint32, err error)
+	LookupGroup(name string) (gid uint32, err error)
+	Machine() string
+}
+
+// Deps are the shared dependencies of handlers.
+type Deps struct {
+	Config  config.Config
+	Runner  system.Runner
+	FS      fsx.FS
+	Host    Host
+	Version string
+}
+
+// Registry returns every implemented handler.
+func Registry(d *Deps) map[string]Handler {
+	return map[string]Handler{
+		"system.prerequisites.read": d.prerequisites,
+	}
+}
+
+// Binaries returns the absolute paths the handlers may run. The runner refuses everything else.
+func Binaries(cfg config.Config) []string {
+	bins := []string{"/usr/bin/systemctl", "/usr/bin/ss", "/usr/bin/dpkg-query"}
+	for _, v := range cfg.PHPVersions {
+		bins = append(bins, "/usr/bin/php"+v, "/usr/sbin/php-fpm"+v)
+	}
+	return bins
+}
+
+// decode strictly decodes already-validated params into v.
+func decode(raw json.RawMessage, v any) *protocol.Error {
+	if len(raw) == 0 {
+		raw = json.RawMessage("{}")
+	}
+	if err := json.Unmarshal(raw, v); err != nil {
+		return protocol.Errorf(protocol.CodeInvalidParams, "parameters could not be decoded")
+	}
+	return nil
+}

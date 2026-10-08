@@ -1,0 +1,12 @@
+{
+  "socket_path": "/run/cloudops/agent.sock",
+  "socket_group": "cloudops",
+  "panel_user": "cloudops",
+  "audit_log": "/var/log/cloudops/agent-audit.log",
+  "state_dir": "/var/lib/cloudops",
+  "apps_root": "/srv/cloudops/apps",
+  "max_request_bytes": 262144,
+  "read_timeout_seconds": 10,
+  "max_connections": 16,
+  "php_versions": ["8.3"]
+}

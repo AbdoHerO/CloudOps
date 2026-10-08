@@ -52,8 +52,9 @@ jobs:
         # 24 notes are known and harmless for a read-only report).
         run: |
           shellcheck --version
-          shellcheck --severity=style --external-sources scripts/bootstrap-host.sh
+          shellcheck --severity=style --external-sources scripts/bootstrap-host.sh scripts/install-agent.sh
           shellcheck --severity=error --external-sources scripts/vps-audit.sh
+          shellcheck --severity=warning --external-sources agent/test/*.sh
 
       - name: No forbidden components in the bootstrap script
         # The CloudOps server deliberately has no Docker, Jenkins or PostgreSQL (approved
@@ -138,6 +139,43 @@ jobs:
           else
             go build ./...
           fi
+
+  # ------------------------------------------------------------------------------------------
+  # Agent integration: install the agent on the runner with the real installer and run the M1
+  # boundary test as several Linux identities (real SO_PEERCRED). The runner is x86_64 and not a
+  # CloudOps host, so readiness is not required.
+  # ------------------------------------------------------------------------------------------
+  agent-integration:
+    name: Agent integration (real peer credentials)
+    needs: agent
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+
+      - name: Build the agent (linux/amd64)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        run: go build -trimpath -o "$RUNNER_TEMP/cloudops-agent" ./cmd/cloudops-agent
+
+      - name: Install with scripts/install-agent.sh
+        env:
+          CLOUDOPS_ALLOW_ARCH: x86_64
+        run: |
+          sha=$(sha256sum "$RUNNER_TEMP/cloudops-agent" | cut -d' ' -f1)
+          sudo --preserve-env=CLOUDOPS_ALLOW_ARCH bash scripts/install-agent.sh --apply --binary "$RUNNER_TEMP/cloudops-agent" --sha256 "$sha"
+
+      - name: M1 integration test
+        run: sudo bash agent/test/integration-m1.sh --no-ready
+
+      - name: Agent log on failure
+        if: failure()
+        run: sudo journalctl -u cloudops-agent.service --no-pager | tail -50
 
   # ------------------------------------------------------------------------------------------
   # Laravel panel. Skipped until panel/composer.json exists. Production runs PHP 8.3 and

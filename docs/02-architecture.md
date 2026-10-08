@@ -138,8 +138,10 @@ anything that does not match.
 | systemd units | `cloudops-*.service`, `cloudops-*.timer` |
 | Cron | `/etc/cron.d/cloudops-<slug>` |
 | Certificates and ACME state | `/etc/cloudops/certs/<hostname>/`, `/etc/cloudops/acme/` |
-| Agent config and secrets | `/etc/cloudops/agent.yaml` (root, 0600) |
+| Agent config and secrets | `/etc/cloudops/agent.json` (root, 0600; the agent refuses a group- or world-readable file). JSON rather than the YAML first specified: strict decoding with no extra parser (2026-10-08) |
 | Manifest | `/var/lib/cloudops/manifest.json` (0644, no secrets) |
+| Agent service | `/usr/local/sbin/cloudops-agent`, `/etc/systemd/system/cloudops-agent.service`, `/etc/tmpfiles.d/cloudops.conf` (installed by `scripts/install-agent.sh`, not by the agent) |
+| Agent socket | `/run/cloudops/agent.sock` (root:cloudops, 0660) |
 | Logs | `/var/log/cloudops/` and `/srv/cloudops/apps/<slug>/logs/` |
 | Cloudflare DNS records (after V1) | Records whose comment is `Managed by CloudOps` |
 
@@ -432,7 +434,7 @@ failure, clean up. The document root is configurable (`/` or `public/`).
 | Application `.env` values | Panel database (encrypted) and `shared/.env` (mode 0600) | Panel, application user |
 | Application database passwords | Panel database (encrypted) and `.env` | Panel, application user |
 | MySQL admin (`cloudops_admin`) | **None**: `auth_socket`, usable only by the root agent | — |
-| Cloudflare API token | `/etc/cloudops/agent.yaml` | Agent (root) only |
+| Cloudflare API token | `/etc/cloudops/agent.json` | Agent (root) only |
 | Deploy keys (private) | `/srv/cloudops/apps/<slug>/.ssh/` | Application user only. Never leaves the server; the panel only sees the public key. |
 | Webhook secrets | Panel database (encrypted) | Panel |
 | Panel encryption key | `/etc/cloudops/panel.key` | Panel user only |

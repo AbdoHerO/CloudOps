@@ -1,0 +1,116 @@
+// Package config loads the agent configuration, /etc/cloudops/agent.json (root, 0600).
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"regexp"
+	"strings"
+)
+
+// DefaultPath is where the installer writes the configuration.
+const DefaultPath = "/etc/cloudops/agent.json"
+
+// Config is the agent configuration. It holds no secret in V1.
+type Config struct {
+	SocketPath         string   `json:"socket_path"`
+	SocketGroup        string   `json:"socket_group"`
+	PanelUser          string   `json:"panel_user"`
+	AuditLog           string   `json:"audit_log"`
+	StateDir           string   `json:"state_dir"`
+	AppsRoot           string   `json:"apps_root"`
+	MaxRequestBytes    int      `json:"max_request_bytes"`
+	ReadTimeoutSeconds int      `json:"read_timeout_seconds"`
+	MaxConnections     int      `json:"max_connections"`
+	PHPVersions        []string `json:"php_versions"`
+	// RootAllowed lets uid 0 call operations with the "root" role (owner CLI). Default true.
+	RootAllowed *bool `json:"root_allowed,omitempty"`
+}
+
+// Defaults returns the production defaults.
+func Defaults() Config {
+	t := true
+	return Config{
+		SocketPath:         "/run/cloudops/agent.sock",
+		SocketGroup:        "cloudops",
+		PanelUser:          "cloudops",
+		AuditLog:           "/var/log/cloudops/agent-audit.log",
+		StateDir:           "/var/lib/cloudops",
+		AppsRoot:           "/srv/cloudops/apps",
+		MaxRequestBytes:    256 * 1024,
+		ReadTimeoutSeconds: 10,
+		MaxConnections:     16,
+		PHPVersions:        []string{"8.3"},
+		RootAllowed:        &t,
+	}
+}
+
+var (
+	nameRe       = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	phpVersionRe = regexp.MustCompile(`^[0-9]\.[0-9]$`)
+)
+
+// Load reads path, applies defaults for missing fields and validates the result. Unknown
+// fields are an error, so a typo cannot silently fall back to a default.
+func Load(path string) (Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	return Parse(b)
+}
+
+// Parse decodes and validates a configuration document.
+func Parse(b []byte) (Config, error) {
+	c := Defaults()
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return Config{}, fmt.Errorf("config: %w", err)
+	}
+	return c, c.Validate()
+}
+
+// Validate checks the configuration.
+func (c Config) Validate() error {
+	var errs []string
+	for name, p := range map[string]string{"socket_path": c.SocketPath, "audit_log": c.AuditLog, "state_dir": c.StateDir, "apps_root": c.AppsRoot} {
+		if !path.IsAbs(p) || path.Clean(p) != p {
+			errs = append(errs, name+" must be a clean absolute path")
+		}
+	}
+	if !nameRe.MatchString(c.SocketGroup) {
+		errs = append(errs, "socket_group is not a valid group name")
+	}
+	if !nameRe.MatchString(c.PanelUser) || c.PanelUser == "root" {
+		errs = append(errs, "panel_user is not a valid unprivileged user name")
+	}
+	if c.MaxRequestBytes < 1024 || c.MaxRequestBytes > 4<<20 {
+		errs = append(errs, "max_request_bytes must be between 1 KiB and 4 MiB")
+	}
+	if c.ReadTimeoutSeconds < 1 || c.ReadTimeoutSeconds > 120 {
+		errs = append(errs, "read_timeout_seconds must be between 1 and 120")
+	}
+	if c.MaxConnections < 1 || c.MaxConnections > 256 {
+		errs = append(errs, "max_connections must be between 1 and 256")
+	}
+	if len(c.PHPVersions) == 0 {
+		errs = append(errs, "php_versions must not be empty")
+	}
+	for _, v := range c.PHPVersions {
+		if !phpVersionRe.MatchString(v) {
+			errs = append(errs, "php_versions entry "+v+" is invalid")
+		}
+	}
+	if len(errs) > 0 {
+		return errors.New("config: " + strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+// RootIsAllowed reports whether uid 0 may call root-role operations.
+func (c Config) RootIsAllowed() bool { return c.RootAllowed == nil || *c.RootAllowed }

@@ -1,35 +1,76 @@
 # agent/ — CloudOps agent (Go)
 
-**Status: empty. Code starts in Phase 4, after the Phase 3 contracts are approved.**
+**Status: M1 ("the boundary holds") — VERIFIED ON VPS, 2026-10-08.** One operation is
+implemented: `system.prerequisites.read` (read-only). Every other catalogue operation is refused
+until its phase marks it implemented.
 
 The agent is the only privileged CloudOps component. It runs as root under systemd
-(`cloudops-agent.service`), listens on a Unix socket, and executes a fixed, versioned catalogue of
-typed operations on behalf of the panel. See `docs/02-architecture.md` sections 3–5 and the
-approved decisions in `docs/CLOUDOPS-V1-APPROVED-DECISIONS.md`.
+(`cloudops-agent.service`), listens on the Unix socket `/run/cloudops/agent.sock`, and serves
+only the operations that `contracts/catalogue.json` marks `implemented` **and** that have a
+handler. It never listens on TCP.
 
-## Rules that bind every line of code here
+## How a request is handled (`internal/server`)
 
-- **No generic command operation.** No "run this string", no shell, no `sh -c`. Commands are built
-  as argument arrays.
-- **The agent never installs OS packages** (D-19). It checks the host prerequisites contract
-  read-only and reports what is missing.
-- **Every caller is identified by its socket peer credentials** (`SO_PEERCRED`) and authorized per
-  operation.
-- **Every operation and every refusal is audited**, with secrets masked.
-- **The CloudForge deny list is enforced in code** (`docs/05-cloudforge-integration.md` sections 6
-  and 11), and every entry has a test.
-- Builds as a single static binary: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0`.
-- **V1 supports Ubuntu 24.04 only** (D-20). The prerequisites check reports any other OS as
-  unsupported.
+1. **Identity first.** The caller's uid, gid and pid come from the kernel (`SO_PEERCRED`) before a
+   byte of the request is read. Two layers: the socket is `root:cloudops 0660`, so only root and
+   the `cloudops` group can connect; then only the panel user's uid (role `panel`) or uid 0 (role
+   `root`) is served. Anyone else is `unauthorized`.
+2. **Bounded read:** one JSON line, at most 256 KiB, within 10 s (`request_too_large`, `timeout`).
+3. **Envelope:** protocol version, then the envelope schema (`bad_request`).
+4. **Allowlist:** in the catalogue, `implemented`, handled, and not `never_offered`
+   (`unknown_operation`).
+5. **Role:** the catalogue's `roles` (`forbidden`).
+6. **Parameters:** the operation's schema (`invalid_params`). Errors name locations and keywords,
+   never values.
+7. **Run** with the operation's timeout (`timeout`).
+8. **Result check:** the result must match its own schema; otherwise `internal` and nothing is
+   sent.
+9. **Audit:** one JSON line per request in `/var/log/cloudops/agent-audit.log` (root, 0600,
+   rotated at 10 MiB × 5), secret parameters masked. Refusals are audited too.
 
-## First milestone (M1 — "the boundary holds")
+## Safety properties built into the code
 
-The agent compiled for linux/arm64 and running under systemd; a Unix socket with peer-credential
-authorization; an unprivileged local client may call **only** the read-only prerequisites
-operation; a secrets-free manifest is written; unauthorized callers and every CloudForge-denied
-path are refused, and each refusal is audited. **M1 contains no privileged mutation.**
+| Package | Property |
+|---|---|
+| `internal/system` | No shell. A command is an absolute path from a fixed allowlist plus an argument array. Shells, `env`, `sudo`, `su`, `runuser` and `setpriv` can never be allowlisted. Clean environment, timeout that kills the whole process group, output capped |
+| `internal/fsx` | The only way to change files. Every path is checked against `contracts/ownership.json`, again after resolving symlinks in the parent; a final symlink is never followed; writes are atomic |
+| `internal/ownership` | "Owned AND not denied." `/etc/nginx` (except `conf.d/zz-cloudops.conf`), CloudForge's paths, Docker, Jenkins, the firewall, apt, SSH, sudoers, MySQL's files, `/usr`, `/home`, `/root`… are refused |
+| `internal/contracts` | Embeds `contracts/`; a test fails if the embedded copy differs |
 
-## CI
+## Build, install, test
 
-The `agent` job in `.github/workflows/ci.yml` runs as soon as `agent/go.mod` exists: `gofmt`,
-`go vet`, `golangci-lint`, `go test -race`, and a linux/arm64 static build.
+```bash
+# build (from agent/) — static linux/arm64 binary
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=0.1.0" -o cloudops-agent ./cmd/cloudops-agent
+
+# install on the server (root): dry run first
+sudo bash scripts/install-agent.sh --dry-run --binary ./cloudops-agent --sha256 "$(sha256sum cloudops-agent | cut -d' ' -f1)"
+sudo bash scripts/install-agent.sh --apply   --binary ./cloudops-agent --sha256 "$(sha256sum cloudops-agent | cut -d' ' -f1)"
+sudo bash scripts/install-agent.sh --verify
+
+# M1 boundary test (root): real calls as cloudops, root, nobody and a stranger uid
+sudo bash agent/test/integration-m1.sh
+
+# talk to it
+sudo -u cloudops /usr/local/sbin/cloudops-agent call system.prerequisites.read
+```
+
+`scripts/install-agent.sh` creates the `cloudops` user and group (system, `/usr/sbin/nologin`), the
+CloudOps base directories, `/etc/tmpfiles.d/cloudops.conf`, `/usr/local/sbin/cloudops-agent`,
+`/etc/cloudops/agent.json` (0600, only if absent) and the hardened unit
+(`agent/packaging/cloudops-agent.service`: `NoNewPrivileges`, `ProtectHome`, `PrivateTmp`,
+`ProtectKernel*`, `RestrictSUIDSGID`, memory/CPU/task limits). It proves `/etc/nginx`, the firewall
+and the listening ports unchanged.
+
+## Tests
+
+| Where | What |
+|---|---|
+| `go test ./...` (CI, with `-race`) | contracts, ownership (every deny-list entry), fsx (symlink escapes), runner (allowlist, timeout, output cap), audit (masking, rotation, mode), config, prerequisites (fake host), server (every refusal path on a real socket) |
+| CI job *Agent integration* | the installer and `integration-m1.sh` on a real systemd runner, with real cross-user peer credentials |
+| The CloudOps server | the same, plus `ready=true` — recorded in `docs/CLOUDOPS-SERVER-STATE.md`, Phase 4 |
+
+## Configuration
+
+`/etc/cloudops/agent.json` (root, 0600; the agent refuses a group- or world-readable file).
+Unknown keys are an error. It holds no secret in V1. See `agent/packaging/agent.json`.

@@ -1,0 +1,40 @@
+# Managed by scripts/install-agent.sh (CloudOps repository).
+[Unit]
+Description=CloudOps agent (privileged; explicit allowlisted operations only)
+Documentation=https://github.com/AbdoHerO/CloudOps/blob/main/agent/README.md
+After=network.target systemd-tmpfiles-setup.service
+Wants=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/cloudops-agent serve --config /etc/cloudops/agent.json
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=60s
+KillMode=mixed
+UMask=0077
+
+# The agent runs as root to manage CloudOps-owned resources, and drops to the application
+# user for every build command. It never needs to gain privileges or touch these areas:
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+# Limits apply to the agent and to the builds it runs (Composer, npm).
+MemoryMax=2G
+CPUQuota=150%
+TasksMax=512
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

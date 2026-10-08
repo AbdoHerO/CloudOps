@@ -86,7 +86,7 @@ unchanged, nothing on 443, no new non-loopback listener, and no CloudOps path or
 **Exit:** catalogue, deny list and schemas reviewed and approved by the owner; a test per
 deny-list entry. **No privileged operation is implemented.**
 
-## Phase 4 — Agent (M1)
+## Phase 4 — Agent (M1) · *done 2026-10-08* (M1 verified on the server: 42/42)
 
 - Go module; static binary for `linux/arm64`; `cloudops-agent.service` with `MemoryMax`,
   `CPUQuota` and `TasksMax`.

@@ -17,7 +17,7 @@
     {
       "name": "system.prerequisites.read",
       "summary": "Read-only check of the host prerequisites contract (05-cloudforge-integration.md section 7.3).",
-      "phase": 4, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "phase": 4, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 30, "secret_params": [], "idempotency": "read-only"
     },
     {

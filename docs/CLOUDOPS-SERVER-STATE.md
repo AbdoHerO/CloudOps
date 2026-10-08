@@ -97,3 +97,50 @@ Raw report kept off the repository (it describes the real server).
 
 Repository side of Phase 2 (private GitHub repository, skeleton, CI) was completed earlier:
 commit `6fe8eaa`, CI run 37706158971 green.
+
+---
+
+## Phase 4 — Agent (M1) · VERIFIED ON VPS (2026-10-08)
+
+Installed with `scripts/install-agent.sh` (dry run reviewed, then `--apply`, which ends with
+`--verify`). Agent binary 0.1.0, linux/arm64, static, SHA-256
+`3612c574c87c741d8494ff32f9eed3f4edfc4fc343350e10678533737e079463`.
+
+### What was created
+
+| Resource | Details |
+|---|---|
+| Group and user `cloudops` | system account, `/usr/sbin/nologin`, home `/srv/cloudops/panel` (not created yet) |
+| Directories | `/etc/cloudops{,/nginx,/nginx/sites,/php}` 0755 · `/var/lib/cloudops` 0755 · `/var/log/cloudops` 0750 · `/srv/cloudops` 0755 · `/srv/cloudops/apps` 0711 (all root) |
+| `/etc/tmpfiles.d/cloudops.conf` | `/run/cloudops`, `/run/cloudops/php` (0755 root) |
+| `/usr/local/sbin/cloudops-agent` | 0755 root |
+| `/etc/cloudops/agent.json` | 0600 root, defaults, no secret |
+| `/etc/systemd/system/cloudops-agent.service` | enabled, active; hardened (NoNewPrivileges, ProtectHome, PrivateTmp, ProtectKernel*, RestrictSUIDSGID, MemoryMax 2G, CPUQuota 150 %, TasksMax 512) |
+| Socket `/run/cloudops/agent.sock` | root:cloudops 0660 — **no TCP listener** |
+| `/var/log/cloudops/agent-audit.log` | root 0600 |
+| `/var/lib/cloudops/manifest.json` | root 0644, no secret, no application |
+
+Installer's own before/after proof: **`/etc/nginx` unchanged, firewall unchanged, no new network
+listener.**
+
+### M1 boundary test — `agent/test/integration-m1.sh`: **42 passed, 0 failed**
+
+| Area | Result |
+|---|---|
+| Identity | `cloudops` served; root served; `nobody` **cannot connect** (socket mode); uid 64000 *inside* the `cloudops` group **refused by the agent** (peer credentials) |
+| Allowlist | `shell.execute`, `exec.run`, `command.run`, `run.command`, `docker.container.stop`, `jenkins.job.build`, `firewall.port.open`, `nginx.conf.write`, `apt.package.install`, `systemd.unit.restart`, `sql.query`, `user.create`, and the planned `app.create`, `deploy.run` → `unknown_operation`; `exec`, `bash`, `sudo` → `bad_request` |
+| Validation and limits | unknown parameter, non-JSON, protocol v2, extra envelope field, 300 KiB request, a client that never finishes → refused with the right code |
+| Prerequisites | **`ready=true`** — every required check ok on this server |
+| Audit | 27 requests → 27 JSON lines (the unauthenticated `nobody` never reached the agent), root 0600, the refused uid and the refused `shell.execute` both recorded |
+| Exposure | socket root:cloudops 0660, no network listener, systemd hardening flags set, manifest secret-free |
+| Ownership | `/etc/nginx` and the firewall unchanged across the whole test |
+
+### Undo
+
+```bash
+sudo systemctl disable --now cloudops-agent.service
+sudo rm /etc/systemd/system/cloudops-agent.service /usr/local/sbin/cloudops-agent /etc/tmpfiles.d/cloudops.conf
+sudo systemctl daemon-reload
+sudo rm -r /etc/cloudops /var/lib/cloudops /var/log/cloudops /run/cloudops /srv/cloudops   # only while no application exists
+sudo userdel cloudops    # also removes the group
+```
