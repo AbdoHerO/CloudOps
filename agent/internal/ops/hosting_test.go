@@ -59,6 +59,21 @@ func TestUnmaskEnvKeepsCurrentValues(t *testing.T) {
 	}
 }
 
+func TestRepeatedKeysKeepTheirOwnValues(t *testing.T) {
+	current := "API_SECRET=first\nAPP_NAME=x\nAPI_SECRET=second\n"
+	masked, keys := maskEnv(current)
+	if len(keys) != 1 || keys[0] != "API_SECRET" {
+		t.Errorf("masked keys = %v, want [API_SECRET] once", keys)
+	}
+	back, err := unmaskEnv(masked, current)
+	if err != nil || back != current {
+		t.Fatalf("repeated keys changed (err %v): %q", err, back)
+	}
+	if _, err := unmaskEnv(masked+"API_SECRET=***\n", current); err == nil {
+		t.Error("a third API_SECRET=*** with two current values was accepted")
+	}
+}
+
 func capacityDeps(t *testing.T, records ...apps.Application) *Deps {
 	t.Helper()
 	dir := t.TempDir()

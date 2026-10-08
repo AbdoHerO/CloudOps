@@ -169,13 +169,16 @@ const MaskedValue = "***"
 
 var envLineRe = regexp.MustCompile(`^([A-Z][A-Z0-9_]*)=(.*)$`)
 
-// maskEnv hides the value of every secret-looking key (deploy.IsSecretKey).
+// maskEnv hides the value of every secret-looking key (deploy.IsSecretKey). masked lists each
+// masked key once.
 func maskEnv(content string) (string, []string) {
 	var out, masked []string
 	for _, line := range strings.Split(content, "\n") {
 		if m := envLineRe.FindStringSubmatch(line); m != nil && deploy.IsSecretKey(m[1]) && strings.Trim(m[2], `"' `) != "" {
 			out = append(out, m[1]+"="+MaskedValue)
-			masked = append(masked, m[1])
+			if !slices.Contains(masked, m[1]) {
+				masked = append(masked, m[1])
+			}
 			continue
 		}
 		out = append(out, line)
@@ -183,25 +186,28 @@ func maskEnv(content string) (string, []string) {
 	return strings.Join(out, "\n"), masked
 }
 
-// unmaskEnv puts the current value back for every KEY=*** line of content.
+// unmaskEnv puts the current value back for every KEY=*** line of content. A key defined more
+// than once keeps each value in its place: the n-th KEY=*** gets the n-th current KEY.
 func unmaskEnv(content, current string) (string, error) {
-	values := map[string]string{}
+	values := map[string][]string{}
 	for _, line := range strings.Split(current, "\n") {
 		if m := envLineRe.FindStringSubmatch(line); m != nil {
-			values[m[1]] = m[2]
+			values[m[1]] = append(values[m[1]], m[2])
 		}
 	}
+	seen := map[string]int{}
 	lines := strings.Split(content, "\n")
 	for i, line := range lines {
 		m := envLineRe.FindStringSubmatch(line)
 		if m == nil || m[2] != MaskedValue {
 			continue
 		}
-		v, ok := values[m[1]]
-		if !ok {
+		n := seen[m[1]]
+		seen[m[1]]++
+		if n >= len(values[m[1]]) {
 			return "", fmt.Errorf("%s has no current value to keep", m[1])
 		}
-		lines[i] = m[1] + "=" + v
+		lines[i] = m[1] + "=" + values[m[1]][n]
 	}
 	return strings.Join(lines, "\n"), nil
 }
