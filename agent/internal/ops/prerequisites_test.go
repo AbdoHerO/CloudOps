@@ -92,13 +92,13 @@ func healthyHost() fakeHost {
 
 func healthyRunner() *fakeRunner {
 	return &fakeRunner{out: map[string]string{
-		"/usr/bin/systemctl is-active nginx.service":         "active\n",
-		"/usr/bin/systemctl is-active mysql.service":         "active\n",
-		"/usr/bin/systemctl is-enabled php8.3-fpm.service":   "disabled\n",
-		"/usr/bin/systemctl is-active php8.3-fpm.service":    "inactive\n",
-		"/usr/bin/php8.3 -m":                                 phpModules,
+		"/usr/bin/systemctl is-active nginx.service":              "active\n",
+		"/usr/bin/systemctl is-active mysql.service":              "active\n",
+		"/usr/bin/systemctl is-enabled php8.3-fpm.service":        "disabled\n",
+		"/usr/bin/systemctl is-active php8.3-fpm.service":         "inactive\n",
+		"/usr/bin/php8.3 -m":                                      phpModules,
 		"/usr/bin/ss -H -ltn ( sport = :3306 or sport = :33060 )": "LISTEN 0 151 127.0.0.1:3306 0.0.0.0:*\nLISTEN 0 70 127.0.0.1:33060 0.0.0.0:*\n",
-		"/usr/bin/dpkg-query -W -f=${Version} nodejs":        "24.21.0-1nodesource1",
+		"/usr/bin/dpkg-query -W -f=${Version} nodejs":             "24.21.0-1nodesource1",
 	}}
 }
 
@@ -163,10 +163,12 @@ func TestPrerequisitesHealthyHost(t *testing.T) {
 
 func TestPrerequisitesDetectProblems(t *testing.T) {
 	cases := map[string]func(*fakeHost, *fakeRunner){
-		"os.supported": func(h *fakeHost, _ *fakeRunner) { h.files["/etc/os-release"] = "ID=debian\nVERSION_ID=12\n" },
+		"os.supported":  func(h *fakeHost, _ *fakeRunner) { h.files["/etc/os-release"] = "ID=debian\nVERSION_ID=12\n" },
 		"docker.absent": func(h *fakeHost, _ *fakeRunner) { h.groups["docker"] = true },
-		"nginx.active": func(_ *fakeHost, r *fakeRunner) { r.out["/usr/bin/systemctl is-active nginx.service"] = "inactive\n" },
-		"nginx.conf_d_included": func(h *fakeHost, _ *fakeRunner) { h.files["/etc/nginx/nginx.conf"] = "http { include sites-enabled/*; }" },
+		"nginx.active":  func(_ *fakeHost, r *fakeRunner) { r.out["/usr/bin/systemctl is-active nginx.service"] = "inactive\n" },
+		"nginx.conf_d_included": func(h *fakeHost, _ *fakeRunner) {
+			h.files["/etc/nginx/nginx.conf"] = "http { include sites-enabled/*; }"
+		},
 		"php.8.3.modules": func(_ *fakeHost, r *fakeRunner) { r.out["/usr/bin/php8.3 -m"] = "ctype\n" },
 		"mysql.loopback_only": func(_ *fakeHost, r *fakeRunner) {
 			r.out["/usr/bin/ss -H -ltn ( sport = :3306 or sport = :33060 )"] = "LISTEN 0 151 0.0.0.0:3306 0.0.0.0:*\n"

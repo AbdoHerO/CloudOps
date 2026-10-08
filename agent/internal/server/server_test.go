@@ -79,10 +79,12 @@ func newHarness(t *testing.T, mutate func(*config.Config, *Server)) *harness {
 				return map[string]any{"applications": []any{}}, nil
 			},
 		},
-		Audit:       logger,
-		Identity:    Identity{PanelUID: panelUID, RootAllowed: true},
-		SocketGID:   -1,
-		Credentials: func(*net.UnixConn) (peercred.Cred, error) { return peercred.Cred{UID: h.uid.Load(), GID: 1, PID: 99}, nil },
+		Audit:     logger,
+		Identity:  Identity{PanelUID: panelUID, RootAllowed: true},
+		SocketGID: -1,
+		Credentials: func(*net.UnixConn) (peercred.Cred, error) {
+			return peercred.Cred{UID: h.uid.Load(), GID: 1, PID: 99}, nil
+		},
 	}
 	if mutate != nil {
 		mutate(&srv.Config, srv)
@@ -169,11 +171,11 @@ func TestUnauthorisedCallerIsRefusedBeforeAnythingRuns(t *testing.T) {
 func TestMalformedRequests(t *testing.T) {
 	h := newHarness(t, nil)
 	cases := map[string]string{
-		"not json\n":                         protocol.CodeBadRequest,
-		"\n":                                 protocol.CodeBadRequest,
-		`{"v":1,"id":"x","op":"system.prerequisites.read"}` + "\n": protocol.CodeBadRequest,
-		`{"v":2,"id":"x","op":"system.prerequisites.read","params":{}}` + "\n":           protocol.CodeUnsupportedVersion,
-		`{"v":1,"id":"x","op":"system.prerequisites.read","params":{},"x":1}` + "\n":    protocol.CodeBadRequest,
+		"not json\n": protocol.CodeBadRequest,
+		"\n":         protocol.CodeBadRequest,
+		`{"v":1,"id":"x","op":"system.prerequisites.read"}` + "\n":                              protocol.CodeBadRequest,
+		`{"v":2,"id":"x","op":"system.prerequisites.read","params":{}}` + "\n":                  protocol.CodeUnsupportedVersion,
+		`{"v":1,"id":"x","op":"system.prerequisites.read","params":{},"x":1}` + "\n":            protocol.CodeBadRequest,
 		`{"v":1,"id":"bad id with spaces","op":"system.prerequisites.read","params":{}}` + "\n": protocol.CodeBadRequest,
 		`[1,2,3]` + "\n": protocol.CodeBadRequest,
 	}
@@ -214,8 +216,8 @@ func TestOnlyImplementedCatalogueOperationsAreServed(t *testing.T) {
 	for _, op := range []string{
 		"shell.execute", "exec.run", "command.run", "run.command", "docker.container.stop", "jenkins.job.build",
 		"firewall.port.open", "apt.package.install", "nginx.conf.write", "systemd.unit.restart", "sql.query",
-		"app.create",   // in the catalogue, but planned
-		"app.list",     // planned AND has a handler: still refused
+		"app.create", // in the catalogue, but planned
+		"app.list",   // planned AND has a handler: still refused
 		"no.such.thing",
 	} {
 		wantCode(t, h.send(req(op, "{}")), protocol.CodeUnknownOperation)
