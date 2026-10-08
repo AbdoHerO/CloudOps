@@ -274,6 +274,8 @@ server {
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME \$realpath_root\$fastcgi_script_name;
         fastcgi_param DOCUMENT_ROOT \$realpath_root;
+        # The loopback site is not behind Cloudflare Access (the panel skips that check here).
+        fastcgi_param CLOUDOPS_LOOPBACK 1;
         fastcgi_hide_header X-Powered-By;
         fastcgi_read_timeout 120s;
     }

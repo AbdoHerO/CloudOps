@@ -127,6 +127,33 @@
 @endif
 
 <section class="card">
+    <h2>HTTPS</h2>
+    <p class="muted">A Cloudflare Origin CA certificate for a hostname proxied through Cloudflare (orange cloud, zone on Full (strict)). The key is made on this server; CloudOps uses its own narrow Cloudflare token. Port 443 is opened through CloudForge.</p>
+    <table>
+        <tbody>
+        @foreach ($application->hostnames as $h)
+            <tr>
+                <td class="mono">{{ $h->hostname }}</td>
+                @if (isset($tls[$h->hostname]))
+                    <td><span class="pill good">HTTPS</span> <span class="muted">{{ $tls[$h->hostname]['method'] }}, until {{ substr((string) $tls[$h->hostname]['not_after'], 0, 10) }}</span></td>
+                    <td></td>
+                @else
+                    <td><span class="pill">HTTP only</span></td>
+                    <td>
+                        <form method="POST" action="{{ route('certificates.store', $application) }}" class="inline">
+                            @csrf
+                            <input type="hidden" name="hostname" value="{{ $h->hostname }}">
+                            <button type="submit" class="small secondary">Issue an Origin CA certificate</button>
+                        </form>
+                    </td>
+                @endif
+            </tr>
+        @endforeach
+        </tbody>
+    </table>
+</section>
+
+<section class="card">
     <h2>Backups <form method="POST" action="{{ route('backups.store', $application) }}" class="inline">@csrf<button type="submit" class="small">Back up now</button></form></h2>
     <p class="muted">Database and <span class="mono">shared/</span> (the .env and storage), every night at 03:30 and on demand; the 7 newest are kept. <strong>They are kept on this server only</strong>: an off-server copy needs a destination (decision D-23).</p>
     @if ($backupRuns->isNotEmpty())

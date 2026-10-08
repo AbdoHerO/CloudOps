@@ -34,6 +34,12 @@ type Database struct {
 	User string `json:"user"`
 }
 
+// Certificate is a CloudOps-issued certificate of one hostname.
+type Certificate struct {
+	Method   string `json:"method"` // origin_ca or lets_encrypt
+	NotAfter string `json:"not_after"`
+}
+
 // Workers is the queue worker configuration.
 type Workers struct {
 	Count  int      `json:"count"`
@@ -56,6 +62,8 @@ type Application struct {
 	Database       *Database  `json:"database"`
 	Workers        Workers    `json:"workers"`
 	Scheduler      bool       `json:"scheduler"`
+	// TLS: hostnames with a certificate (Phase 8). Absent until the first one.
+	TLS map[string]Certificate `json:"tls,omitempty"`
 }
 
 // LinuxUserFor is the Linux user (and group) of an application.

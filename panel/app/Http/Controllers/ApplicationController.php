@@ -65,6 +65,7 @@ final class ApplicationController
         $database = null;
         $workers = null;
         $backups = null;
+        $record = null;
         $agentError = null;
         try {
             $releases = $agent->deployments($application->slug, 10);
@@ -72,6 +73,7 @@ final class ApplicationController
             $database = $agent->databaseStatus($application->slug);
             $workers = $agent->workerStatus($application->slug);
             $backups = $agent->backups($application->slug);
+            $record = $agent->application($application->slug);
         } catch (AgentError $e) {
             $agentError = "{$e->errorCode}: {$e->getMessage()}";
         } catch (AgentException $e) {
@@ -86,6 +88,7 @@ final class ApplicationController
             'database' => $database,
             'workers' => $workers,
             'backups' => $backups,
+            'tls' => is_array($record['tls'] ?? null) ? $record['tls'] : [],
             'backupRuns' => $application->backupRuns()->latest('id')->limit(5)->get(),
             'health' => $application->healthChecks()->latest('checked_at')->first(),
             'agentError' => $agentError,

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -385,6 +386,48 @@ type SiteParams struct {
 	PHPVersion   string
 	Type         string // laravel or php
 	Socket       string
+	// Certs are the hostnames with a certificate (value: proxied through Cloudflare).
+	Certs map[string]bool
+	// LogDir and CertDir override LogDir and certs.Dir (tests only).
+	LogDir  string
+	CertDir string
+}
+
+// CertDir is where CloudOps keeps certificates (package certs).
+const CertDir = "/etc/cloudops/certs"
+
+// RealIPConf restores the client address for hostnames proxied through Cloudflare.
+const RealIPConf = "/etc/cloudops/nginx/cloudflare-realip.conf"
+
+// CloudflareRanges are Cloudflare's published ranges (https://www.cloudflare.com/ips/,
+// checked 2026-10-08). Only a connection from one of them may set the client address.
+var CloudflareRanges = []string{
+	"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18",
+	"108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17",
+	"162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+	"2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32",
+	"2a06:98c0::/29", "2c0f:f248::/32",
+}
+
+// EnsureRealIP writes RealIPConf when it is missing or out of date.
+func (m Manager) EnsureRealIP() error {
+	want := RealIPConfig()
+	if have, err := os.ReadFile(RealIPConf); err == nil && bytes.Equal(have, want) {
+		return nil
+	}
+	uid, gid := m.owner()
+	return m.FS.WriteFileAtomic(RealIPConf, want, 0o644, uid, gid)
+}
+
+// RealIPConfig is the content of RealIPConf.
+func RealIPConfig() []byte {
+	var b strings.Builder
+	b.WriteString("# Managed by the CloudOps agent - do not edit.\n# Cloudflare's ranges; included only by the HTTPS server of a proxied hostname.\n")
+	for _, r := range CloudflareRanges {
+		b.WriteString("set_real_ip_from " + r + ";\n")
+	}
+	b.WriteString("real_ip_header CF-Connecting-IP;\n")
+	return []byte(b.String())
 }
 
 var (
@@ -394,11 +437,8 @@ var (
 	versionRe  = regexp.MustCompile(`^[0-9]\.[0-9]$`)
 )
 
-var siteTemplate = template.Must(template.New("site").Parse(`# Managed by the CloudOps agent - do not edit. Application: {{.Slug}}
-server {
-    listen 80;
-    listen [::]:80;
-    server_name {{range $i, $h := .Hostnames}}{{if $i}} {{end}}{{$h}}{{end}};
+var siteTemplate = template.Must(template.New("site").Funcs(template.FuncMap{"join": func(h []string) string { return strings.Join(h, " ") }}).Parse(`# Managed by the CloudOps agent - do not edit. Application: {{.Slug}}
+{{- define "body"}}
     root {{.Root}};
     index index.php;
     charset utf-8;
@@ -454,8 +494,41 @@ server {
         fastcgi_hide_header X-Powered-By;
         fastcgi_read_timeout 60s;
     }
-{{end}}}
-`))
+{{end}}{{end}}
+{{if .Plain}}server {
+    listen 80;
+    listen [::]:80;
+    server_name {{join .Plain}};
+{{- template "body" .}}}
+{{end}}{{if .Secure}}
+# Hostnames with a certificate: HTTP only redirects to HTTPS.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{join .Secure}};
+    server_tokens off;
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+{{range .TLS}}
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name {{.Hostname}};
+    ssl_certificate {{.Cert}};
+    ssl_certificate_key {{.Key}};
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:cloudops_tls:10m;
+    ssl_session_timeout 1d;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+{{- if .Proxied}}
+    # Proxied through Cloudflare: the client address comes from CF-Connecting-IP, and only when
+    # the connection itself comes from Cloudflare's published ranges.
+    include {{$.RealIP}};
+{{- end}}
+{{- template "body" $}}}
+{{end}}{{end}}`))
 
 // RenderSite renders the HTTP site of an application.
 func RenderSite(p SiteParams) ([]byte, error) {
@@ -476,12 +549,34 @@ func RenderSite(p SiteParams) ([]byte, error) {
 	default:
 		return nil, errors.New("nginx: invalid document root")
 	}
+	logDir, certDir := or(p.LogDir, LogDir), or(p.CertDir, CertDir)
+	type tlsHost struct {
+		Hostname, Cert, Key string
+		Proxied             bool
+	}
+	var plain, secure []string
+	var tls []tlsHost
+	for _, h := range p.Hostnames {
+		proxied, ok := p.Certs[h]
+		if !ok {
+			plain = append(plain, h)
+			continue
+		}
+		secure = append(secure, h)
+		tls = append(tls, tlsHost{Hostname: h, Cert: certDir + "/" + h + "/cert.pem", Key: certDir + "/" + h + "/key.pem", Proxied: proxied})
+	}
+	for h := range p.Certs {
+		if !slices.Contains(p.Hostnames, h) {
+			return nil, errors.New("nginx: a certificate for a hostname the application does not have")
+		}
+	}
 	var buf bytes.Buffer
 	err := siteTemplate.Execute(&buf, struct {
 		SiteParams
-		Root   string
-		LogDir string
-	}{p, root, LogDir})
+		Root, LogDir, RealIP string
+		Plain, Secure        []string
+		TLS                  []tlsHost
+	}{p, root, logDir, RealIPConf, plain, secure, tls})
 	return buf.Bytes(), err
 }
 

@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -866,25 +867,39 @@ func (e *Engine) Current(slug string) string {
 
 // HTTPStatusVia127 is the production post-switch check: GET through Nginx on 127.0.0.1.
 func HTTPStatusVia127(ctx context.Context, hostname, path string) (int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1"+path, nil)
+	status, location, err := via127(ctx, "http://127.0.0.1", hostname, path, nil)
 	if err != nil {
 		return 0, err
+	}
+	// A hostname with a certificate only redirects on port 80: check its HTTPS server, on
+	// 127.0.0.1:443 with the hostname as SNI. Origin CA certificates are not publicly trusted
+	// and this is the loopback interface, so the certificate itself is not verified here.
+	if (status == http.StatusMovedPermanently || status == http.StatusPermanentRedirect) && strings.HasPrefix(location, "https://"+hostname+"/") {
+		status, _, err = via127(ctx, "https://127.0.0.1", hostname, path, &tls.Config{ServerName: hostname, InsecureSkipVerify: true}) //nolint:gosec // loopback status check
+	}
+	return status, err
+}
+
+func via127(ctx context.Context, base, hostname, path string, tlsConf *tls.Config) (int, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
+	if err != nil {
+		return 0, "", err
 	}
 	req.Host = hostname
-	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{TLSClientConfig: tlsConf, Proxy: nil}}
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	_ = resp.Body.Close()
-	return resp.StatusCode, nil
+	return resp.StatusCode, resp.Header.Get("Location"), nil
 }
 
 var releaseIDRe = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$`)
 
 var secretKeyRe = regexp.MustCompile(`(?i)(KEY|SECRET|PASSWORD|PASS|TOKEN|PRIVATE|CREDENTIAL)`)
 
-// secretMasker replaces the values of secret-looking keys of an .env file in any text.
 // SecretMasker replaces every secret value of an application's .env (keys that look like a key,
 // secret, password or token; values of 6 characters or more) with ***.
 func SecretMasker(envPath string) func(string) string { return secretMasker(envPath) }

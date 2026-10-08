@@ -393,6 +393,12 @@ func (d *Deps) appDelete(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, step("logrotate", err)
 	}
 	removed = append(removed, logrotatePath(p.Slug))
+	for h := range a.TLS {
+		if err := d.FS.RemoveAll(nginx.CertDir + "/" + h); err != nil {
+			return nil, step("certificates", err)
+		}
+		removed = append(removed, nginx.CertDir+"/"+h)
+	}
 	if err := d.Users.Delete(ctx, p.Slug); err != nil {
 		return nil, step("linux_user", err)
 	}

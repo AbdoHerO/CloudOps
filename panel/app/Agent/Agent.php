@@ -273,6 +273,18 @@ class Agent
     }
 
     /**
+     * cert.issue: a Cloudflare Origin CA certificate for one hostname (key made on the server),
+     * then HTTPS for it; HTTP then only redirects.
+     *
+     * @return array{hostname: string, method: string, not_after: string}
+     */
+    public function issueCertificate(string $slug, string $hostname, string $method = 'origin_ca'): array
+    {
+        /** @var array{hostname: string, method: string, not_after: string} */
+        return $this->run('cert.issue', ['slug' => $slug, 'hostname' => $hostname, 'method' => $method]);
+    }
+
+    /**
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */

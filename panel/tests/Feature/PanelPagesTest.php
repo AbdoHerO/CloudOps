@@ -49,11 +49,13 @@ it('lists, shows and creates applications through the agent', function () {
         ->answer('db.status', ['exists' => false, 'database' => 'co_shop', 'user' => 'co_shop', 'tables' => 0, 'size_bytes' => 0])
         ->answer('worker.status', ['workers' => [['unit' => 'cloudops-shop-worker@1.service', 'active' => 'active']], 'scheduler' => true])
         ->answer('backup.list', ['backups' => [['id' => '20261008T030000Z', 'slug' => 'shop', 'created_at' => '2026-10-08T03:00:00Z',
-            'database' => true, 'files' => true, 'size_bytes' => 2097152, 'sha256' => str_repeat('a', 64), 'location' => 'local']]]);
+            'database' => true, 'files' => true, 'size_bytes' => 2097152, 'sha256' => str_repeat('a', 64), 'location' => 'local']]])
+        ->answer('app.read', ['application' => ['slug' => 'shop', 'tls' => ['shop.example.com' => ['method' => 'origin_ca', 'not_after' => '2041-10-08T00:00:00Z']]]]);
     $this->get('/applications/shop')->assertOk()
         ->assertSee('ssh-ed25519')->assertSee('Revert to this release')->assertSee('/hooks/github/shop')
         ->assertSee('cloudops-shop-worker@1.service')->assertSee('Turn off')
         ->assertSee('20261008T030000Z')->assertSee('kept on this server only')
+        ->assertSee('until 2041-10-08')
         ->assertDontSee($this->shop->webhook_secret);
 
     $this->agent->answer('app.create', ['application' => [

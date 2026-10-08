@@ -30,6 +30,13 @@ final class Monitor
             $response = Http::withHeaders(['Host' => (string) $host])->timeout(10)->withoutRedirecting()
                 ->get(rtrim((string) config('cloudops.monitor.base_url'), '/').$app->health_path);
             $status = $response->status();
+            // HTTPS hostname: port 80 only redirects. Check the HTTPS server on 127.0.0.1 with the
+            // hostname as SNI (an Origin CA certificate is not publicly trusted: not verified).
+            if (in_array($status, [301, 308], true) && str_starts_with((string) $response->header('Location'), "https://{$host}/")) {
+                $status = Http::timeout(10)->withoutRedirecting()
+                    ->withOptions(['verify' => false, 'curl' => [CURLOPT_RESOLVE => ["{$host}:443:127.0.0.1"]]])
+                    ->get("https://{$host}{$app->health_path}")->status();
+            }
             $ms = (int) ((hrtime(true) - $start) / 1_000_000);
         } catch (ConnectionException) {
             $detail = 'no answer within 10 s';

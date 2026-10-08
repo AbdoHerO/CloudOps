@@ -26,6 +26,16 @@ return [
     ],
 
     /*
+    | Cloudflare Access in front of the panel hostname (Phase 8, D-26): the team domain
+    | (<team>.cloudflareaccess.com) and the Access application's AUD tag. Empty: not checked
+    | (the loopback site is never checked).
+    */
+    'access' => [
+        'team_domain' => env('CLOUDOPS_ACCESS_TEAM_DOMAIN', ''),
+        'aud' => env('CLOUDOPS_ACCESS_AUD', ''),
+    ],
+
+    /*
     | Signed push webhooks (GitHub, GitLab): POST /hooks/{github|gitlab}/{slug}.
     */
     'webhooks' => [

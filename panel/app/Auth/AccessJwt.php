@@ -1,0 +1,93 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Auth;
+
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Throwable;
+
+/**
+ * Verifies the Cf-Access-Jwt-Assertion header Cloudflare Access adds to every request it lets
+ * through (RS256, signed with the team's keys from https://<team>/cdn-cgi/access/certs). Checked
+ * by the panel itself, so a request that reaches the origin without passing Access is refused.
+ */
+class AccessJwt
+{
+    private const LEEWAY = 30;
+
+    public function valid(string $jwt, string $team, string $aud): bool
+    {
+        $parts = explode('.', $jwt);
+        if (count($parts) !== 3) {
+            return false;
+        }
+        [$h, $p, $s] = $parts;
+        $header = json_decode(self::b64($h), true);
+        $payload = json_decode(self::b64($p), true);
+        if (! is_array($header) || ! is_array($payload) || ($header['alg'] ?? null) !== 'RS256' || ! is_string($header['kid'] ?? null)) {
+            return false;
+        }
+        $key = $this->key($team, $header['kid']);
+        if ($key === null || openssl_verify("{$h}.{$p}", self::b64($s), $key, OPENSSL_ALGO_SHA256) !== 1) {
+            return false;
+        }
+        $now = time();
+        $audiences = is_array($payload['aud'] ?? null) ? $payload['aud'] : [$payload['aud'] ?? null];
+
+        return in_array($aud, $audiences, true)
+            && ($payload['iss'] ?? null) === 'https://'.$team
+            && is_int($payload['exp'] ?? null) && $payload['exp'] > $now - self::LEEWAY
+            && (! isset($payload['nbf']) || (is_int($payload['nbf']) && $payload['nbf'] <= $now + self::LEEWAY));
+    }
+
+    /**
+     * The team's public certificate with this key id; the list is cached for an hour and fetched
+     * again once for an unknown key id (key rotation).
+     */
+    private function key(string $team, string $kid): ?string
+    {
+        foreach ([false, true] as $refresh) {
+            $certs = $this->certs($team, $refresh);
+            if (isset($certs[$kid])) {
+                return $certs[$kid];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<string, string> kid => PEM certificate
+     */
+    private function certs(string $team, bool $refresh): array
+    {
+        $cacheKey = 'cloudops.access.certs.'.$team;
+        if ($refresh) {
+            Cache::forget($cacheKey);
+        }
+
+        /** @var array<string, string> */
+        return Cache::remember($cacheKey, 3600, function () use ($team): array {
+            try {
+                $body = Http::timeout(10)->get("https://{$team}/cdn-cgi/access/certs")->throw()->json();
+            } catch (Throwable) {
+                return [];
+            }
+            $out = [];
+            foreach ((array) ($body['public_certs'] ?? []) as $c) {
+                if (is_array($c) && is_string($c['kid'] ?? null) && is_string($c['cert'] ?? null)) {
+                    $out[$c['kid']] = $c['cert'];
+                }
+            }
+
+            return $out;
+        });
+    }
+
+    private static function b64(string $s): string
+    {
+        return (string) base64_decode(strtr($s, '-_', '+/').str_repeat('=', (4 - strlen($s) % 4) % 4), true);
+    }
+}

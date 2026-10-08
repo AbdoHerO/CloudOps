@@ -17,8 +17,15 @@ import (
 const LogrotateDir = "/etc/logrotate.d"
 
 func (d *Deps) siteParams(a apps.Application) nginx.SiteParams {
+	var certs map[string]bool
+	for h, c := range a.TLS {
+		if certs == nil {
+			certs = map[string]bool{}
+		}
+		certs[h] = c.Method == "origin_ca" // Origin CA: proxied through Cloudflare
+	}
 	return nginx.SiteParams{Slug: a.Slug, Hostnames: a.Hostnames, AppDir: d.appDir(a.Slug), DocumentRoot: a.DocumentRoot,
-		PHPVersion: a.PHPVersion, Type: a.Type, Socket: d.FPM.Socket(a.PHPVersion, a.Slug)}
+		PHPVersion: a.PHPVersion, Type: a.Type, Socket: d.FPM.Socket(a.PHPVersion, a.Slug), Certs: certs}
 }
 
 func (d *Deps) pool(a apps.Application) phpfpm.Pool {
@@ -76,6 +83,14 @@ func (d *Deps) RefreshApplications(ctx context.Context) []string {
 	}
 	var report []string
 	for _, a := range list {
+		for _, c := range a.TLS {
+			if c.Method == "origin_ca" {
+				if err := d.Nginx.EnsureRealIP(); err != nil {
+					report = append(report, outcome(a.Slug+": cloudflare real-ip snippet", err))
+				}
+				break
+			}
+		}
 		pool := d.pool(a)
 		if want, err := phpfpm.RenderPool(d.FPM, pool); err == nil {
 			if have, _ := os.ReadFile(d.FPM.PoolPath(a.PHPVersion, a.Slug)); !bytes.Equal(have, want) {

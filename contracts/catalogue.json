@@ -170,7 +170,7 @@
     {
       "name": "cert.issue",
       "summary": "Issue a certificate for a CloudOps hostname (Cloudflare Origin CA or Let's Encrypt) and switch its site to HTTPS.",
-      "phase": 8, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "phase": 8, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 300, "secret_params": [], "idempotency": "Re-issuing replaces the certificate."
     }
   ]

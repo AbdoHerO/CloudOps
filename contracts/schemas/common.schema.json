@@ -19,21 +19,35 @@
     "phpVersion": {
       "description": "A PHP version installed on the host. V1 installs 8.3 only; the design is version-aware.",
       "type": "string",
-      "enum": ["8.3"]
+      "enum": [
+        "8.3"
+      ]
     },
     "nodeVersion": {
       "description": "Node.js major used for builds. null means the global Node.js. V1: null or 24.",
-      "type": ["string", "null"],
-      "enum": [null, "24"]
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        null,
+        "24"
+      ]
     },
     "appType": {
       "type": "string",
-      "enum": ["laravel", "php"]
+      "enum": [
+        "laravel",
+        "php"
+      ]
     },
     "documentRoot": {
       "description": "Web root relative to the release directory.",
       "type": "string",
-      "enum": ["public", "."]
+      "enum": [
+        "public",
+        "."
+      ]
     },
     "gitUrl": {
       "description": "https:// URL without embedded credentials, or SSH scp-like form git@host:path. Nothing else (no file://, no ext::, no option-like values).",
@@ -74,45 +88,108 @@
     "repository": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["url", "branch"],
+      "required": [
+        "url",
+        "branch"
+      ],
       "properties": {
-        "url": { "$ref": "#/$defs/gitUrl" },
-        "branch": { "$ref": "#/$defs/gitRef" }
+        "url": {
+          "$ref": "#/$defs/gitUrl"
+        },
+        "branch": {
+          "$ref": "#/$defs/gitRef"
+        }
       }
     },
     "application": {
       "description": "An application as the agent records it. Contains no secret.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["slug", "type", "php_version", "node_version", "hostnames", "document_root", "health_path", "repository", "linux_user", "created_at", "current_release", "database", "workers", "scheduler"],
+      "required": [
+        "slug",
+        "type",
+        "php_version",
+        "node_version",
+        "hostnames",
+        "document_root",
+        "health_path",
+        "repository",
+        "linux_user",
+        "created_at",
+        "current_release",
+        "database",
+        "workers",
+        "scheduler"
+      ],
       "properties": {
-        "slug": { "$ref": "#/$defs/slug" },
-        "type": { "$ref": "#/$defs/appType" },
-        "php_version": { "$ref": "#/$defs/phpVersion" },
-        "node_version": { "$ref": "#/$defs/nodeVersion" },
+        "slug": {
+          "$ref": "#/$defs/slug"
+        },
+        "type": {
+          "$ref": "#/$defs/appType"
+        },
+        "php_version": {
+          "$ref": "#/$defs/phpVersion"
+        },
+        "node_version": {
+          "$ref": "#/$defs/nodeVersion"
+        },
         "hostnames": {
           "type": "array",
           "minItems": 1,
           "maxItems": 10,
           "uniqueItems": true,
-          "items": { "$ref": "#/$defs/hostname" }
+          "items": {
+            "$ref": "#/$defs/hostname"
+          }
         },
-        "document_root": { "$ref": "#/$defs/documentRoot" },
-        "health_path": { "$ref": "#/$defs/healthPath" },
-        "repository": { "$ref": "#/$defs/repository" },
-        "linux_user": { "type": "string", "pattern": "^co-[a-z][a-z0-9-]{1,24}[a-z0-9]$" },
-        "created_at": { "$ref": "#/$defs/timestamp" },
-        "current_release": { "oneOf": [{ "$ref": "#/$defs/releaseId" }, { "type": "null" }] },
+        "document_root": {
+          "$ref": "#/$defs/documentRoot"
+        },
+        "health_path": {
+          "$ref": "#/$defs/healthPath"
+        },
+        "repository": {
+          "$ref": "#/$defs/repository"
+        },
+        "linux_user": {
+          "type": "string",
+          "pattern": "^co-[a-z][a-z0-9-]{1,24}[a-z0-9]$"
+        },
+        "created_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "current_release": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/releaseId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "database": {
           "oneOf": [
-            { "type": "null" },
+            {
+              "type": "null"
+            },
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["name", "user"],
+              "required": [
+                "name",
+                "user"
+              ],
               "properties": {
-                "name": { "type": "string", "pattern": "^co_[a-z][a-z0-9_]{1,24}[a-z0-9]$" },
-                "user": { "type": "string", "pattern": "^co_[a-z][a-z0-9_]{1,24}[a-z0-9]$" }
+                "name": {
+                  "type": "string",
+                  "pattern": "^co_[a-z][a-z0-9_]{1,24}[a-z0-9]$"
+                },
+                "user": {
+                  "type": "string",
+                  "pattern": "^co_[a-z][a-z0-9_]{1,24}[a-z0-9]$"
+                }
               }
             }
           ]
@@ -120,13 +197,56 @@
         "workers": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["count", "queues"],
+          "required": [
+            "count",
+            "queues"
+          ],
           "properties": {
-            "count": { "type": "integer", "minimum": 0, "maximum": 4 },
-            "queues": { "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/queueName" } }
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4
+            },
+            "queues": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "$ref": "#/$defs/queueName"
+              }
+            }
           }
         },
-        "scheduler": { "type": "boolean" }
+        "scheduler": {
+          "type": "boolean"
+        },
+        "tls": {
+          "description": "Hostnames with a CloudOps-issued certificate (absent until the first).",
+          "type": "object",
+          "maxProperties": 10,
+          "propertyNames": {
+            "$ref": "#/$defs/hostname"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "method",
+              "not_after"
+            ],
+            "properties": {
+              "method": {
+                "type": "string",
+                "enum": [
+                  "origin_ca",
+                  "lets_encrypt"
+                ]
+              },
+              "not_after": {
+                "$ref": "#/$defs/timestamp"
+              }
+            }
+          }
+        }
       }
     },
     "queueName": {
@@ -136,41 +256,153 @@
     "deploymentStep": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "status", "duration_ms"],
+      "required": [
+        "name",
+        "status",
+        "duration_ms"
+      ],
       "properties": {
-        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,40}$" },
-        "status": { "type": "string", "enum": ["pending", "running", "ok", "failed", "skipped"] },
-        "duration_ms": { "type": "integer", "minimum": 0 },
-        "detail": { "type": "string", "maxLength": 500 }
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,40}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "running",
+            "ok",
+            "failed",
+            "skipped"
+          ]
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 500
+        }
       }
     },
     "deployment": {
       "description": "successful: the new release is live. failed: it never went live, current was not changed. rolled_back: it went live, failed after the switch, and current was returned to the previous release.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "slug", "status", "trigger", "ref", "commit", "release", "previous_release", "started_at", "finished_at", "steps", "error"],
+      "required": [
+        "id",
+        "slug",
+        "status",
+        "trigger",
+        "ref",
+        "commit",
+        "release",
+        "previous_release",
+        "started_at",
+        "finished_at",
+        "steps",
+        "error"
+      ],
       "properties": {
-        "id": { "$ref": "#/$defs/releaseId" },
-        "slug": { "$ref": "#/$defs/slug" },
-        "status": { "type": "string", "enum": ["pending", "running", "successful", "failed", "rolled_back"] },
-        "trigger": { "type": "string", "enum": ["manual", "webhook", "api", "revert"] },
-        "ref": { "$ref": "#/$defs/gitRef" },
-        "commit": { "oneOf": [{ "$ref": "#/$defs/commitSha" }, { "type": "null" }] },
-        "release": { "oneOf": [{ "$ref": "#/$defs/releaseId" }, { "type": "null" }] },
-        "previous_release": { "oneOf": [{ "$ref": "#/$defs/releaseId" }, { "type": "null" }] },
-        "started_at": { "$ref": "#/$defs/timestamp" },
-        "finished_at": { "oneOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }] },
-        "steps": { "type": "array", "items": { "$ref": "#/$defs/deploymentStep" } },
+        "id": {
+          "$ref": "#/$defs/releaseId"
+        },
+        "slug": {
+          "$ref": "#/$defs/slug"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "running",
+            "successful",
+            "failed",
+            "rolled_back"
+          ]
+        },
+        "trigger": {
+          "type": "string",
+          "enum": [
+            "manual",
+            "webhook",
+            "api",
+            "revert"
+          ]
+        },
+        "ref": {
+          "$ref": "#/$defs/gitRef"
+        },
+        "commit": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/commitSha"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "release": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/releaseId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previous_release": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/releaseId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "finished_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/deploymentStep"
+          }
+        },
         "error": {
           "oneOf": [
-            { "type": "null" },
+            {
+              "type": "null"
+            },
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["step", "message"],
+              "required": [
+                "step",
+                "message"
+              ],
               "properties": {
-                "step": { "type": "string", "maxLength": 40 },
-                "message": { "type": "string", "maxLength": 500 }
+                "step": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "message": {
+                  "type": "string",
+                  "maxLength": 500
+                }
               }
             }
           ]
@@ -180,16 +412,47 @@
     "backup": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "slug", "created_at", "database", "files", "size_bytes", "sha256", "location"],
+      "required": [
+        "id",
+        "slug",
+        "created_at",
+        "database",
+        "files",
+        "size_bytes",
+        "sha256",
+        "location"
+      ],
       "properties": {
-        "id": { "$ref": "#/$defs/releaseId" },
-        "slug": { "$ref": "#/$defs/slug" },
-        "created_at": { "$ref": "#/$defs/timestamp" },
-        "database": { "type": "boolean" },
-        "files": { "type": "boolean" },
-        "size_bytes": { "type": "integer", "minimum": 0 },
-        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "location": { "type": "string", "enum": ["local", "off-server"] }
+        "id": {
+          "$ref": "#/$defs/releaseId"
+        },
+        "slug": {
+          "$ref": "#/$defs/slug"
+        },
+        "created_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "database": {
+          "type": "boolean"
+        },
+        "files": {
+          "type": "boolean"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "location": {
+          "type": "string",
+          "enum": [
+            "local",
+            "off-server"
+          ]
+        }
       }
     }
   }

@@ -12,6 +12,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/audit"
 	"github.com/AbdoHerO/CloudOps/agent/internal/backup"
+	"github.com/AbdoHerO/CloudOps/agent/internal/certs"
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
 	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
@@ -52,6 +53,11 @@ type Databases interface {
 	Drop(ctx context.Context, name string) error
 }
 
+// Issuer issues a certificate for a hostname (certs.OriginCA on the server).
+type Issuer interface {
+	Issue(ctx context.Context, hostname string) (certs.Issued, error)
+}
+
 // Deps are the shared dependencies of handlers.
 type Deps struct {
 	Config  config.Config
@@ -67,6 +73,7 @@ type Deps struct {
 	MySQL   Databases
 	Workers workers.Manager
 	Backups *backup.Engine
+	Certs   Issuer
 
 	appMu sync.Mutex // serialises application mutations
 }
@@ -99,6 +106,7 @@ func Registry(d *Deps) map[string]Handler {
 		"backup.run":                d.backupRun,
 		"backup.list":               d.backupList,
 		"backup.restore":            d.backupRestore,
+		"cert.issue":                d.certIssue,
 	}
 }
 

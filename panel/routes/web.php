@@ -3,6 +3,7 @@
 use App\Http\Controllers\ApplicationController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\BackupController;
+use App\Http\Controllers\CertificateController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DeploymentController;
@@ -44,6 +45,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/applications/{application:slug}/scheduler', [WorkerController::class, 'scheduler'])->name('workers.scheduler');
 
     Route::get('/applications/{application:slug}/logs', [LogController::class, 'show'])->name('logs.show');
+    Route::post('/applications/{application:slug}/certificates', [CertificateController::class, 'store'])->name('certificates.store');
     Route::post('/applications/{application:slug}/backups', [BackupController::class, 'store'])->name('backups.store');
     Route::post('/applications/{application:slug}/backups/restore', [BackupController::class, 'restore'])->name('backups.restore');
 });

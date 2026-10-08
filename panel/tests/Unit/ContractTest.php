@@ -37,6 +37,7 @@ const SAMPLES = [
     'backup.run' => ['slug' => 'shop'],
     'backup.list' => ['slug' => 'shop'],
     'backup.restore' => ['slug' => 'shop', 'backup_id' => '20261008T120000Z', 'confirm' => 'shop'],
+    'cert.issue' => ['slug' => 'shop', 'hostname' => 'shop.example.com', 'method' => 'origin_ca'],
 ];
 
 it('has a sample for every implemented operation', function () {
