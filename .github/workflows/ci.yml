@@ -23,6 +23,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # the secret scan reads the whole history
+
+      - name: Secret scan (tracked files and full history; values are never printed)
+        run: bash scripts/secret-scan.sh --history
 
       - name: Every text file is committed with LF line endings
         run: |
@@ -52,7 +57,7 @@ jobs:
         # 24 notes are known and harmless for a read-only report).
         run: |
           shellcheck --version
-          shellcheck --severity=style --external-sources scripts/bootstrap-host.sh scripts/install-agent.sh scripts/install-panel.sh
+          shellcheck --severity=style --external-sources scripts/bootstrap-host.sh scripts/install-agent.sh scripts/install-panel.sh             scripts/setup-mysql.sh scripts/uninstall.sh scripts/secret-scan.sh
           shellcheck --severity=error --external-sources scripts/vps-audit.sh
           shellcheck --severity=warning --external-sources agent/test/*.sh
 
