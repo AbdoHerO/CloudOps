@@ -70,7 +70,7 @@ unchanged, nothing on 443, no new non-loopback listener, and no CloudOps path or
 
 **Exit:** CI green on the private repository, with no application code.
 
-## Phase 3 — Contracts
+## Phase 3 — Contracts · *done 2026-10-08* (`contracts/`; validated by `agent/internal/contracts` tests)
 
 - The agent **operation catalogue**: typed, versioned, explicitly finite (`02-architecture.md`
   section 4).

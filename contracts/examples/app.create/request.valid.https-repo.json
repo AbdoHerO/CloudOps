@@ -1,0 +1,1 @@
+{"v":1,"id":"c-2","op":"app.create","params":{"slug":"shop","type":"php","php_version":"8.3","hostnames":["shop.example.com","www.shop.example.com"],"document_root":".","health_path":"/","repository":{"url":"https://github.com/example/shop.git","branch":"main"}}}

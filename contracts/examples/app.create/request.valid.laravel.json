@@ -1,0 +1,1 @@
+{"v":1,"id":"c-1","op":"app.create","params":{"slug":"test-laravel","type":"laravel","php_version":"8.3","node_version":"24","hostnames":["test-laravel.cloudops.internal"],"repository":{"url":"git@github.com:AbdoHerO/CloudOps.git","branch":"fixture/test-laravel"}}}

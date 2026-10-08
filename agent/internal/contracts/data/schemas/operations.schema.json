@@ -1,0 +1,436 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.cloudops.internal/v1/operations.schema.json",
+  "title": "CloudOps agent operations: parameters and results",
+  "description": "One <operation>.params and one <operation>.result definition per operation in catalogue.json. Every object rejects unknown properties.",
+  "$defs": {
+    "empty": { "type": "object", "additionalProperties": false, "properties": {} },
+    "slugOnly": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug"],
+      "properties": { "slug": { "$ref": "common.schema.json#/$defs/slug" } }
+    },
+    "slugConfirm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "confirm"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "confirm": { "$ref": "common.schema.json#/$defs/confirmation" }
+      }
+    },
+
+    "system.prerequisites.read.params": { "$ref": "#/$defs/empty" },
+    "system.prerequisites.read.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ready", "agent_version", "os", "checks"],
+      "properties": {
+        "ready": { "description": "true when every required check is ok.", "type": "boolean" },
+        "agent_version": { "type": "string", "maxLength": 40 },
+        "os": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "version_id", "arch", "supported"],
+          "properties": {
+            "id": { "type": "string", "maxLength": 40 },
+            "version_id": { "type": "string", "maxLength": 20 },
+            "arch": { "type": "string", "maxLength": 20 },
+            "supported": { "type": "boolean" }
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "status", "required", "detail"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]{1,60}$" },
+              "status": { "type": "string", "enum": ["ok", "missing", "failed", "info"] },
+              "required": { "type": "boolean" },
+              "detail": { "type": "string", "maxLength": 500 }
+            }
+          }
+        }
+      }
+    },
+
+    "nginx.hostnames.read.params": { "$ref": "#/$defs/empty" },
+    "nginx.hostnames.read.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hostnames"],
+      "properties": {
+        "hostnames": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["hostname", "owner", "file"],
+            "properties": {
+              "hostname": { "type": "string", "maxLength": 253 },
+              "owner": { "type": "string", "enum": ["cloudops", "cloudforge", "other"] },
+              "file": { "type": "string", "maxLength": 300 },
+              "slug": { "$ref": "common.schema.json#/$defs/slug" }
+            }
+          }
+        }
+      }
+    },
+
+    "app.list.params": { "$ref": "#/$defs/empty" },
+    "app.list.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applications"],
+      "properties": {
+        "applications": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/application" } }
+      }
+    },
+
+    "app.read.params": { "$ref": "#/$defs/slugOnly" },
+    "app.read.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["application"],
+      "properties": { "application": { "$ref": "common.schema.json#/$defs/application" } }
+    },
+
+    "app.create.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "type", "php_version", "hostnames", "repository"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "type": { "$ref": "common.schema.json#/$defs/appType" },
+        "php_version": { "$ref": "common.schema.json#/$defs/phpVersion" },
+        "node_version": { "$ref": "common.schema.json#/$defs/nodeVersion" },
+        "hostnames": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/hostname" }
+        },
+        "document_root": { "$ref": "common.schema.json#/$defs/documentRoot" },
+        "health_path": { "$ref": "common.schema.json#/$defs/healthPath" },
+        "repository": { "$ref": "common.schema.json#/$defs/repository" }
+      }
+    },
+    "app.create.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["application", "deploy_key"],
+      "properties": {
+        "application": { "$ref": "common.schema.json#/$defs/application" },
+        "deploy_key": { "$ref": "#/$defs/publicKey" }
+      }
+    },
+
+    "app.delete.params": { "$ref": "#/$defs/slugConfirm" },
+    "app.delete.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deleted", "removed"],
+      "properties": {
+        "deleted": { "type": "boolean" },
+        "removed": { "type": "array", "items": { "type": "string", "maxLength": 300 } }
+      }
+    },
+
+    "app.env.write.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "content"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "content": {
+          "description": "The complete .env file. SECRET: masked in the audit log, never echoed.",
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "app.env.write.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bytes", "refreshed"],
+      "properties": {
+        "bytes": { "type": "integer", "minimum": 0 },
+        "refreshed": { "description": "true when the live release's configuration cache was rebuilt.", "type": "boolean" }
+      }
+    },
+
+    "publicKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["public_key", "fingerprint"],
+      "properties": {
+        "public_key": { "type": "string", "pattern": "^ssh-ed25519 [A-Za-z0-9+/=]{60,80}( [A-Za-z0-9@._-]{1,64})?$" },
+        "fingerprint": { "type": "string", "pattern": "^SHA256:[A-Za-z0-9+/]{43}$" }
+      }
+    },
+    "app.deploykey.read.params": { "$ref": "#/$defs/slugOnly" },
+    "app.deploykey.read.result": { "$ref": "#/$defs/publicKey" },
+
+    "app.git.check.params": { "$ref": "#/$defs/slugOnly" },
+    "app.git.check.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reachable", "ref", "commit", "detail"],
+      "properties": {
+        "reachable": { "type": "boolean" },
+        "ref": { "$ref": "common.schema.json#/$defs/gitRef" },
+        "commit": { "oneOf": [{ "$ref": "common.schema.json#/$defs/commitSha" }, { "type": "null" }] },
+        "detail": { "type": "string", "maxLength": 500 }
+      }
+    },
+
+    "deploy.run.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "ref": { "$ref": "common.schema.json#/$defs/gitRef" },
+        "migrate": { "description": "Run php artisan migrate --force. Off unless explicitly true.", "type": "boolean" },
+        "build_assets": { "description": "Run npm ci and npm run build when package-lock.json and a build script exist. Default true.", "type": "boolean" },
+        "trigger": { "type": "string", "enum": ["manual", "webhook", "api"] }
+      }
+    },
+    "deploy.run.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deployment"],
+      "properties": { "deployment": { "$ref": "common.schema.json#/$defs/deployment" } }
+    },
+
+    "deploy.revert.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "release": { "description": "A retained release; default: the one before the live release.", "$ref": "common.schema.json#/$defs/releaseId" }
+      }
+    },
+    "deploy.revert.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deployment"],
+      "properties": { "deployment": { "$ref": "common.schema.json#/$defs/deployment" } }
+    },
+
+    "deploy.list.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+      }
+    },
+    "deploy.list.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["current_release", "releases", "deployments"],
+      "properties": {
+        "current_release": { "oneOf": [{ "$ref": "common.schema.json#/$defs/releaseId" }, { "type": "null" }] },
+        "releases": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/releaseId" } },
+        "deployments": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/deployment" } }
+      }
+    },
+
+    "deploy.read.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "deployment_id"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "deployment_id": { "$ref": "common.schema.json#/$defs/releaseId" }
+      }
+    },
+    "deploy.read.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deployment", "log"],
+      "properties": {
+        "deployment": { "$ref": "common.schema.json#/$defs/deployment" },
+        "log": { "description": "Last lines of the deployment log, secrets masked.", "type": "array", "maxItems": 2000, "items": { "type": "string", "maxLength": 2000 } }
+      }
+    },
+
+    "db.create.params": { "$ref": "#/$defs/slugOnly" },
+    "db.create.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["database", "user", "env_updated"],
+      "properties": {
+        "database": { "type": "string", "pattern": "^co_[a-z][a-z0-9_]{1,24}[a-z0-9]$" },
+        "user": { "type": "string", "pattern": "^co_[a-z][a-z0-9_]{1,24}[a-z0-9]$" },
+        "env_updated": { "description": "The generated password was written to shared/.env; it is never returned.", "type": "boolean" }
+      }
+    },
+    "db.delete.params": { "$ref": "#/$defs/slugConfirm" },
+    "db.delete.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deleted"],
+      "properties": { "deleted": { "type": "boolean" } }
+    },
+    "db.status.params": { "$ref": "#/$defs/slugOnly" },
+    "db.status.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exists", "database", "user", "tables", "size_bytes"],
+      "properties": {
+        "exists": { "type": "boolean" },
+        "database": { "type": "string", "maxLength": 64 },
+        "user": { "type": "string", "maxLength": 64 },
+        "tables": { "type": "integer", "minimum": 0 },
+        "size_bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+
+    "worker.apply.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "count"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "count": { "description": "Number of queue workers; 0 stops and removes them.", "type": "integer", "minimum": 0, "maximum": 4 },
+        "queues": { "type": "array", "maxItems": 5, "uniqueItems": true, "items": { "$ref": "common.schema.json#/$defs/queueName" } }
+      }
+    },
+    "worker.apply.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "active"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "active": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "worker.restart.params": { "$ref": "#/$defs/slugOnly" },
+    "worker.restart.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["restarted"],
+      "properties": { "restarted": { "type": "integer", "minimum": 0 } }
+    },
+    "worker.status.params": { "$ref": "#/$defs/slugOnly" },
+    "worker.status.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workers", "scheduler"],
+      "properties": {
+        "workers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["unit", "active"],
+            "properties": {
+              "unit": { "type": "string", "pattern": "^cloudops-[a-z0-9@.-]+\\.service$" },
+              "active": { "type": "string", "maxLength": 20 }
+            }
+          }
+        },
+        "scheduler": { "type": "boolean" }
+      }
+    },
+    "scheduler.apply.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "enabled"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "enabled": { "type": "boolean" }
+      }
+    },
+    "scheduler.apply.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+
+    "logs.read.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "source"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "source": { "type": "string", "enum": ["laravel", "nginx-access", "nginx-error", "php-error", "php-slow", "worker"] },
+        "lines": { "type": "integer", "minimum": 1, "maximum": 500 }
+      }
+    },
+    "logs.read.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lines", "truncated"],
+      "properties": {
+        "lines": { "type": "array", "maxItems": 500, "items": { "type": "string", "maxLength": 4000 } },
+        "truncated": { "type": "boolean" }
+      }
+    },
+
+    "backup.run.params": { "$ref": "#/$defs/slugOnly" },
+    "backup.run.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["backup"],
+      "properties": { "backup": { "$ref": "common.schema.json#/$defs/backup" } }
+    },
+    "backup.list.params": { "$ref": "#/$defs/slugOnly" },
+    "backup.list.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["backups"],
+      "properties": { "backups": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/backup" } } }
+    },
+    "backup.restore.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "backup_id", "confirm"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "backup_id": { "$ref": "common.schema.json#/$defs/releaseId" },
+        "confirm": { "$ref": "common.schema.json#/$defs/confirmation" }
+      }
+    },
+    "backup.restore.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["restored", "database", "files"],
+      "properties": {
+        "restored": { "type": "boolean" },
+        "database": { "type": "boolean" },
+        "files": { "type": "boolean" }
+      }
+    },
+
+    "cert.issue.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "hostname", "method"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "hostname": { "$ref": "common.schema.json#/$defs/hostname" },
+        "method": { "type": "string", "enum": ["origin_ca", "lets_encrypt"] }
+      }
+    },
+    "cert.issue.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hostname", "method", "not_after"],
+      "properties": {
+        "hostname": { "$ref": "common.schema.json#/$defs/hostname" },
+        "method": { "type": "string", "enum": ["origin_ca", "lets_encrypt"] },
+        "not_after": { "$ref": "common.schema.json#/$defs/timestamp" }
+      }
+    }
+  }
+}

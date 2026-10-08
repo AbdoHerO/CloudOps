@@ -1,0 +1,1 @@
+{"v":1,"id":"p-1","ok":true,"result":{"ready":true,"agent_version":"0.1.0","os":{"id":"ubuntu","version_id":"24.04","arch":"aarch64","supported":true},"checks":[{"name":"os.supported","status":"ok","required":true,"detail":"Ubuntu 24.04"},{"name":"php.8.3.fpm","status":"ok","required":true,"detail":"/usr/sbin/php-fpm8.3"}]}}

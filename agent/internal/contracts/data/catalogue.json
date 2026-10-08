@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "description": "The complete, finite list of operations the CloudOps agent may ever serve. An operation is served only if it is listed here with status 'implemented' AND the agent has a handler for it; a test enforces both directions. There is no generic command operation and none may be added.",
+  "roles": {
+    "panel": "The unprivileged CloudOps panel: the Linux user configured as panel_user (default 'cloudops').",
+    "root": "uid 0 on the server, for the owner's command-line administration."
+  },
+  "never_offered": [
+    "shell.*", "exec", "exec.*", "command.*", "run.*", "bash", "sudo", "su",
+    "file.write", "file.delete", "path.*",
+    "docker.*", "container.*", "jenkins.*",
+    "firewall.*", "nftables.*", "iptables.*", "ufw.*",
+    "apt.*", "package.*", "dpkg.*",
+    "nginx.conf.*", "nginx.install", "systemd.*", "service.*", "user.*", "sql.*", "mysql.root.*"
+  ],
+  "operations": [
+    {
+      "name": "system.prerequisites.read",
+      "summary": "Read-only check of the host prerequisites contract (05-cloudforge-integration.md section 7.3).",
+      "phase": 4, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 30, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "nginx.hostnames.read",
+      "summary": "Every server_name on the host and who owns it (CloudOps, CloudForge, other). Read-only.",
+      "phase": 6, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 30, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "app.list",
+      "summary": "Applications recorded by the agent.",
+      "phase": 6, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "app.read",
+      "summary": "One application.",
+      "phase": 6, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "app.create",
+      "summary": "Create an application: Linux user and group co-<slug>, directory layout, deploy key, PHP-FPM pool, HTTP Nginx site. Refuses hostnames served by any non-CloudOps configuration.",
+      "phase": 6, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 120, "secret_params": [],
+      "idempotency": "Not idempotent: an existing slug is 'conflict'. A failure part-way removes what this call created."
+    },
+    {
+      "name": "app.delete",
+      "summary": "Delete an application and everything CloudOps created for it. Requires confirm == slug. Never touches its database (db.delete does).",
+      "phase": 6, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 120, "secret_params": [],
+      "idempotency": "Unknown slug is 'not_found'."
+    },
+    {
+      "name": "app.env.write",
+      "summary": "Replace shared/.env (mode 0600, owned by the application user) and refresh the live release's configuration cache.",
+      "phase": 7, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": ["content"], "idempotency": "Idempotent: same content, same result."
+    },
+    {
+      "name": "app.deploykey.read",
+      "summary": "The application's read-only deploy key (public half only; the private key never leaves the server).",
+      "phase": 7, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "app.git.check",
+      "summary": "git ls-remote of the configured branch, as the application user.",
+      "phase": 7, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "read-only (network)"
+    },
+    {
+      "name": "deploy.run",
+      "summary": "Release-based deployment: lock, fetch, link shared, Composer, npm build, storage:link, opt-in migrations, optimize, pre-switch health check, atomic switch, worker restart, post-switch health check, automatic revert, cleanup.",
+      "phase": 7, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 1800, "secret_params": [],
+      "idempotency": "Not idempotent: each call is a new deployment. A second call while one runs is 'busy'."
+    },
+    {
+      "name": "deploy.revert",
+      "summary": "Point current at a retained release (default: the previous one) and restart workers.",
+      "phase": 7, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 120, "secret_params": [], "idempotency": "Reverting to the live release is 'conflict'."
+    },
+    {
+      "name": "deploy.list",
+      "summary": "Live release, retained releases and recent deployments.",
+      "phase": 7, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "deploy.read",
+      "summary": "One deployment record and the tail of its log, secrets masked.",
+      "phase": 7, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "db.create",
+      "summary": "Create database co_<slug> and user co_<slug>@localhost with a generated password, written to shared/.env and never returned.",
+      "phase": 9, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "An existing database is 'conflict'."
+    },
+    {
+      "name": "db.delete",
+      "summary": "Drop database co_<slug> and its user. Requires confirm == slug.",
+      "phase": 9, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "Unknown database is 'not_found'."
+    },
+    {
+      "name": "db.status",
+      "summary": "Whether the application's database exists, its table count and size.",
+      "phase": 9, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 20, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "worker.apply",
+      "summary": "Set the number of queue workers (systemd units cloudops-<slug>-worker@<n>.service, running as the application user).",
+      "phase": 10, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "Idempotent: the result is the requested count."
+    },
+    {
+      "name": "worker.restart",
+      "summary": "Gracefully restart the application's queue workers.",
+      "phase": 10, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 120, "secret_params": [], "idempotency": "Idempotent."
+    },
+    {
+      "name": "worker.status",
+      "summary": "State of the application's worker units and scheduler entry.",
+      "phase": 10, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "scheduler.apply",
+      "summary": "Enable or disable the Laravel scheduler entry /etc/cron.d/cloudops-<slug>.",
+      "phase": 10, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 20, "secret_params": [], "idempotency": "Idempotent."
+    },
+    {
+      "name": "logs.read",
+      "summary": "Tail of one log of one application, secrets masked; can never read outside that application.",
+      "phase": 11, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "backup.run",
+      "summary": "Back up the application's database and shared/ directory.",
+      "phase": 11, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 1800, "secret_params": [], "idempotency": "Each call is a new backup."
+    },
+    {
+      "name": "backup.list",
+      "summary": "The application's backups.",
+      "phase": 11, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "backup.restore",
+      "summary": "Restore a backup over the application's database and shared/ directory. Requires confirm == slug.",
+      "phase": 11, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 1800, "secret_params": [], "idempotency": "Restoring the same backup twice gives the same state."
+    },
+    {
+      "name": "cert.issue",
+      "summary": "Issue a certificate for a CloudOps hostname (Cloudflare Origin CA or Let's Encrypt) and switch its site to HTTPS.",
+      "phase": 8, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 300, "secret_params": [], "idempotency": "Re-issuing replaces the certificate."
+    }
+  ]
+}

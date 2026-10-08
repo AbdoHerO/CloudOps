@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.cloudops.internal/v1/envelope.schema.json",
+  "title": "CloudOps agent wire protocol, version 1",
+  "description": "One request per connection on the agent's Unix socket: the client writes one JSON object followed by a newline; the agent answers with one JSON object followed by a newline and closes the connection.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "id", "op", "params"],
+      "properties": {
+        "v": { "const": 1 },
+        "id": {
+          "description": "Caller-chosen request identifier, echoed in the response and the audit log.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+        },
+        "op": {
+          "description": "Operation name: lower-case dotted words. Only names in catalogue.json with status 'implemented' are served.",
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*){1,3}$"
+        },
+        "params": { "type": "object" }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "id", "ok"],
+      "properties": {
+        "v": { "const": 1 },
+        "id": {
+          "description": "The request id, or '-' when the request could not be read.",
+          "type": "string",
+          "pattern": "^([A-Za-z0-9._:-]{1,64}|-)$"
+        },
+        "ok": { "type": "boolean" },
+        "result": { "type": "object" },
+        "error": { "$ref": "#/$defs/error" }
+      },
+      "oneOf": [
+        { "properties": { "ok": { "const": true } }, "required": ["result"], "not": { "required": ["error"] } },
+        { "properties": { "ok": { "const": false } }, "required": ["error"], "not": { "required": ["result"] } }
+      ]
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "$ref": "#/$defs/errorCode" },
+        "message": {
+          "description": "Human-readable, never contains a secret, a stack trace or a raw command line.",
+          "type": "string",
+          "maxLength": 500
+        },
+        "details": { "type": "object" }
+      }
+    },
+    "errorCode": {
+      "type": "string",
+      "enum": [
+        "bad_request",
+        "request_too_large",
+        "unsupported_version",
+        "unknown_operation",
+        "invalid_params",
+        "unauthorized",
+        "forbidden",
+        "denied_resource",
+        "not_found",
+        "conflict",
+        "precondition_failed",
+        "busy",
+        "timeout",
+        "operation_failed",
+        "internal"
+      ]
+    }
+  }
+}

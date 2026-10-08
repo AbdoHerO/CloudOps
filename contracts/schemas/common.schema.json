@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.cloudops.internal/v1/common.schema.json",
+  "title": "CloudOps common types",
+  "description": "Shared value types. Every pattern is RE2-compatible (no look-around) so that the Go agent and the PHP panel evaluate them identically.",
+  "$defs": {
+    "slug": {
+      "description": "Application identifier. Becomes the Linux user co-<slug>, the directory /srv/cloudops/apps/<slug>/, the PHP-FPM pool and socket name, and the database co_<slug> (hyphens become underscores).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,24}[a-z0-9]$"
+    },
+    "hostname": {
+      "description": "Lower-case fully qualified domain name, IDN already converted to punycode. No wildcard, no trailing dot.",
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 253,
+      "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$"
+    },
+    "phpVersion": {
+      "description": "A PHP version installed on the host. V1 installs 8.3 only; the design is version-aware.",
+      "type": "string",
+      "enum": ["8.3"]
+    },
+    "nodeVersion": {
+      "description": "Node.js major used for builds. null means the global Node.js. V1: null or 24.",
+      "type": ["string", "null"],
+      "enum": [null, "24"]
+    },
+    "appType": {
+      "type": "string",
+      "enum": ["laravel", "php"]
+    },
+    "documentRoot": {
+      "description": "Web root relative to the release directory.",
+      "type": "string",
+      "enum": ["public", "."]
+    },
+    "gitUrl": {
+      "description": "https:// URL without embedded credentials, or SSH scp-like form git@host:path. Nothing else (no file://, no ext::, no option-like values).",
+      "type": "string",
+      "maxLength": 300,
+      "pattern": "^(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~/-]+|git@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+)$"
+    },
+    "gitRef": {
+      "description": "Branch or tag name. Cannot start with '-', so it can never be read as a git option.",
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9._/-]{0,99}$"
+    },
+    "commitSha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "healthPath": {
+      "description": "Absolute URL path requested by the health checks.",
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^/[A-Za-z0-9._~/-]*$"
+    },
+    "releaseId": {
+      "description": "UTC timestamp naming a release directory and its deployment, with an optional sequence suffix.",
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "confirmation": {
+      "description": "For destructive operations: must repeat the exact slug. The agent compares it.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,24}[a-z0-9]$"
+    },
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "branch"],
+      "properties": {
+        "url": { "$ref": "#/$defs/gitUrl" },
+        "branch": { "$ref": "#/$defs/gitRef" }
+      }
+    },
+    "application": {
+      "description": "An application as the agent records it. Contains no secret.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "type", "php_version", "node_version", "hostnames", "document_root", "health_path", "repository", "linux_user", "created_at", "current_release", "database", "workers", "scheduler"],
+      "properties": {
+        "slug": { "$ref": "#/$defs/slug" },
+        "type": { "$ref": "#/$defs/appType" },
+        "php_version": { "$ref": "#/$defs/phpVersion" },
+        "node_version": { "$ref": "#/$defs/nodeVersion" },
+        "hostnames": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/hostname" }
+        },
+        "document_root": { "$ref": "#/$defs/documentRoot" },
+        "health_path": { "$ref": "#/$defs/healthPath" },
+        "repository": { "$ref": "#/$defs/repository" },
+        "linux_user": { "type": "string", "pattern": "^co-[a-z][a-z0-9-]{1,24}[a-z0-9]$" },
+        "created_at": { "$ref": "#/$defs/timestamp" },
+        "current_release": { "oneOf": [{ "$ref": "#/$defs/releaseId" }, { "type": "null" }] },
+        "database": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "user"],
+              "properties": {
+                "name": { "type": "string", "pattern": "^co_[a-z][a-z0-9_]{1,24}[a-z0-9]$" },
+                "user": { "type": "string", "pattern": "^co_[a-z][a-z0-9_]{1,24}[a-z0-9]$" }
+              }
+            }
+          ]
+        },
+        "workers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["count", "queues"],
+          "properties": {
+            "count": { "type": "integer", "minimum": 0, "maximum": 4 },
+            "queues": { "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/queueName" } }
+          }
+        },
+        "scheduler": { "type": "boolean" }
+      }
+    },
+    "queueName": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+    },
+    "deploymentStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "status", "duration_ms"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,40}$" },
+        "status": { "type": "string", "enum": ["pending", "running", "ok", "failed", "skipped"] },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "detail": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "deployment": {
+      "description": "successful: the new release is live. failed: it never went live, current was not changed. rolled_back: it went live, failed after the switch, and current was returned to the previous release.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "slug", "status", "trigger", "ref", "commit", "release", "previous_release", "started_at", "finished_at", "steps", "error"],
+      "properties": {
+        "id": { "$ref": "#/$defs/releaseId" },
+        "slug": { "$ref": "#/$defs/slug" },
+        "status": { "type": "string", "enum": ["pending", "running", "successful", "failed", "rolled_back"] },
+        "trigger": { "type": "string", "enum": ["manual", "webhook", "api", "revert"] },
+        "ref": { "$ref": "#/$defs/gitRef" },
+        "commit": { "oneOf": [{ "$ref": "#/$defs/commitSha" }, { "type": "null" }] },
+        "release": { "oneOf": [{ "$ref": "#/$defs/releaseId" }, { "type": "null" }] },
+        "previous_release": { "oneOf": [{ "$ref": "#/$defs/releaseId" }, { "type": "null" }] },
+        "started_at": { "$ref": "#/$defs/timestamp" },
+        "finished_at": { "oneOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }] },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/deploymentStep" } },
+        "error": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["step", "message"],
+              "properties": {
+                "step": { "type": "string", "maxLength": 40 },
+                "message": { "type": "string", "maxLength": 500 }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "slug", "created_at", "database", "files", "size_bytes", "sha256", "location"],
+      "properties": {
+        "id": { "$ref": "#/$defs/releaseId" },
+        "slug": { "$ref": "#/$defs/slug" },
+        "created_at": { "$ref": "#/$defs/timestamp" },
+        "database": { "type": "boolean" },
+        "files": { "type": "boolean" },
+        "size_bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "location": { "type": "string", "enum": ["local", "off-server"] }
+      }
+    }
+  }
+}

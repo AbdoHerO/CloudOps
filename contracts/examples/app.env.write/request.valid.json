@@ -1,0 +1,1 @@
+{"v":1,"id":"e-1","op":"app.env.write","params":{"slug":"test-laravel","content":"APP_ENV=production\nAPP_KEY=base64:REDACTED-EXAMPLE\n"}}

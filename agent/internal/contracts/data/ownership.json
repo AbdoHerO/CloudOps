@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "rule": "Every resource has exactly one owner. CloudOps writes a path only if it matches 'owned' AND matches nothing in 'denied' (apart from the listed exceptions). A resource CloudOps does not own is never CloudOps drift: it is read at most, never corrected.",
+  "owned": {
+    "path_prefixes": [
+      "/srv/cloudops/",
+      "/etc/cloudops/",
+      "/var/lib/cloudops/",
+      "/var/log/cloudops/",
+      "/run/cloudops/"
+    ],
+    "exact_paths": [
+      "/etc/nginx/conf.d/zz-cloudops.conf"
+    ],
+    "path_patterns": [
+      "^/etc/systemd/system/cloudops-[a-z0-9][a-z0-9@.-]*\\.(service|timer)$",
+      "^/etc/cron\\.d/cloudops-[a-z][a-z0-9-]{1,24}[a-z0-9]$",
+      "^/etc/logrotate\\.d/cloudops(-[a-z0-9-]+)?$"
+    ],
+    "names": {
+      "linux_user": "^(cloudops|co-[a-z][a-z0-9-]{1,24}[a-z0-9])$",
+      "systemd_unit": "^cloudops-[a-z0-9][a-z0-9@.-]*\\.(service|timer)$",
+      "mysql_database": "^co_[a-z][a-z0-9_]{1,24}[a-z0-9]$",
+      "mysql_user": "^(co_[a-z][a-z0-9_]{1,24}[a-z0-9]|cloudops_admin|cloudops_panel)$",
+      "nginx_site_file": "^/etc/cloudops/nginx/sites/[a-z][a-z0-9-]{1,24}[a-z0-9]\\.conf$"
+    }
+  },
+  "denied": {
+    "path_prefixes": [
+      "/etc/nginx/",
+      "/opt/cloudforge/",
+      "/var/lib/cloudforge/",
+      "/etc/letsencrypt/",
+      "/var/lib/docker/",
+      "/etc/docker/",
+      "/run/docker",
+      "/var/lib/jenkins/",
+      "/etc/default/jenkins",
+      "/etc/systemd/system/jenkins",
+      "/etc/systemd/system/docker",
+      "/etc/systemd/system/nginx",
+      "/etc/systemd/system/mysql",
+      "/etc/apt/",
+      "/etc/ssh/",
+      "/etc/sudoers",
+      "/etc/passwd",
+      "/etc/shadow",
+      "/etc/group",
+      "/etc/gshadow",
+      "/etc/nftables.conf",
+      "/etc/iptables/",
+      "/etc/ufw/",
+      "/etc/firewalld/",
+      "/etc/mysql/",
+      "/var/lib/mysql/",
+      "/etc/php/",
+      "/root/",
+      "/home/",
+      "/boot/",
+      "/usr/",
+      "/bin/",
+      "/sbin/",
+      "/lib/",
+      "/lib64/",
+      "/proc/",
+      "/sys/",
+      "/dev/"
+    ],
+    "exceptions": [
+      "/etc/nginx/conf.d/zz-cloudops.conf"
+    ],
+    "cloudforge_markers": {
+      "nginx_site_file": "^/etc/nginx/conf\\.d/cloudforge-.+\\.conf$",
+      "nginx_site_header": "# cloudforge-site:",
+      "docker_labels": ["io.cloudforge.", "com.cloudforge."],
+      "dns_comment": "Managed by CloudForge",
+      "firewall_comment": "CloudForge managed service",
+      "nft_table": "inet cloudforge",
+      "jenkins_folder": "^cloudforge-"
+    }
+  }
+}

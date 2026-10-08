@@ -1,0 +1,1 @@
+{"v":1,"id":"c-11","op":"app.create","params":{"slug":"shop","type":"laravel","php_version":"8.3","hostnames":["a.example.com; include /etc/shadow"],"repository":{"url":"https://github.com/a/b.git","branch":"main"}}}
