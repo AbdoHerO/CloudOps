@@ -17,4 +17,11 @@ return [
         'name' => env('CLOUDOPS_SERVER_NAME', 'local'),
     ],
 
+    /*
+    | Signed push webhooks (GitHub, GitLab): POST /hooks/{github|gitlab}/{slug}.
+    */
+    'webhooks' => [
+        'per_minute' => (int) env('CLOUDOPS_WEBHOOKS_PER_MINUTE', 30),
+    ],
+
 ];

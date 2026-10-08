@@ -1,0 +1,883 @@
+// Package deploy is the release-based deployment engine (02-architecture.md section 10).
+//
+// Every build command (git, Composer, npm, artisan) runs as the application's Linux user in the
+// release directory, with a clean environment. A release goes live only after a pre-switch health
+// check against its own PHP-FPM pool; a failed post-switch check re-points `current` to the
+// previous release without rebuilding it.
+package deploy
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
+	"github.com/AbdoHerO/CloudOps/agent/internal/fcgi"
+	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/system"
+)
+
+// Programs.
+const (
+	PHPPrefix = "/usr/bin/php"
+	Composer  = "/usr/local/bin/composer"
+	Git       = "/usr/bin/git"
+	Node      = "/usr/bin/node"
+	NPMCli    = "/usr/lib/node_modules/npm/bin/npm-cli.js"
+	Chmod     = "/usr/bin/chmod"
+)
+
+// Statuses (contracts: deployment).
+const (
+	StatusRunning    = "running"
+	StatusSuccessful = "successful"
+	StatusFailed     = "failed"
+	StatusRolledBack = "rolled_back"
+)
+
+// Step is one recorded step.
+type Step struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	DurationMS int64  `json:"duration_ms"`
+	Detail     string `json:"detail,omitempty"`
+}
+
+// StepError says where a deployment failed.
+type StepError struct {
+	Step    string `json:"step"`
+	Message string `json:"message"`
+}
+
+// Record is a deployment (contracts: deployment).
+type Record struct {
+	ID              string     `json:"id"`
+	Slug            string     `json:"slug"`
+	Status          string     `json:"status"`
+	Trigger         string     `json:"trigger"`
+	Ref             string     `json:"ref"`
+	Commit          *string    `json:"commit"`
+	Release         *string    `json:"release"`
+	PreviousRelease *string    `json:"previous_release"`
+	StartedAt       string     `json:"started_at"`
+	FinishedAt      *string    `json:"finished_at"`
+	Steps           []Step     `json:"steps"`
+	Error           *StepError `json:"error"`
+}
+
+// Options of one deployment.
+type Options struct {
+	Ref         string
+	Migrate     bool
+	BuildAssets bool
+	Trigger     string
+}
+
+// Engine deploys applications.
+type Engine struct {
+	Runner   system.Runner
+	FS       fsx.FS
+	Apps     apps.Registry
+	Socket   func(phpVersion, slug string) string
+	AppsRoot string
+	StateDir string
+	Keep     int
+	// HTTPStatus performs the post-switch check through Nginx (replaceable in tests).
+	HTTPStatus func(ctx context.Context, hostname, path string) (int, error)
+	// RestartWorkers restarts the application's queue workers (nil: none configured).
+	RestartWorkers func(ctx context.Context, a apps.Application) error
+	// IDs resolves the application user.
+	IDs func(name string) (uint32, uint32, error)
+
+	mu     sync.Mutex
+	active map[string]bool
+}
+
+// ErrBusy means another deployment or change of the application is running.
+var ErrBusy = errors.New("deploy: another deployment of this application is running")
+
+// TryLock reserves slug; Unlock releases it.
+func (e *Engine) TryLock(slug string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.active == nil {
+		e.active = map[string]bool{}
+	}
+	if e.active[slug] {
+		return false
+	}
+	e.active[slug] = true
+	return true
+}
+
+// Unlock releases slug.
+func (e *Engine) Unlock(slug string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.active, slug)
+}
+
+// Busy reports whether slug is being deployed.
+func (e *Engine) Busy(slug string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.active[slug]
+}
+
+type run struct {
+	e       *Engine
+	app     apps.Application
+	rec     Record
+	appDir  string
+	release string // absolute release directory
+	cred    *system.Credential
+	gid     int
+	env     []string
+	log     bytes.Buffer
+	mask    func(string) string
+}
+
+// Deploy runs a deployment. Deployment failures are reported in the record, not as an error.
+func (e *Engine) Deploy(ctx context.Context, slug string, opts Options) (Record, error) {
+	app, err := e.Apps.Get(slug)
+	if err != nil {
+		return Record{}, err
+	}
+	if !e.TryLock(slug) {
+		return Record{}, ErrBusy
+	}
+	defer e.Unlock(slug)
+
+	r, err := e.newRun(app, opts)
+	if err != nil {
+		return Record{}, err
+	}
+	r.execute(ctx, opts)
+	return r.rec, nil
+}
+
+func (e *Engine) newRun(app apps.Application, opts Options) (*run, error) {
+	uid, gid, err := e.IDs(app.LinuxUser)
+	if err != nil {
+		return nil, err
+	}
+	appDir := filepath.ToSlash(filepath.Join(e.AppsRoot, app.Slug))
+	ref := opts.Ref
+	if ref == "" {
+		ref = app.Repository.Branch
+	}
+	trigger := opts.Trigger
+	if trigger == "" {
+		trigger = "api"
+	}
+	id := e.newReleaseID(appDir)
+	now := time.Now().UTC().Format(time.RFC3339)
+	r := &run{
+		e: e, app: app, appDir: appDir, release: appDir + "/releases/" + id,
+		cred: &system.Credential{UID: uid, GID: gid}, gid: int(gid),
+		rec: Record{ID: id, Slug: app.Slug, Status: StatusRunning, Trigger: trigger, Ref: ref, StartedAt: now, Steps: []Step{}},
+	}
+	r.env = []string{
+		"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + appDir, "LANG=C.UTF-8", "LC_ALL=C.UTF-8", "CI=1", "NO_COLOR=1",
+		"COMPOSER_HOME=" + appDir + "/.cache/composer", "COMPOSER_CACHE_DIR=" + appDir + "/.cache/composer/cache",
+		"npm_config_cache=" + appDir + "/.cache/npm", "npm_config_update_notifier=false", "npm_config_fund=false",
+		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_SSH_COMMAND=ssh -i " + appDir + "/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" +
+			appDir + "/.ssh/known_hosts -o BatchMode=yes -o ConnectTimeout=20",
+	}
+	r.mask = secretMasker(appDir + "/shared/.env")
+	if prev, err := os.Readlink(appDir + "/current"); err == nil {
+		p := filepath.Base(prev)
+		r.rec.PreviousRelease = &p
+	}
+	return r, nil
+}
+
+func (e *Engine) newReleaseID(appDir string) string {
+	base := time.Now().UTC().Format("20060102T150405Z")
+	id := base
+	for i := 1; i < 1000; i++ {
+		if _, err := os.Lstat(appDir + "/releases/" + id); errors.Is(err, os.ErrNotExist) {
+			return id
+		}
+		id = fmt.Sprintf("%s-%d", base, i)
+	}
+	return id
+}
+
+// step runs fn and records it. It returns false when the step failed.
+func (r *run) step(name string, fn func() (string, error)) bool {
+	start := time.Now()
+	r.logf("== %s", name)
+	detail, err := fn()
+	st := Step{Name: name, Status: "ok", DurationMS: time.Since(start).Milliseconds(), Detail: r.mask(trim(detail, 300))}
+	if err != nil {
+		st.Status = "failed"
+		msg := r.mask(trim(err.Error(), 400))
+		st.Detail = msg
+		r.rec.Error = &StepError{Step: name, Message: msg}
+		r.logf("FAILED: %s", msg)
+	}
+	r.rec.Steps = append(r.rec.Steps, st)
+	r.flushLog()
+	return err == nil
+}
+
+func (r *run) skip(name, why string) {
+	r.rec.Steps = append(r.rec.Steps, Step{Name: name, Status: "skipped", Detail: why})
+	r.logf("== %s: skipped (%s)", name, why)
+}
+
+func (r *run) execute(ctx context.Context, opts Options) {
+	defer r.finish()
+	laravel := r.app.Type == "laravel"
+	php := PHPPrefix + r.app.PHPVersion
+
+	if !r.step("fetch", func() (string, error) { return r.fetch(ctx) }) {
+		r.failBeforeSwitch()
+		return
+	}
+	if !r.step("validate", r.validate) {
+		r.failBeforeSwitch()
+		return
+	}
+	if !r.step("link_shared", r.linkShared) {
+		r.failBeforeSwitch()
+		return
+	}
+	if laravel {
+		if !r.step("environment", r.ensureEnv) {
+			r.failBeforeSwitch()
+			return
+		}
+	}
+	if fileExists(r.release + "/composer.json") {
+		if !r.step("composer", func() (string, error) {
+			return r.cmd(ctx, 15*time.Minute, php, Composer, "install", "--no-dev", "--optimize-autoloader", "--no-interaction", "--no-progress", "--prefer-dist")
+		}) {
+			r.failBeforeSwitch()
+			return
+		}
+	} else {
+		r.skip("composer", "no composer.json")
+	}
+	if opts.BuildAssets && fileExists(r.release+"/package-lock.json") {
+		if !r.step("npm_ci", func() (string, error) {
+			return r.cmd(ctx, 15*time.Minute, Node, NPMCli, "ci", "--no-audit", "--no-fund")
+		}) {
+			r.failBeforeSwitch()
+			return
+		}
+		if hasBuildScript(r.release + "/package.json") {
+			if !r.step("npm_build", func() (string, error) { return r.cmd(ctx, 15*time.Minute, Node, NPMCli, "run", "build") }) {
+				r.failBeforeSwitch()
+				return
+			}
+		} else {
+			r.skip("npm_build", "no build script")
+		}
+		_ = r.e.FS.RemoveAll(r.release + "/node_modules") // build-time only
+	} else {
+		r.skip("npm_ci", "assets not built (no package-lock.json or disabled)")
+	}
+	if laravel {
+		if !r.step("storage_link", func() (string, error) {
+			return r.cmd(ctx, 2*time.Minute, php, "artisan", "storage:link", "--no-interaction")
+		}) {
+			r.failBeforeSwitch()
+			return
+		}
+		if opts.Migrate {
+			if !r.step("migrate", func() (string, error) {
+				return r.cmd(ctx, 10*time.Minute, php, "artisan", "migrate", "--force", "--no-interaction")
+			}) {
+				r.failBeforeSwitch()
+				return
+			}
+		} else {
+			r.skip("migrate", "migrations not requested")
+		}
+		if !r.step("optimize", func() (string, error) {
+			return r.cmd(ctx, 5*time.Minute, php, "artisan", "optimize", "--no-interaction")
+		}) {
+			r.failBeforeSwitch()
+			return
+		}
+	}
+	if !r.step("permissions", func() (string, error) { return r.permissions(ctx) }) {
+		r.failBeforeSwitch()
+		return
+	}
+	if !r.step("pre_switch_health", func() (string, error) { return r.preSwitchHealth(ctx) }) {
+		r.failBeforeSwitch()
+		return
+	}
+	if !r.step("switch", r.switchCurrent) {
+		r.failBeforeSwitch()
+		return
+	}
+	if r.e.RestartWorkers != nil && r.app.Workers.Count > 0 {
+		r.step("workers", func() (string, error) { return "restarted", r.e.RestartWorkers(ctx, r.app) })
+	}
+	if !r.step("post_switch_health", func() (string, error) { return r.postSwitchHealth(ctx) }) {
+		r.revert(ctx)
+		return
+	}
+	rel := r.rec.ID
+	r.rec.Release = &rel
+	r.rec.Status = StatusSuccessful
+	r.app.CurrentRelease = &rel
+	_ = r.e.Apps.Put(r.app)
+	r.step("cleanup", r.cleanup)
+}
+
+func (r *run) failBeforeSwitch() {
+	r.rec.Status = StatusFailed
+	// The release never went live: remove it; the log keeps what happened.
+	_ = r.e.FS.RemoveAll(r.release)
+	r.logf("release %s removed; current is unchanged", r.rec.ID)
+}
+
+func (r *run) revert(ctx context.Context) {
+	r.rec.Status = StatusRolledBack
+	rel := r.rec.ID
+	r.rec.Release = &rel
+	r.step("revert", func() (string, error) {
+		target := "releases/" + PlaceholderOr(r.rec.PreviousRelease)
+		if err := r.e.FS.SymlinkAtomic(target, r.appDir+"/current", int(r.cred.UID), r.gid); err != nil {
+			return "", err
+		}
+		if r.e.RestartWorkers != nil && r.app.Workers.Count > 0 {
+			_ = r.e.RestartWorkers(ctx, r.app)
+		}
+		return "current -> " + target + " (not rebuilt)", nil
+	})
+}
+
+// PlaceholderOr returns the previous release, or the placeholder release when there is none.
+func PlaceholderOr(prev *string) string {
+	if prev == nil || *prev == "" {
+		return "00000000T000000Z"
+	}
+	return *prev
+}
+
+func (r *run) finish() {
+	now := time.Now().UTC().Format(time.RFC3339)
+	r.rec.FinishedAt = &now
+	r.logf("== result: %s", r.rec.Status)
+	r.flushLog()
+	_ = r.e.saveRecord(r.rec)
+}
+
+func (r *run) fetch(ctx context.Context) (string, error) {
+	url := r.app.Repository.URL
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "git@") {
+		return "", errors.New("repository URL must be https:// or git@host:path")
+	}
+	if _, err := r.cmdIn(ctx, r.appDir+"/releases", 10*time.Minute, Git,
+		"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always",
+		"clone", "--depth", "1", "--single-branch", "--no-tags", "--branch", r.rec.Ref, "--", url, r.release); err != nil {
+		return "", err
+	}
+	out, err := r.cmd(ctx, time.Minute, Git, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	sha := strings.TrimSpace(out)
+	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(sha) {
+		return "", errors.New("unexpected commit id")
+	}
+	r.rec.Commit = &sha
+	if err := r.e.FS.RemoveAll(r.release + "/.git"); err != nil {
+		return "", err
+	}
+	return "commit " + sha, nil
+}
+
+func (r *run) validate() (string, error) {
+	required := []string{"index.php"}
+	if r.app.DocumentRoot == "public" {
+		required = []string{"public/index.php"}
+	}
+	if r.app.Type == "laravel" {
+		required = append(required, "artisan", "composer.json")
+	}
+	for _, f := range required {
+		fi, err := os.Lstat(r.release + "/" + f)
+		if err != nil || !fi.Mode().IsRegular() {
+			return "", fmt.Errorf("%s is missing or not a regular file", f)
+		}
+	}
+	return "source layout ok", nil
+}
+
+// permissions lets the web server (a member of the application group) read the document root
+// and nothing else: builds run under the agent's umask 0077, so the release starts out private.
+// chmod runs as the application user, so it can only ever change the application's own files,
+// and it ignores the symlinks it meets while recursing.
+func (r *run) permissions(ctx context.Context) (string, error) {
+	if r.app.DocumentRoot == "." {
+		if _, err := r.cmd(ctx, 2*time.Minute, Chmod, "-R", "u=rwX,g=rX,o=", "--", r.release); err != nil {
+			return "", err
+		}
+		return "release readable by the web server (document root is the release)", nil
+	}
+	if _, err := r.cmd(ctx, time.Minute, Chmod, "u=rwx,g=x,o=", "--", r.release); err != nil {
+		return "", err
+	}
+	if _, err := r.cmd(ctx, 2*time.Minute, Chmod, "-R", "u=rwX,g=rX,o=", "--", r.release+"/"+r.app.DocumentRoot); err != nil {
+		return "", err
+	}
+	return r.app.DocumentRoot + "/ readable by the web server; the rest of the release is private", nil
+}
+
+func (r *run) linkShared() (string, error) {
+	if err := r.e.FS.RemoveAll(r.release + "/storage"); err != nil {
+		return "", err
+	}
+	if err := r.e.FS.SymlinkAtomic("../../shared/storage", r.release+"/storage", int(r.cred.UID), r.gid); err != nil {
+		return "", err
+	}
+	if r.app.Type == "laravel" {
+		if err := r.e.FS.Remove(r.release + "/.env"); err != nil {
+			return "", err
+		}
+		if err := r.e.FS.SymlinkAtomic("../../shared/.env", r.release+"/.env", int(r.cred.UID), r.gid); err != nil {
+			return "", err
+		}
+	}
+	return "storage and .env linked to shared/", nil
+}
+
+// ensureEnv creates shared/.env once, with an APP_KEY generated here and never again.
+func (r *run) ensureEnv() (string, error) {
+	p := r.appDir + "/shared/.env"
+	if fileExists(p) {
+		return "shared/.env kept", nil
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return "", err
+	}
+	host := r.app.Hostnames[0]
+	env := strings.Join([]string{
+		"APP_NAME=" + r.app.Slug,
+		"APP_ENV=production",
+		"APP_KEY=base64:" + base64.StdEncoding.EncodeToString(key),
+		"APP_DEBUG=false",
+		"APP_URL=http://" + host,
+		"LOG_CHANNEL=single",
+		"LOG_LEVEL=info",
+		"DB_CONNECTION=sqlite",
+		"DB_DATABASE=" + r.appDir + "/shared/database.sqlite",
+		"SESSION_DRIVER=file",
+		"CACHE_STORE=file",
+		"QUEUE_CONNECTION=sync",
+		"",
+	}, "\n")
+	if err := r.e.FS.WriteFileAtomic(p, []byte(env), 0o600, int(r.cred.UID), r.gid); err != nil {
+		return "", err
+	}
+	r.mask = secretMasker(p)
+	return "shared/.env created with a new APP_KEY (generated once)", nil
+}
+
+func (r *run) preSwitchHealth(ctx context.Context) (string, error) {
+	docRoot := r.release
+	if r.app.DocumentRoot == "public" {
+		docRoot += "/public"
+	}
+	host := r.app.Hostnames[0]
+	params := map[string]string{
+		"GATEWAY_INTERFACE": "CGI/1.1", "SERVER_SOFTWARE": "cloudops-agent", "SERVER_PROTOCOL": "HTTP/1.1",
+		"REQUEST_METHOD": "GET", "REQUEST_URI": r.app.HealthPath, "QUERY_STRING": "",
+		"SCRIPT_NAME": "/index.php", "SCRIPT_FILENAME": docRoot + "/index.php", "DOCUMENT_ROOT": docRoot,
+		"DOCUMENT_URI": "/index.php", "SERVER_NAME": host, "HTTP_HOST": host, "SERVER_PORT": "80",
+		"REMOTE_ADDR": "127.0.0.1", "REMOTE_PORT": "0", "SERVER_ADDR": "127.0.0.1",
+	}
+	socket := r.e.Socket(r.app.PHPVersion, r.app.Slug)
+	var last string
+	for attempt := 1; attempt <= 3; attempt++ {
+		resp, err := fcgi.Get(ctx, socket, params, 10*time.Second)
+		if err == nil && healthy(r.app.Type, resp.Status) {
+			return fmt.Sprintf("%s -> %d through the application's pool (attempt %d)", r.app.HealthPath, resp.Status, attempt), nil
+		}
+		if err != nil {
+			last = err.Error()
+		} else {
+			last = fmt.Sprintf("status %d", resp.Status)
+		}
+		r.logf("pre-switch attempt %d: %s", attempt, last)
+		time.Sleep(time.Second)
+	}
+	return "", fmt.Errorf("pre-switch health check failed: %s", last)
+}
+
+func (r *run) postSwitchHealth(ctx context.Context) (string, error) {
+	var last string
+	for attempt := 1; attempt <= 3; attempt++ {
+		code, err := r.e.HTTPStatus(ctx, r.app.Hostnames[0], r.app.HealthPath)
+		if err == nil && healthy(r.app.Type, code) {
+			return fmt.Sprintf("%s -> %d through Nginx (attempt %d)", r.app.HealthPath, code, attempt), nil
+		}
+		if err != nil {
+			last = err.Error()
+		} else {
+			last = fmt.Sprintf("status %d", code)
+		}
+		r.logf("post-switch attempt %d: %s", attempt, last)
+		time.Sleep(time.Second)
+	}
+	return "", fmt.Errorf("post-switch health check failed: %s", last)
+}
+
+func healthy(appType string, status int) bool {
+	if appType == "laravel" {
+		return status == 200
+	}
+	return status >= 200 && status < 400
+}
+
+func (r *run) switchCurrent() (string, error) {
+	target := "releases/" + r.rec.ID
+	if err := r.e.FS.SymlinkAtomic(target, r.appDir+"/current", int(r.cred.UID), r.gid); err != nil {
+		return "", err
+	}
+	return "current -> " + target, nil
+}
+
+// cleanup keeps the newest Keep releases; the live one and the one before it are never removed.
+func (r *run) cleanup() (string, error) {
+	entries, err := os.ReadDir(r.appDir + "/releases")
+	if err != nil {
+		return "", err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(names)))
+	keep := r.e.Keep
+	if keep < 2 {
+		keep = 5
+	}
+	protected := map[string]bool{r.rec.ID: true}
+	if r.rec.PreviousRelease != nil {
+		protected[*r.rec.PreviousRelease] = true
+	}
+	var removed []string
+	for i, n := range names {
+		if i < keep || protected[n] {
+			continue
+		}
+		if err := r.e.FS.RemoveAll(r.appDir + "/releases/" + n); err != nil {
+			return "", err
+		}
+		removed = append(removed, n)
+	}
+	return fmt.Sprintf("%d release(s) kept, %d removed", len(names)-len(removed), len(removed)), nil
+}
+
+func (r *run) cmd(ctx context.Context, timeout time.Duration, path string, args ...string) (string, error) {
+	return r.cmdIn(ctx, r.release, timeout, path, args...)
+}
+
+// cmdIn runs a program as the application user. Output goes to the deployment log, masked.
+func (r *run) cmdIn(ctx context.Context, dir string, timeout time.Duration, path string, args ...string) (string, error) {
+	r.logf("$ %s %s", filepath.Base(path), strings.Join(args, " "))
+	res, err := r.e.Runner.Run(ctx, system.Cmd{Path: path, Args: args, Dir: dir, Env: r.env, Credential: r.cred, Timeout: timeout, MaxOutput: 512 * 1024})
+	r.logRaw(res.Stdout)
+	r.logRaw(res.Stderr)
+	if err != nil {
+		return "", err
+	}
+	if res.ExitCode != 0 {
+		return "", fmt.Errorf("%s exited with %d: %s", filepath.Base(path), res.ExitCode, lastLine(res.Stderr, res.Stdout))
+	}
+	return string(res.Stdout), nil
+}
+
+func (r *run) logf(format string, a ...any) {
+	fmt.Fprintf(&r.log, "%s %s\n", time.Now().UTC().Format("15:04:05"), r.mask(fmt.Sprintf(format, a...)))
+}
+
+func (r *run) logRaw(b []byte) {
+	if len(b) == 0 {
+		return
+	}
+	s := r.mask(ansiRe.ReplaceAllString(string(b), ""))
+	r.log.WriteString(s)
+	if !strings.HasSuffix(s, "\n") {
+		r.log.WriteByte('\n')
+	}
+}
+
+func (r *run) flushLog() {
+	b := r.log.Bytes()
+	if len(b) > 2<<20 {
+		b = append([]byte("[log truncated]\n"), b[len(b)-(2<<20):]...)
+	}
+	_ = r.e.FS.WriteFileAtomic(r.appDir+"/logs/deploy-"+r.rec.ID+".log", b, 0o640, 0, r.gid)
+}
+
+// Revert points current at target (default: the newest release older than the live one), restarts
+// workers and checks health through Nginx; a failed check switches back.
+func (e *Engine) Revert(ctx context.Context, slug, target string) (Record, error) {
+	app, err := e.Apps.Get(slug)
+	if err != nil {
+		return Record{}, err
+	}
+	if !e.TryLock(slug) {
+		return Record{}, ErrBusy
+	}
+	defer e.Unlock(slug)
+	r, err := e.newRun(app, Options{Trigger: "revert"})
+	if err != nil {
+		return Record{}, err
+	}
+	current := e.Current(slug)
+	if target == "" {
+		for _, rel := range e.Releases(slug) {
+			if rel < current && rel != "00000000T000000Z" {
+				target = rel
+				break
+			}
+		}
+	}
+	if target == "" {
+		return Record{}, ErrNoTarget
+	}
+	if target == current {
+		return Record{}, ErrAlreadyLive
+	}
+	if fi, err := os.Lstat(r.appDir + "/releases/" + target); err != nil || !fi.IsDir() {
+		return Record{}, ErrNoTarget
+	}
+	defer r.finish()
+	r.rec.Ref = app.Repository.Branch
+	r.rec.Release = &target
+	ok := r.step("switch", func() (string, error) {
+		return "current -> releases/" + target, e.FS.SymlinkAtomic("releases/"+target, r.appDir+"/current", int(r.cred.UID), r.gid)
+	})
+	if ok && e.RestartWorkers != nil && app.Workers.Count > 0 {
+		r.step("workers", func() (string, error) { return "restarted", e.RestartWorkers(ctx, app) })
+	}
+	if ok && r.step("post_switch_health", func() (string, error) { return r.postSwitchHealth(ctx) }) {
+		r.rec.Status = StatusSuccessful
+		app.CurrentRelease = &target
+		_ = e.Apps.Put(app)
+		return r.rec, nil
+	}
+	r.rec.Status = StatusFailed
+	r.step("switch_back", func() (string, error) {
+		return "current -> releases/" + current, e.FS.SymlinkAtomic("releases/"+current, r.appDir+"/current", int(r.cred.UID), r.gid)
+	})
+	return r.rec, nil
+}
+
+// Revert errors.
+var (
+	ErrNoTarget    = errors.New("deploy: no retained release to revert to")
+	ErrAlreadyLive = errors.New("deploy: that release is already live")
+)
+
+// AsApp runs a program as the application user, in dir, with the deployment environment.
+func (e *Engine) AsApp(ctx context.Context, app apps.Application, dir string, timeout time.Duration, path string, args ...string) (string, error) {
+	r, err := e.newRun(app, Options{})
+	if err != nil {
+		return "", err
+	}
+	return r.cmdIn(ctx, dir, timeout, path, args...)
+}
+
+// LogPath is the deployment log of a release.
+func (e *Engine) LogPath(slug, id string) string {
+	return filepath.ToSlash(filepath.Join(e.AppsRoot, slug, "logs", "deploy-"+id+".log"))
+}
+
+func (e *Engine) recordDir(slug string) string {
+	return filepath.ToSlash(filepath.Join(e.StateDir, "deployments", slug))
+}
+
+func (e *Engine) saveRecord(rec Record) error {
+	dir := e.recordDir(rec.Slug)
+	if err := e.FS.MkdirAll(dir, 0o750, 0, 0); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return err
+	}
+	return e.FS.WriteFileAtomic(dir+"/"+rec.ID+".json", append(b, '\n'), 0o640, 0, 0)
+}
+
+// SaveRecord stores a record produced outside Deploy (reverts).
+func (e *Engine) SaveRecord(rec Record) error { return e.saveRecord(rec) }
+
+// Records returns the newest deployments first.
+func (e *Engine) Records(slug string, limit int) ([]Record, error) {
+	entries, err := os.ReadDir(e.recordDir(slug))
+	if errors.Is(err, os.ErrNotExist) {
+		return []Record{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, en := range entries {
+		if strings.HasSuffix(en.Name(), ".json") {
+			names = append(names, strings.TrimSuffix(en.Name(), ".json"))
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(names)))
+	out := []Record{}
+	for _, n := range names {
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+		if rec, err := e.Record(slug, n); err == nil {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+// Record returns one deployment.
+func (e *Engine) Record(slug, id string) (Record, error) {
+	if !regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$`).MatchString(id) {
+		return Record{}, errors.New("invalid deployment id")
+	}
+	b, err := os.ReadFile(e.recordDir(slug) + "/" + id + ".json")
+	if err != nil {
+		return Record{}, err
+	}
+	var rec Record
+	return rec, json.Unmarshal(b, &rec)
+}
+
+// Releases lists release directories, newest first.
+func (e *Engine) Releases(slug string) []string {
+	entries, _ := os.ReadDir(filepath.Join(e.AppsRoot, slug, "releases"))
+	out := []string{}
+	for _, en := range entries {
+		if en.IsDir() {
+			out = append(out, en.Name())
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(out)))
+	return out
+}
+
+// Current is the live release name.
+func (e *Engine) Current(slug string) string {
+	t, err := os.Readlink(filepath.Join(e.AppsRoot, slug, "current"))
+	if err != nil {
+		return ""
+	}
+	return filepath.Base(t)
+}
+
+// HTTPStatusVia127 is the production post-switch check: GET through Nginx on 127.0.0.1.
+func HTTPStatusVia127(ctx context.Context, hostname, path string) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1"+path, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Host = hostname
+	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode, nil
+}
+
+var secretKeyRe = regexp.MustCompile(`(?i)(KEY|SECRET|PASSWORD|PASS|TOKEN|PRIVATE|CREDENTIAL)`)
+
+// secretMasker replaces the values of secret-looking keys of an .env file in any text.
+func secretMasker(envPath string) func(string) string {
+	b, err := os.ReadFile(envPath)
+	if err != nil {
+		return func(s string) string { return s }
+	}
+	var secrets []string
+	s := bufio.NewScanner(bytes.NewReader(b))
+	for s.Scan() {
+		k, v, ok := strings.Cut(s.Text(), "=")
+		if !ok || strings.HasPrefix(strings.TrimSpace(k), "#") || !secretKeyRe.MatchString(k) {
+			continue
+		}
+		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		if len(v) >= 6 {
+			secrets = append(secrets, v)
+			if strings.HasPrefix(v, "base64:") && len(v) > 13 {
+				secrets = append(secrets, strings.TrimPrefix(v, "base64:"))
+			}
+		}
+	}
+	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
+	return func(in string) string {
+		for _, sec := range secrets {
+			in = strings.ReplaceAll(in, sec, "***")
+		}
+		return in
+	}
+}
+
+func fileExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+func hasBuildScript(packageJSON string) bool {
+	b, err := os.ReadFile(packageJSON)
+	if err != nil {
+		return false
+	}
+	var p struct {
+		Scripts map[string]string `json:"scripts"`
+	}
+	return json.Unmarshal(b, &p) == nil && p.Scripts["build"] != ""
+}
+
+// ansiRe matches terminal colour and cursor sequences, which some tools print even with NO_COLOR.
+var ansiRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+
+func trim(s string, n int) string {
+	s = strings.TrimSpace(ansiRe.ReplaceAllString(s, ""))
+	if len(s) > n {
+		return s[:n] + "..."
+	}
+	return s
+}
+
+func lastLine(bufs ...[]byte) string {
+	for _, b := range bufs {
+		s := strings.TrimSpace(string(b))
+		if s == "" {
+			continue
+		}
+		if i := strings.LastIndexByte(s, '\n'); i >= 0 {
+			s = s[i+1:]
+		}
+		return trim(s, 300)
+	}
+	return ""
+}

@@ -37,6 +37,12 @@ server { server_name *.handmade.example.org; }
 server {
     server_name blog.example.com;
 }
+
+# configuration file /etc/cloudops/nginx/sites/_panel.conf:
+server {
+    listen 127.0.0.1:8090;
+    server_name panel.cloudops.internal;
+}
 `
 
 func TestParseHostnames(t *testing.T) {
@@ -45,11 +51,12 @@ func TestParseHostnames(t *testing.T) {
 		got[e.Hostname] = e
 	}
 	want := map[string]string{
-		"shop.example.com":       OwnerCloudForge,
-		"www.shop.example.com":   OwnerCloudForge,
-		"legacy.example.com":     OwnerCloudForge, // recognised by its header, not its file name
-		"*.handmade.example.org": OwnerOther,
-		"blog.example.com":       OwnerCloudOps,
+		"shop.example.com":        OwnerCloudForge,
+		"www.shop.example.com":    OwnerCloudForge,
+		"legacy.example.com":      OwnerCloudForge, // recognised by its header, not its file name
+		"*.handmade.example.org":  OwnerOther,
+		"blog.example.com":        OwnerCloudOps,
+		"panel.cloudops.internal": OwnerCloudOps,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d entries: %+v", len(got), got)
@@ -61,6 +68,9 @@ func TestParseHostnames(t *testing.T) {
 	}
 	if got["blog.example.com"].Slug != "blog" {
 		t.Errorf("CloudOps slug not extracted: %+v", got["blog.example.com"])
+	}
+	if got["panel.cloudops.internal"].Slug != "" {
+		t.Errorf("the panel's own site belongs to no application: %+v", got["panel.cloudops.internal"])
 	}
 	if _, ok := got["_"]; ok {
 		t.Error("the catch-all '_' must be ignored")

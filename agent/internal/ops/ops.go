@@ -6,11 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"os"
+	"strings"
 	"sync"
 
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/audit"
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
+	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/phpfpm"
@@ -50,6 +53,7 @@ type Deps struct {
 	Nginx   nginx.Manager
 	FPM     phpfpm.Manager
 	Users   users.Manager
+	Deploy  *deploy.Engine
 
 	appMu sync.Mutex // serialises application mutations
 }
@@ -63,12 +67,19 @@ func Registry(d *Deps) map[string]Handler {
 		"app.read":                  d.appRead,
 		"app.create":                d.appCreate,
 		"app.delete":                d.appDelete,
+		"app.env.write":             d.appEnvWrite,
+		"app.deploykey.read":        d.appDeployKeyRead,
+		"app.git.check":             d.appGitCheck,
+		"deploy.run":                d.deployRun,
+		"deploy.revert":             d.deployRevert,
+		"deploy.list":               d.deployList,
+		"deploy.read":               d.deployRead,
 	}
 }
 
 // Binaries returns the absolute paths the handlers may run. The runner refuses everything else.
 func Binaries(cfg config.Config) []string {
-	bins := []string{"/usr/bin/systemctl", "/usr/bin/ss", "/usr/bin/dpkg-query", nginx.Binary, sshKeygen}
+	bins := []string{"/usr/bin/systemctl", "/usr/bin/ss", "/usr/bin/dpkg-query", nginx.Binary, sshKeygen, deploy.Git, deploy.Node, deploy.Chmod}
 	bins = append(bins, users.Binaries...)
 	for _, v := range cfg.PHPVersions {
 		bins = append(bins, "/usr/bin/php"+v, phpfpm.Binary(v))
@@ -85,4 +96,22 @@ func decode(raw json.RawMessage, v any) *protocol.Error {
 		return protocol.Errorf(protocol.CodeInvalidParams, "parameters could not be decoded")
 	}
 	return nil
+}
+
+// tailFile returns the last n lines of a file (already masked when written).
+func tailFile(path string, n int) []string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return []string{}
+	}
+	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	for i, l := range lines {
+		if len(l) > 2000 {
+			lines[i] = l[:2000]
+		}
+	}
+	return lines
 }

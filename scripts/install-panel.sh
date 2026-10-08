@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================================
-# CloudOps - panel installer (Phase 5)
+# CloudOps - panel installer (Phases 5 and 7)
 # =============================================================================================
 #
 # Installs the CloudOps panel (Laravel) for the unprivileged 'cloudops' user:
@@ -9,8 +9,15 @@
 #   /srv/cloudops/panel/shared/          .env (0600) and storage/, kept across releases
 #   MySQL database cloudops_panel and user cloudops_panel@localhost IDENTIFIED WITH auth_socket
 #   AS 'cloudops' — the panel connects through the socket as its OS user; no password exists.
-# Composer and artisan always run as cloudops, never as root. No web server site is created
-# (that is Phase 6); the panel is not reachable over the network.
+#   cloudops-panel-fpm.service           the panel's own PHP-FPM master; its pool runs as cloudops
+#   cloudops-panel-worker.service        the queue worker that runs deployments, as cloudops
+#   /etc/cloudops/nginx/sites/_panel.conf
+#                                        the panel on 127.0.0.1:8090 ONLY: reachable from the
+#                                        server itself or an SSH tunnel, never from the network,
+#                                        until Phase 8 puts it behind Cloudflare Access.
+# Composer and artisan always run as cloudops, never as root. Nginx (www-data) can read the
+# panel's public/ directory and nothing else; it is never added to the cloudops group, which
+# would give it the agent socket.
 #
 # Usage (root): sudo bash install-panel.sh --apply --tarball PATH --sha256 HEX
 #               sudo bash install-panel.sh --verify
@@ -24,10 +31,20 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly ROOT="/srv/cloudops/panel"
 readonly PANEL_USER="cloudops"
+readonly WEB_GROUP="www-data"
 readonly DB_NAME="cloudops_panel"
 readonly DB_USER="cloudops_panel"
 readonly PHP="/usr/bin/php8.3"
+readonly FPM_BIN="/usr/sbin/php-fpm8.3"
 readonly KEEP_RELEASES=3
+readonly LISTEN="127.0.0.1:8090"
+readonly FPM_CONF="/etc/cloudops/panel/php-fpm.conf"
+readonly FPM_SOCK="/run/cloudops/panel/php-fpm.sock"
+readonly FPM_UNIT="cloudops-panel-fpm.service"
+readonly WORKER_UNIT="cloudops-panel-worker.service"
+readonly SITE="/etc/cloudops/nginx/sites/_panel.conf"
+readonly BRIDGE="/etc/nginx/conf.d/zz-cloudops.conf"
+readonly NGINX_LOCK="/run/lock/nginx-config.lock"
 
 MODE=""
 TARBALL=""
@@ -39,11 +56,12 @@ die()  { printf '\n[ABORT] %s\n' "$*" >&2; exit 1; }
 section() { printf '\n== %s ==\n' "$*"; }
 trap 'printf "\n[FAIL] line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 
-# Run a command as the panel user with a clean, panel-owned environment.
+# Run a command as the panel user with a clean, panel-owned environment. umask 027: nothing the
+# panel writes (the configuration cache holds APP_KEY) is ever readable by other users.
 as_panel() {
-  setpriv --reuid="$PANEL_USER" --regid="$PANEL_USER" --init-groups \
+  (umask 027 && setpriv --reuid="$PANEL_USER" --regid="$PANEL_USER" --init-groups \
     env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$ROOT" COMPOSER_HOME="$ROOT/.cache/composer" \
-    COMPOSER_CACHE_DIR="$ROOT/.cache/composer/cache" "$@"
+    COMPOSER_CACHE_DIR="$ROOT/.cache/composer/cache" "$@")
 }
 
 mysql_root() { mysql --protocol=socket --user=root --batch --skip-column-names "$@"; }
@@ -66,15 +84,187 @@ preflight() {
   section "Preflight"
   [[ $EUID -eq 0 ]] || die "run as root"
   getent passwd "$PANEL_USER" >/dev/null || die "user $PANEL_USER missing: run install-agent.sh first"
+  getent group "$WEB_GROUP" >/dev/null || die "group $WEB_GROUP missing (host Nginx)"
+  if id -nG "$WEB_GROUP" | tr ' ' '\n' | grep -qx "$PANEL_USER"; then
+    die "$WEB_GROUP is a member of $PANEL_USER: that would give the web server the agent socket"
+  fi
   systemctl is-active --quiet cloudops-agent.service || die "cloudops-agent.service is not active"
   systemctl is-active --quiet mysql.service || die "mysql.service is not active"
-  [[ -x $PHP && -x /usr/local/bin/composer ]] || die "PHP 8.3 and Composer are required (bootstrap-host.sh)"
-  ok "agent, MySQL, PHP and Composer present"
+  [[ -x $PHP && -x $FPM_BIN && -x /usr/local/bin/composer ]] || die "PHP 8.3 (CLI, FPM) and Composer are required (bootstrap-host.sh)"
+  if [[ ! -f $BRIDGE ]] || ! grep -q '^include /etc/cloudops/nginx/sites/\*\.conf;' "$BRIDGE"; then
+    die "$BRIDGE is missing: the CloudOps Nginx include is installed in Phase 6"
+  fi
+  ok "agent, MySQL, PHP, Composer and the CloudOps Nginx include present"
   if [[ $MODE == apply ]]; then
     [[ -f $TARBALL ]] || die "--tarball PATH is required"
     [[ $(sha256sum "$TARBALL" | cut -d' ' -f1) == "$EXPECTED_SHA" ]] || die "tarball sha256 does not match"
     ok "tarball sha256 matches"
   fi
+}
+
+write_fpm() {
+  install -d -m 0755 -o root -g root /etc/cloudops/panel
+  cat >"$FPM_CONF.tmp" <<EOF
+; Managed by scripts/install-panel.sh (CloudOps repository) - do not edit.
+; The panel's own PHP-FPM master, separate from the applications' master (managed by the agent).
+[global]
+pid = /run/cloudops/panel/php-fpm.pid
+error_log = /var/log/cloudops/panel-fpm.log
+daemonize = no
+
+[cloudops-panel]
+user = $PANEL_USER
+group = $PANEL_USER
+listen = $FPM_SOCK
+listen.owner = $WEB_GROUP
+listen.group = $WEB_GROUP
+listen.mode = 0660
+
+pm = ondemand
+pm.max_children = 4
+pm.process_idle_timeout = 30s
+pm.max_requests = 500
+request_terminate_timeout = 120s
+catch_workers_output = yes
+decorate_workers_output = no
+clear_env = yes
+security.limit_extensions = .php
+
+php_admin_flag[log_errors] = on
+php_admin_flag[display_errors] = off
+php_admin_value[error_log] = $ROOT/shared/storage/logs/php-error.log
+php_admin_value[open_basedir] = $ROOT/:/run/cloudops/agent.sock:/run/mysqld/:/var/run/mysqld/
+php_admin_value[upload_tmp_dir] = $ROOT/shared/tmp
+php_admin_value[sys_temp_dir] = $ROOT/shared/tmp
+php_admin_value[session.save_path] = $ROOT/shared/tmp
+php_admin_value[memory_limit] = 256M
+php_admin_value[max_execution_time] = 60
+EOF
+  chmod 0644 "$FPM_CONF.tmp"
+  "$FPM_BIN" --test --fpm-config "$FPM_CONF.tmp" >/dev/null 2>&1 || { rm -f "$FPM_CONF.tmp"; die "php-fpm --test refused the panel pool"; }
+  mv -f "$FPM_CONF.tmp" "$FPM_CONF"
+
+  cat >"/etc/systemd/system/$FPM_UNIT" <<EOF
+# Managed by scripts/install-panel.sh (CloudOps repository) - do not edit.
+[Unit]
+Description=CloudOps panel PHP-FPM (pool runs as $PANEL_USER)
+After=network.target mysql.service cloudops-agent.service
+
+[Service]
+Type=notify
+ExecStartPre=$FPM_BIN --test --fpm-config $FPM_CONF
+ExecStart=$FPM_BIN --nodaemonize --fpm-config $FPM_CONF
+ExecReload=/bin/kill -USR2 \$MAINPID
+RuntimeDirectory=cloudops/panel
+RuntimeDirectoryMode=0755
+Restart=on-failure
+RestartSec=2s
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  cat >"/etc/systemd/system/$WORKER_UNIT" <<EOF
+# Managed by scripts/install-panel.sh (CloudOps repository) - do not edit.
+# Runs queued deployments through the agent, one at a time, as $PANEL_USER.
+[Unit]
+Description=CloudOps panel queue worker (runs as $PANEL_USER)
+After=network.target mysql.service cloudops-agent.service
+
+[Service]
+Type=simple
+User=$PANEL_USER
+Group=$PANEL_USER
+UMask=0027
+WorkingDirectory=$ROOT/current
+ExecStart=$PHP $ROOT/current/artisan queue:work database --queue=deployments,default --tries=1 --timeout=1900 --sleep=3 --max-time=3600
+Restart=always
+RestartSec=5s
+# queue:work finishes the job in progress on SIGTERM: a deployment is never cut short.
+KillSignal=SIGTERM
+TimeoutStopSec=1950
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  ok "$FPM_CONF, $FPM_UNIT and $WORKER_UNIT"
+}
+
+write_site() {
+  local tmp backup=""
+  tmp=$(mktemp)
+  cat >"$tmp" <<EOF
+# Managed by scripts/install-panel.sh (CloudOps repository) - do not edit.
+# The CloudOps panel, on the loopback interface only: reachable from the server itself or an SSH
+# tunnel, never from the network. Phase 8 puts it behind Cloudflare Access on its own hostname.
+server {
+    listen $LISTEN;
+    root $ROOT/current/public;
+    index index.php;
+    charset utf-8;
+    server_tokens off;
+    client_max_body_size 1m;
+    disable_symlinks if_not_owner;
+
+    access_log /var/log/cloudops/panel-access.log;
+    error_log /var/log/cloudops/panel-error.log;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "same-origin" always;
+
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+
+    location / {
+        try_files \$uri \$uri/ /index.php?\$query_string;
+    }
+
+    location ~ ^/index\.php(/|\$) {
+        fastcgi_pass unix:$FPM_SOCK;
+        fastcgi_split_path_info ^(.+\.php)(/.*)\$;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME \$realpath_root\$fastcgi_script_name;
+        fastcgi_param DOCUMENT_ROOT \$realpath_root;
+        fastcgi_hide_header X-Powered-By;
+        fastcgi_read_timeout 120s;
+    }
+
+    location ~ \.php\$ {
+        return 404;
+    }
+}
+EOF
+  if [[ -f $SITE ]] && cmp -s "$tmp" "$SITE"; then
+    rm -f "$tmp"
+    ok "$SITE unchanged"
+    return
+  fi
+  (
+    flock -w 60 9 || die "the Nginx configuration lock is held"
+    if [[ -f $SITE ]]; then backup=$(mktemp) && cp -p "$SITE" "$backup"; fi
+    install -m 0644 -o root -g root "$tmp" "$SITE"
+    if ! nginx -t >/dev/null 2>&1; then
+      if [[ -n $backup ]]; then cp -p "$backup" "$SITE"; else rm -f "$SITE"; fi
+      die "nginx -t failed with the panel site; the previous state was restored and nothing was reloaded"
+    fi
+    systemctl reload nginx
+    [[ -z $backup ]] || rm -f "$backup"
+  ) 9>"$NGINX_LOCK"
+  rm -f "$tmp"
+  ok "$SITE (listen $LISTEN), nginx -t passed, Nginx reloaded"
 }
 
 apply() {
@@ -85,12 +275,14 @@ apply() {
   ok "database $DB_NAME and user $DB_USER@localhost (auth_socket as $PANEL_USER)"
 
   section "Layout"
-  install -d -m 0750 -o "$PANEL_USER" -g "$PANEL_USER" "$ROOT" "$ROOT/releases" "$ROOT/shared" "$ROOT/.cache" "$ROOT/.cache/composer"
+  # The web server may traverse to public/ (group $WEB_GROUP, x only) and read nothing else.
+  install -d -m 0710 -o "$PANEL_USER" -g "$WEB_GROUP" "$ROOT" "$ROOT/releases"
+  install -d -m 0750 -o "$PANEL_USER" -g "$PANEL_USER" "$ROOT/shared" "$ROOT/shared/tmp" "$ROOT/.cache" "$ROOT/.cache/composer"
   local d
   for d in app/public app/private framework/cache/data framework/sessions framework/views framework/testing logs; do
     install -d -m 0750 -o "$PANEL_USER" -g "$PANEL_USER" "$ROOT/shared/storage/$d"
   done
-  ok "$ROOT (0750 $PANEL_USER)"
+  ok "$ROOT (0710 $PANEL_USER:$WEB_GROUP)"
 
   section "Release"
   local id release
@@ -112,6 +304,11 @@ apply() {
     ok "shared/.env kept"
   fi
   chmod 0600 "$ROOT/shared/.env"
+  # Phase 7 moved the panel from no site to $LISTEN: update only the old default value.
+  if grep -qx 'APP_URL=http://localhost:8000' "$ROOT/shared/.env"; then
+    sed -i "s|^APP_URL=http://localhost:8000\$|APP_URL=http://$LISTEN|" "$ROOT/shared/.env"
+    ok "APP_URL set to http://$LISTEN"
+  fi
 
   (cd "$release" && as_panel /usr/local/bin/composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist 2>&1 | tail -n 3)
   ok "composer install (as $PANEL_USER)"
@@ -127,9 +324,26 @@ apply() {
   (cd "$release" && as_panel "$PHP" artisan optimize --no-interaction >/dev/null)
   ok "optimize (as $PANEL_USER)"
 
+  # Private by default; public/ alone is readable by the web server.
+  chmod -R u=rwX,g=rX,o= "$release"
+  chgrp "$WEB_GROUP" "$release" && chmod 0710 "$release"
+  chgrp -R "$WEB_GROUP" "$release/public"
+  ok "permissions: public/ readable by $WEB_GROUP, everything else private to $PANEL_USER"
+
   as_panel ln -sfn "releases/$id" "$ROOT/current.tmp"
   mv -T "$ROOT/current.tmp" "$ROOT/current"
   ok "current -> releases/$id"
+
+  section "Services"
+  write_fpm
+  systemctl enable --quiet "$FPM_UNIT" "$WORKER_UNIT"
+  systemctl restart "$FPM_UNIT"
+  ok "$FPM_UNIT (re)started"
+  # A worker that is running a deployment finishes it first (queue:restart is graceful).
+  (cd "$ROOT/current" && as_panel "$PHP" artisan queue:restart --no-interaction >/dev/null)
+  systemctl start "$WORKER_UNIT"
+  ok "$WORKER_UNIT enabled (queue:restart signalled)"
+  write_site
 
   local old
   while IFS= read -r old; do
@@ -139,7 +353,7 @@ apply() {
 
 verify() {
   section "Verify"
-  local st out
+  local st out code
   st=$(stat -c '%U:%G %a' "$ROOT/shared/.env" 2>/dev/null || echo missing)
   if [[ $st == "$PANEL_USER:$PANEL_USER 600" ]]; then ok "shared/.env $st"; else bad "shared/.env is $st"; fi
   if grep -qE '^DB_PASSWORD=$' "$ROOT/shared/.env"; then ok "no database password in .env (auth_socket)"; else bad "DB_PASSWORD is set"; fi
@@ -153,7 +367,27 @@ verify() {
   else
     bad "cloudops:agent:check failed: $(printf '%s\n' "$out" | tail -n 3)"
   fi
-  if ss -H -ltnp | grep -q 'php'; then bad "a PHP process listens on the network"; else ok "the panel is not reachable over the network (no site yet)"; fi
+  if id -nG "$WEB_GROUP" | tr ' ' '\n' | grep -qx "$PANEL_USER"; then bad "$WEB_GROUP is in group $PANEL_USER"; else ok "$WEB_GROUP is not in group $PANEL_USER (no path to the agent socket)"; fi
+  st=$(stat -c '%U:%G %a' "$ROOT")
+  if [[ $st == "$PANEL_USER:$WEB_GROUP 710" ]]; then ok "$ROOT $st"; else bad "$ROOT is $st"; fi
+  st=$(stat -c '%a' "$ROOT/current/bootstrap/cache/config.php" 2>/dev/null || echo missing)
+  if [[ $st =~ ^[67][04]0$ ]]; then ok "the configuration cache is private ($st)"; else bad "bootstrap/cache/config.php is $st"; fi
+  if setpriv --reuid=nobody --regid=nogroup --clear-groups cat "$ROOT/current/artisan" >/dev/null 2>&1; then
+    bad "another user can read the panel's code"
+  else
+    ok "other users cannot read the panel's code"
+  fi
+  for u in "$FPM_UNIT" "$WORKER_UNIT"; do
+    if systemctl is-active --quiet "$u"; then ok "$u active"; else bad "$u is not active"; fi
+  done
+  if [[ $(stat -c '%U:%G %a' "$FPM_SOCK" 2>/dev/null) == "$WEB_GROUP:$WEB_GROUP 660" ]]; then ok "$FPM_SOCK $WEB_GROUP 0660"; else bad "$FPM_SOCK has the wrong owner or mode"; fi
+  out=$(ss -H -ltn | awk '{print $4}' | grep -E ':8090$' || true)
+  if [[ $out == "$LISTEN" ]]; then ok "the panel listens on $LISTEN only"; else bad "panel listeners: ${out:-none}"; fi
+  if ss -H -ltnp | grep -q 'php'; then bad "a PHP process listens on the network"; else ok "no PHP process listens on the network"; fi
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$LISTEN/up" || true)
+  if [[ $code == 200 ]]; then ok "GET http://$LISTEN/up -> 200"; else bad "GET http://$LISTEN/up -> $code"; fi
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'Content-Type: application/json' -d '{}' "http://$LISTEN/hooks/github/nosuchapp" || true)
+  if [[ $code == 403 ]]; then ok "an unsigned webhook is refused (403)"; else bad "unsigned webhook -> $code"; fi
   ((FAILS == 0)) || die "$FAILS check(s) failed"
   ok "panel installation verified"
 }

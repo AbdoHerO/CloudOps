@@ -27,6 +27,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/audit"
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
 	"github.com/AbdoHerO/CloudOps/agent/internal/contracts"
+	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/manifest"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
@@ -133,6 +134,11 @@ func serve(args []string) error {
 		Nginx: nginx.Manager{Runner: runner, FS: files},
 		FPM:   phpfpm.Manager{Runner: runner, FS: files},
 		Users: users.Manager{Runner: runner, Own: own},
+	}
+	deps.Deploy = &deploy.Engine{
+		Runner: runner, FS: files, Apps: deps.Apps, Socket: deps.FPM.Socket,
+		AppsRoot: cfg.AppsRoot, StateDir: cfg.StateDir, Keep: 5,
+		HTTPStatus: deploy.HTTPStatusVia127, IDs: users.IDs,
 	}
 	if err := manifest.Write(files, cfg.StateDir, version, cfg.PHPVersions, nil); err != nil {
 		return fmt.Errorf("manifest: %w", err)

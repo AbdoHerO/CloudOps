@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
+use App\Models\Application;
 use App\Models\Server;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -68,6 +69,7 @@ final class AppCreate extends Command
                 'health_path' => $app['health_path'],
                 'repository_url' => $app['repository']['url'],
                 'repository_branch' => $app['repository']['branch'],
+                'webhook_secret' => Application::newWebhookSecret(),
                 'status' => 'created',
             ]);
             foreach ($hostnames as $i => $hostname) {
@@ -79,6 +81,7 @@ final class AppCreate extends Command
         $this->line('Deploy key (add it to the repository as a read-only deploy key):');
         $this->line($created['deploy_key']['public_key']);
         $this->line('Fingerprint: '.$created['deploy_key']['fingerprint']);
+        $this->line("Push webhook: php artisan cloudops:app:webhook {$slug} shows the endpoint and its secret.");
 
         return self::SUCCESS;
     }

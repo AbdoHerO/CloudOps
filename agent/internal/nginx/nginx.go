@@ -265,7 +265,12 @@ func ParseHostnames(dump []byte, sitesDir string) []HostEntry {
 		owner, slug := OwnerOther, ""
 		switch {
 		case strings.HasPrefix(sec.file, prefix) && strings.HasSuffix(sec.file, ".conf"):
-			owner, slug = OwnerCloudOps, strings.TrimSuffix(strings.TrimPrefix(sec.file, prefix), ".conf")
+			// <slug>.conf is an application's site; a name that cannot be a slug (_panel.conf,
+			// written by install-panel.sh) is CloudOps' own and belongs to no application.
+			owner = OwnerCloudOps
+			if name := strings.TrimSuffix(strings.TrimPrefix(sec.file, prefix), ".conf"); slugRe.MatchString(name) {
+				slug = name
+			}
 		case cfSiteFileRe.MatchString(sec.file) || sec.cloudforge:
 			owner = OwnerCloudForge
 		}
@@ -328,6 +333,9 @@ server {
     charset utf-8;
     client_max_body_size 16m;
     server_tokens off;
+    # A symlink is followed only when it and its target have the same owner, so a release
+    # cannot make Nginx (a member of every application group) serve another application's files.
+    disable_symlinks if_not_owner;
 
     access_log {{.AppDir}}/logs/nginx-access.log;
     error_log {{.AppDir}}/logs/nginx-error.log;

@@ -341,6 +341,12 @@ func (d *Deps) appDelete(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, fail(protocol.CodeBusy, "another application change is in progress")
 	}
 	defer d.appMu.Unlock()
+	if d.Deploy != nil {
+		if !d.Deploy.TryLock(p.Slug) {
+			return nil, fail(protocol.CodeBusy, "a deployment of this application is running")
+		}
+		defer d.Deploy.Unlock(p.Slug)
+	}
 	a, err := d.Apps.Get(p.Slug)
 	if errors.Is(err, apps.ErrNotFound) {
 		return nil, fail(protocol.CodeNotFound, "no CloudOps application with this slug; nothing that CloudOps did not create is ever deleted")

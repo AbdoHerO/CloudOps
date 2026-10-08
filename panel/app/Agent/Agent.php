@@ -80,6 +80,85 @@ class Agent
     }
 
     /**
+     * deploy.run: build a new release and switch to it; reverted automatically when it fails after
+     * the switch. Runs for minutes: call it from a queued job or the console, never a web request.
+     *
+     * @return array<string, mixed> the agent's deployment record
+     */
+    public function deploy(string $slug, string $ref, bool $migrate, bool $buildAssets, string $trigger): array
+    {
+        /** @var array<string, mixed> */
+        return $this->run('deploy.run', [
+            'slug' => $slug, 'ref' => $ref, 'migrate' => $migrate, 'build_assets' => $buildAssets, 'trigger' => $trigger,
+        ])['deployment'];
+    }
+
+    /**
+     * deploy.revert: point current back at a retained release (default: the previous one).
+     *
+     * @return array<string, mixed> the agent's deployment record
+     */
+    public function revert(string $slug, ?string $release = null): array
+    {
+        $params = ['slug' => $slug];
+        if ($release !== null) {
+            $params['release'] = $release;
+        }
+
+        /** @var array<string, mixed> */
+        return $this->run('deploy.revert', $params)['deployment'];
+    }
+
+    /**
+     * @return array{current_release: ?string, releases: list<string>, deployments: list<array<string, mixed>>}
+     */
+    public function deployments(string $slug, int $limit = 20): array
+    {
+        /** @var array{current_release: ?string, releases: list<string>, deployments: list<array<string, mixed>>} */
+        return $this->run('deploy.list', ['slug' => $slug, 'limit' => $limit]);
+    }
+
+    /**
+     * @return array{deployment: array<string, mixed>, log: list<string>}
+     */
+    public function deployment(string $slug, string $deploymentId): array
+    {
+        /** @var array{deployment: array<string, mixed>, log: list<string>} */
+        return $this->run('deploy.read', ['slug' => $slug, 'deployment_id' => $deploymentId]);
+    }
+
+    /**
+     * app.env.write: replace shared/.env. The content is a secret: masked in the agent's audit log.
+     *
+     * @return array{bytes: int, refreshed: bool}
+     */
+    public function writeEnvironment(string $slug, string $content): array
+    {
+        /** @var array{bytes: int, refreshed: bool} */
+        return $this->run('app.env.write', ['slug' => $slug, 'content' => $content]);
+    }
+
+    /**
+     * @return array{public_key: string, fingerprint: string}
+     */
+    public function deployKey(string $slug): array
+    {
+        /** @var array{public_key: string, fingerprint: string} */
+        return $this->run('app.deploykey.read', ['slug' => $slug]);
+    }
+
+    /**
+     * app.git.check: is the repository reachable with the application's deploy key?
+     *
+     * @return array{reachable: bool, ref: string, commit: ?string, detail: string}
+     */
+    public function checkRepository(string $slug): array
+    {
+        /** @var array{reachable: bool, ref: string, commit: ?string, detail: string} */
+        return $this->run('app.git.check', ['slug' => $slug]);
+    }
+
+    /**
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */

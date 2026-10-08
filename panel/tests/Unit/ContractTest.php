@@ -18,6 +18,13 @@ const SAMPLES = [
         'repository' => ['url' => 'git@github.com:example/shop.git', 'branch' => 'main'],
     ],
     'app.delete' => ['slug' => 'shop', 'confirm' => 'shop'],
+    'app.env.write' => ['slug' => 'shop', 'content' => "APP_NAME=shop\nAPP_ENV=production\n"],
+    'app.deploykey.read' => ['slug' => 'shop'],
+    'app.git.check' => ['slug' => 'shop'],
+    'deploy.run' => ['slug' => 'shop', 'ref' => 'main', 'migrate' => false, 'build_assets' => true, 'trigger' => 'manual'],
+    'deploy.revert' => ['slug' => 'shop', 'release' => '20261008T120000Z'],
+    'deploy.list' => ['slug' => 'shop', 'limit' => 20],
+    'deploy.read' => ['slug' => 'shop', 'deployment_id' => '20261008T120000Z'],
 ];
 
 it('has a sample for every implemented operation', function () {

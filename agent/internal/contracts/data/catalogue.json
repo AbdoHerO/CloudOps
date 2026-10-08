@@ -55,44 +55,44 @@
     {
       "name": "app.env.write",
       "summary": "Replace shared/.env (mode 0600, owned by the application user) and refresh the live release's configuration cache.",
-      "phase": 7, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "phase": 7, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 60, "secret_params": ["content"], "idempotency": "Idempotent: same content, same result."
     },
     {
       "name": "app.deploykey.read",
       "summary": "The application's read-only deploy key (public half only; the private key never leaves the server).",
-      "phase": 7, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "phase": 7, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
     },
     {
       "name": "app.git.check",
       "summary": "git ls-remote of the configured branch, as the application user.",
-      "phase": 7, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "phase": 7, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 60, "secret_params": [], "idempotency": "read-only (network)"
     },
     {
       "name": "deploy.run",
       "summary": "Release-based deployment: lock, fetch, link shared, Composer, npm build, storage:link, opt-in migrations, optimize, pre-switch health check, atomic switch, worker restart, post-switch health check, automatic revert, cleanup.",
-      "phase": 7, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "phase": 7, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 1800, "secret_params": [],
       "idempotency": "Not idempotent: each call is a new deployment. A second call while one runs is 'busy'."
     },
     {
       "name": "deploy.revert",
       "summary": "Point current at a retained release (default: the previous one) and restart workers.",
-      "phase": 7, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "phase": 7, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 120, "secret_params": [], "idempotency": "Reverting to the live release is 'conflict'."
     },
     {
       "name": "deploy.list",
       "summary": "Live release, retained releases and recent deployments.",
-      "phase": 7, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "phase": 7, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
     },
     {
       "name": "deploy.read",
       "summary": "One deployment record and the tail of its log, secrets masked.",
-      "phase": 7, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "phase": 7, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
     },
     {

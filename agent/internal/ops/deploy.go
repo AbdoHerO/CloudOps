@@ -1,0 +1,232 @@
+package ops
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
+	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
+	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
+	"github.com/AbdoHerO/CloudOps/agent/internal/users"
+)
+
+var releaseIDRe = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$`)
+
+func (d *Deps) getApp(slug string) (apps.Application, *protocol.Error) {
+	a, err := d.Apps.Get(slug)
+	if errors.Is(err, apps.ErrNotFound) {
+		return a, fail(protocol.CodeNotFound, "no CloudOps application with this slug")
+	}
+	if err != nil {
+		return a, fail(protocol.CodeOperationFailed, "the application record could not be read")
+	}
+	return a, nil
+}
+
+func deployError(err error) *protocol.Error {
+	switch {
+	case errors.Is(err, deploy.ErrBusy):
+		return fail(protocol.CodeBusy, "another deployment or change of this application is running")
+	case errors.Is(err, apps.ErrNotFound):
+		return fail(protocol.CodeNotFound, "no CloudOps application with this slug")
+	case errors.Is(err, deploy.ErrNoTarget):
+		return fail(protocol.CodePreconditionFailed, "no retained release to revert to")
+	case errors.Is(err, deploy.ErrAlreadyLive):
+		return fail(protocol.CodeConflict, "that release is already live")
+	}
+	return fail(protocol.CodeOperationFailed, "the deployment could not start")
+}
+
+func (d *Deps) deployRun(ctx context.Context, call Call) (any, *protocol.Error) {
+	var p struct {
+		Slug        string `json:"slug"`
+		Ref         string `json:"ref"`
+		Migrate     bool   `json:"migrate"`
+		BuildAssets *bool  `json:"build_assets"`
+		Trigger     string `json:"trigger"`
+	}
+	if err := decode(call.Params, &p); err != nil {
+		return nil, err
+	}
+	if p.Ref != "" && (!refRe.MatchString(p.Ref) || strings.Contains(p.Ref, "..")) {
+		return nil, fail(protocol.CodeInvalidParams, "invalid ref")
+	}
+	build := p.BuildAssets == nil || *p.BuildAssets
+	rec, err := d.Deploy.Deploy(ctx, p.Slug, deploy.Options{Ref: p.Ref, Migrate: p.Migrate, BuildAssets: build, Trigger: p.Trigger})
+	if err != nil {
+		return nil, deployError(err)
+	}
+	d.writeManifest()
+	return map[string]any{"deployment": rec}, nil
+}
+
+func (d *Deps) deployRevert(ctx context.Context, call Call) (any, *protocol.Error) {
+	var p struct {
+		Slug    string `json:"slug"`
+		Release string `json:"release"`
+	}
+	if err := decode(call.Params, &p); err != nil {
+		return nil, err
+	}
+	if p.Release != "" && !releaseIDRe.MatchString(p.Release) {
+		return nil, fail(protocol.CodeInvalidParams, "invalid release id")
+	}
+	rec, err := d.Deploy.Revert(ctx, p.Slug, p.Release)
+	if err != nil {
+		return nil, deployError(err)
+	}
+	d.writeManifest()
+	return map[string]any{"deployment": rec}, nil
+}
+
+func (d *Deps) deployList(_ context.Context, call Call) (any, *protocol.Error) {
+	var p struct {
+		Slug  string `json:"slug"`
+		Limit int    `json:"limit"`
+	}
+	if err := decode(call.Params, &p); err != nil {
+		return nil, err
+	}
+	if _, perr := d.getApp(p.Slug); perr != nil {
+		return nil, perr
+	}
+	if p.Limit == 0 {
+		p.Limit = 20
+	}
+	recs, err := d.Deploy.Records(p.Slug, p.Limit)
+	if err != nil {
+		return nil, fail(protocol.CodeOperationFailed, "deployment records could not be read")
+	}
+	var current any
+	if c := d.Deploy.Current(p.Slug); c != "" && c != PlaceholderRelease {
+		current = c
+	}
+	releases := []string{}
+	for _, r := range d.Deploy.Releases(p.Slug) {
+		if r != PlaceholderRelease {
+			releases = append(releases, r)
+		}
+	}
+	return map[string]any{"current_release": current, "releases": releases, "deployments": recs}, nil
+}
+
+func (d *Deps) deployRead(_ context.Context, call Call) (any, *protocol.Error) {
+	var p struct {
+		Slug         string `json:"slug"`
+		DeploymentID string `json:"deployment_id"`
+	}
+	if err := decode(call.Params, &p); err != nil {
+		return nil, err
+	}
+	if _, perr := d.getApp(p.Slug); perr != nil {
+		return nil, perr
+	}
+	rec, err := d.Deploy.Record(p.Slug, p.DeploymentID)
+	if err != nil {
+		return nil, fail(protocol.CodeNotFound, "no such deployment")
+	}
+	return map[string]any{"deployment": rec, "log": tailFile(d.Deploy.LogPath(p.Slug, p.DeploymentID), 400)}, nil
+}
+
+// appEnvWrite replaces shared/.env (0600, the application user) and refreshes the live release's
+// cached configuration. The content is a secret parameter: it is masked in the audit log.
+func (d *Deps) appEnvWrite(ctx context.Context, call Call) (any, *protocol.Error) {
+	var p struct {
+		Slug    string `json:"slug"`
+		Content string `json:"content"`
+	}
+	if err := decode(call.Params, &p); err != nil {
+		return nil, err
+	}
+	if strings.ContainsRune(p.Content, 0) {
+		return nil, fail(protocol.CodeInvalidParams, "content contains a NUL byte")
+	}
+	a, perr := d.getApp(p.Slug)
+	if perr != nil {
+		return nil, perr
+	}
+	if !d.Deploy.TryLock(p.Slug) {
+		return nil, fail(protocol.CodeBusy, "a deployment of this application is running")
+	}
+	defer d.Deploy.Unlock(p.Slug)
+	uid, gid, err := users.IDs(a.LinuxUser)
+	if err != nil {
+		return nil, fail(protocol.CodeOperationFailed, "the application user could not be resolved")
+	}
+	content := p.Content
+	if content != "" && !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	if err := d.FS.WriteFileAtomic(d.appDir(p.Slug)+"/shared/.env", []byte(content), 0o600, int(uid), int(gid)); err != nil {
+		if perr := refusal(err); perr != nil {
+			return nil, perr
+		}
+		return nil, fail(protocol.CodeOperationFailed, "shared/.env could not be written")
+	}
+	refreshed := false
+	if a.Type == "laravel" && a.CurrentRelease != nil {
+		current := d.appDir(p.Slug) + "/current"
+		if _, err := d.Deploy.AsApp(ctx, a, current, 5*time.Minute, "/usr/bin/php"+a.PHPVersion, "artisan", "optimize", "--no-interaction"); err != nil {
+			return nil, fail(protocol.CodeOperationFailed, "shared/.env was written but the configuration cache could not be refreshed")
+		}
+		refreshed = true
+		if d.Deploy.RestartWorkers != nil && a.Workers.Count > 0 {
+			_ = d.Deploy.RestartWorkers(ctx, a)
+		}
+	}
+	return map[string]any{"bytes": len(content), "refreshed": refreshed}, nil
+}
+
+func (d *Deps) appDeployKeyRead(ctx context.Context, call Call) (any, *protocol.Error) {
+	var p slugParams
+	if err := decode(call.Params, &p); err != nil {
+		return nil, err
+	}
+	a, perr := d.getApp(p.Slug)
+	if perr != nil {
+		return nil, perr
+	}
+	uid, gid, err := users.IDs(a.LinuxUser)
+	if err != nil {
+		return nil, fail(protocol.CodeOperationFailed, "the application user could not be resolved")
+	}
+	key, err := d.readDeployKey(ctx, d.appDir(p.Slug), uid, gid)
+	if err != nil {
+		return nil, fail(protocol.CodeOperationFailed, "the deploy key could not be read")
+	}
+	return key, nil
+}
+
+var shaLineRe = regexp.MustCompile(`^([0-9a-f]{40})\s+refs/heads/(.+)$`)
+
+func (d *Deps) appGitCheck(ctx context.Context, call Call) (any, *protocol.Error) {
+	var p slugParams
+	if err := decode(call.Params, &p); err != nil {
+		return nil, err
+	}
+	a, perr := d.getApp(p.Slug)
+	if perr != nil {
+		return nil, perr
+	}
+	out, err := d.Deploy.AsApp(ctx, a, d.appDir(p.Slug), 45*time.Second, "/usr/bin/git",
+		"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always",
+		"ls-remote", "--heads", "--", a.Repository.URL, a.Repository.Branch)
+	result := map[string]any{"reachable": false, "ref": a.Repository.Branch, "commit": nil, "detail": ""}
+	if err != nil {
+		result["detail"] = "the repository is not reachable with this application's deploy key"
+		return result, nil
+	}
+	s := bufio.NewScanner(strings.NewReader(out))
+	for s.Scan() {
+		if m := shaLineRe.FindStringSubmatch(strings.TrimSpace(s.Text())); m != nil && m[2] == a.Repository.Branch {
+			result["reachable"], result["commit"], result["detail"] = true, m[1], "branch found"
+			return result, nil
+		}
+	}
+	result["reachable"], result["detail"] = true, "repository reachable, branch not found"
+	return result, nil
+}
