@@ -38,6 +38,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/server"
 	"github.com/AbdoHerO/CloudOps/agent/internal/system"
 	"github.com/AbdoHerO/CloudOps/agent/internal/users"
+	"github.com/AbdoHerO/CloudOps/agent/internal/workers"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -137,10 +138,16 @@ func serve(args []string) error {
 		Users: users.Manager{Runner: runner, Own: own},
 	}
 	deps.MySQL = mysql.Admin{Runner: runner}
+	deps.Workers = workers.Manager{Runner: runner, FS: files}
 	deps.Deploy = &deploy.Engine{
 		Runner: runner, FS: files, Apps: deps.Apps, Socket: deps.FPM.Socket,
 		AppsRoot: cfg.AppsRoot, StateDir: cfg.StateDir, Keep: 5,
 		HTTPStatus: deploy.HTTPStatusVia127, IDs: users.IDs,
+		// After the switch: each worker finishes its job, then starts again from the new release.
+		RestartWorkers: func(ctx context.Context, a apps.Application) error {
+			_, err := deps.Workers.Restart(ctx, a.Slug, a.Workers.Count)
+			return err
+		},
 	}
 	if err := manifest.Write(files, cfg.StateDir, version, cfg.PHPVersions, nil); err != nil {
 		return fmt.Errorf("manifest: %w", err)

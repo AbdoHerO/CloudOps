@@ -194,6 +194,42 @@ class Agent
     }
 
     /**
+     * worker.apply: run exactly $count queue workers (0 removes them) as the application user.
+     *
+     * @param  list<string>  $queues
+     * @return array{count: int, active: int}
+     */
+    public function applyWorkers(string $slug, int $count, array $queues = []): array
+    {
+        $params = ['slug' => $slug, 'count' => $count];
+        if ($queues !== []) {
+            $params['queues'] = $queues;
+        }
+
+        /** @var array{count: int, active: int} */
+        return $this->run('worker.apply', $params);
+    }
+
+    public function restartWorkers(string $slug): int
+    {
+        return (int) $this->run('worker.restart', ['slug' => $slug])['restarted'];
+    }
+
+    /**
+     * @return array{workers: list<array{unit: string, active: string}>, scheduler: bool}
+     */
+    public function workerStatus(string $slug): array
+    {
+        /** @var array{workers: list<array{unit: string, active: string}>, scheduler: bool} */
+        return $this->run('worker.status', ['slug' => $slug]);
+    }
+
+    public function applyScheduler(string $slug, bool $enabled): bool
+    {
+        return (bool) $this->run('scheduler.apply', ['slug' => $slug, 'enabled' => $enabled])['enabled'];
+    }
+
+    /**
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */

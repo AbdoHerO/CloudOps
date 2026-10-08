@@ -20,6 +20,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
 	"github.com/AbdoHerO/CloudOps/agent/internal/system"
 	"github.com/AbdoHerO/CloudOps/agent/internal/users"
+	"github.com/AbdoHerO/CloudOps/agent/internal/workers"
 )
 
 // Call is one authorised, schema-validated request.
@@ -63,6 +64,7 @@ type Deps struct {
 	Users   users.Manager
 	Deploy  *deploy.Engine
 	MySQL   Databases
+	Workers workers.Manager
 
 	appMu sync.Mutex // serialises application mutations
 }
@@ -87,6 +89,10 @@ func Registry(d *Deps) map[string]Handler {
 		"db.rotate":                 d.dbRotate,
 		"db.status":                 d.dbStatus,
 		"db.delete":                 d.dbDelete,
+		"worker.apply":              d.workerApply,
+		"worker.restart":            d.workerRestart,
+		"worker.status":             d.workerStatus,
+		"scheduler.apply":           d.schedulerApply,
 	}
 }
 

@@ -22,6 +22,9 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/users"
 )
 
+// reservedSlugs name CloudOps' own components.
+var reservedSlugs = []string{"agent", "panel", "cloudops"}
+
 // PlaceholderRelease is the release every new application points to until its first deployment.
 const PlaceholderRelease = "00000000T000000Z"
 
@@ -168,6 +171,11 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 	// Re-validate: the agent never trusts that the caller validated.
 	if !apps.SlugRe.MatchString(p.Slug) || !refRe.MatchString(p.Repository.Branch) || strings.Contains(p.Repository.Branch, "..") {
 		return nil, fail(protocol.CodeInvalidParams, "invalid slug or branch")
+	}
+	// cloudops-panel-*.service and cloudops-agent.service are CloudOps' own units: an
+	// application's units (cloudops-<slug>-worker@) must never be mistaken for them.
+	if slices.Contains(reservedSlugs, p.Slug) {
+		return nil, fail(protocol.CodeInvalidParams, "the slug "+p.Slug+" is reserved by CloudOps")
 	}
 	for _, h := range p.Hostnames {
 		if !apps.HostnameRe.MatchString(h) {

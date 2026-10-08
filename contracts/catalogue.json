@@ -122,25 +122,25 @@
     {
       "name": "worker.apply",
       "summary": "Set the number of queue workers (systemd units cloudops-<slug>-worker@<n>.service, running as the application user).",
-      "phase": 10, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "phase": 10, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 60, "secret_params": [], "idempotency": "Idempotent: the result is the requested count."
     },
     {
       "name": "worker.restart",
       "summary": "Gracefully restart the application's queue workers.",
-      "phase": 10, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "phase": 10, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 120, "secret_params": [], "idempotency": "Idempotent."
     },
     {
       "name": "worker.status",
       "summary": "State of the application's worker units and scheduler entry.",
-      "phase": 10, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "phase": 10, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
     },
     {
       "name": "scheduler.apply",
       "summary": "Enable or disable the Laravel scheduler entry /etc/cron.d/cloudops-<slug>.",
-      "phase": 10, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "phase": 10, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 20, "secret_params": [], "idempotency": "Idempotent."
     },
     {

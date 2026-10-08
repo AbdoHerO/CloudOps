@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DeploymentController;
+use App\Http\Controllers\WorkerController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -35,4 +36,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/applications/{application:slug}/database', [DatabaseController::class, 'store'])->name('databases.store');
     Route::post('/applications/{application:slug}/database/rotate', [DatabaseController::class, 'rotate'])->name('databases.rotate');
     Route::delete('/applications/{application:slug}/database', [DatabaseController::class, 'destroy'])->name('databases.destroy');
+
+    Route::post('/applications/{application:slug}/workers', [WorkerController::class, 'apply'])->name('workers.apply');
+    Route::post('/applications/{application:slug}/workers/restart', [WorkerController::class, 'restart'])->name('workers.restart');
+    Route::post('/applications/{application:slug}/scheduler', [WorkerController::class, 'scheduler'])->name('workers.scheduler');
 });

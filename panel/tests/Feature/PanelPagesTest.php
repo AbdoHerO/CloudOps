@@ -46,9 +46,11 @@ it('lists, shows and creates applications through the agent', function () {
 
     $this->agent->answer('deploy.list', ['current_release' => '20261008T120000Z', 'releases' => ['20261007T120000Z', '20261008T120000Z'], 'deployments' => []])
         ->answer('app.deploykey.read', ['public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl cloudops-shop', 'fingerprint' => 'SHA256:abc'])
-        ->answer('db.status', ['exists' => false, 'database' => 'co_shop', 'user' => 'co_shop', 'tables' => 0, 'size_bytes' => 0]);
+        ->answer('db.status', ['exists' => false, 'database' => 'co_shop', 'user' => 'co_shop', 'tables' => 0, 'size_bytes' => 0])
+        ->answer('worker.status', ['workers' => [['unit' => 'cloudops-shop-worker@1.service', 'active' => 'active']], 'scheduler' => true]);
     $this->get('/applications/shop')->assertOk()
         ->assertSee('ssh-ed25519')->assertSee('Revert to this release')->assertSee('/hooks/github/shop')
+        ->assertSee('cloudops-shop-worker@1.service')->assertSee('Turn off')
         ->assertDontSee($this->shop->webhook_secret);
 
     $this->agent->answer('app.create', ['application' => [
@@ -136,4 +138,19 @@ it('creates, rotates and drops the database through the agent', function () {
 it('shows the database refusal from the agent', function () {
     $this->agent->answer('db.create', new AgentError('denied_resource', 'a MySQL database or user with this name already exists'));
     $this->from('/applications/shop')->post('/applications/shop/database')->assertSessionHasErrors('database');
+});
+
+it('applies workers, restarts them and toggles the scheduler', function () {
+    $this->agent->answer('worker.apply', ['count' => 2, 'active' => 2])
+        ->answer('worker.restart', ['restarted' => 2])
+        ->answer('scheduler.apply', ['enabled' => true]);
+
+    $this->from('/applications/shop')->post('/applications/shop/workers', ['count' => 2, 'queues' => 'emails, default'])->assertSessionHas('status');
+    $this->from('/applications/shop')->post('/applications/shop/workers/restart')->assertSessionHas('status');
+    $this->from('/applications/shop')->post('/applications/shop/scheduler', ['enabled' => '1'])->assertSessionHas('status');
+    $this->from('/applications/shop')->post('/applications/shop/workers', ['count' => 9])->assertSessionHasErrors('count');
+
+    expect($this->agent->calls[0]['params'])->toBe(['slug' => 'shop', 'count' => 2, 'queues' => ['emails', 'default']])
+        ->and($this->agent->calls[2]['params'])->toBe(['slug' => 'shop', 'enabled' => true])
+        ->and($this->agent->calls)->toHaveCount(3);
 });

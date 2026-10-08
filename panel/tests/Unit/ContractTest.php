@@ -29,6 +29,10 @@ const SAMPLES = [
     'db.rotate' => ['slug' => 'shop'],
     'db.status' => ['slug' => 'shop'],
     'db.delete' => ['slug' => 'shop', 'confirm' => 'shop'],
+    'worker.apply' => ['slug' => 'shop', 'count' => 2, 'queues' => ['default', 'emails']],
+    'worker.restart' => ['slug' => 'shop'],
+    'worker.status' => ['slug' => 'shop'],
+    'scheduler.apply' => ['slug' => 'shop', 'enabled' => true],
 ];
 
 it('has a sample for every implemented operation', function () {
