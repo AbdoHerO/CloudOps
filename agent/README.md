@@ -1,10 +1,10 @@
 # agent/ — CloudOps agent (Go)
 
-**Status: Phase 11 (local) — VERIFIED ON VPS, 2026-10-08 (agent 0.6.0).** Implemented: `system.prerequisites.read`,
+**Status: agent 0.7.0 — Phases 4–7, 9, 10, 11 (local) VERIFIED ON VPS, 2026-10-08; `cert.issue` (Phase 8) implemented and unit-tested, waiting on the owner's token.** Implemented: `system.prerequisites.read`,
 `nginx.hostnames.read`, `app.list`, `app.read`, `app.create`, `app.delete`, `app.env.write`,
 `app.deploykey.read`, `app.git.check`, `deploy.run`, `deploy.revert`, `deploy.list`, `deploy.read`,
 `db.create`, `db.rotate`, `db.status`, `db.delete`, `worker.apply`, `worker.restart`,
-`worker.status`, `scheduler.apply`, `logs.read`, `backup.run`, `backup.list`, `backup.restore`.
+`worker.status`, `scheduler.apply`, `logs.read`, `backup.run`, `backup.list`, `backup.restore`, `cert.issue`.
 Every other catalogue operation is refused until its phase marks it implemented.
 
 The agent is the only privileged CloudOps component. It runs as root under systemd
@@ -40,6 +40,7 @@ handler. It never listens on TCP.
 | `internal/workers` | Queue workers as instances of a CloudOps-written systemd template (`cloudops-<slug>-worker@.service`, as `co-<slug>`, `ProtectSystem=strict`, limits, a stop timeout above the job timeout) and the scheduler entry `/etc/cron.d/cloudops-<slug>`; only these units are ever started, stopped or restarted, by exact name |
 | `internal/backup` | `mysqldump` as `cloudops_admin` and `tar` of `shared/` **as the application user**, streamed through gzip and SHA-256 into root-only `/var/lib/cloudops/backups/<slug>/<id>/` (7 kept, `local` until D-23); a restore verifies every checksum first, recreates the database, extracts as the application user and swaps `shared/` atomically |
 | Logs | Nginx's and PHP-FPM's root masters write only to root-owned `/var/log/cloudops/{nginx,php}/` (never into an application directory); `logs.read` serves fixed sources, without following symlinks, with every `.env` secret masked; logrotate rotates an application's own logs as that user |
+| `internal/certs` | Cloudflare Origin CA: key and CSR made on the server, CloudOps' own narrow token from a root-only file, the certificate checked against the key and the hostname; HTTPS sites (`listen 443 ssl http2`, HSTS, real IP from Cloudflare's ranges only) |
 | `internal/fsx` | The only way to change files. Every path is checked against `contracts/ownership.json`, again after resolving symlinks in the parent; a final symlink is never followed; writes are atomic |
 | `internal/ownership` | "Owned AND not denied." `/etc/nginx` (except `conf.d/zz-cloudops.conf`), CloudForge's paths, Docker, Jenkins, the firewall, apt, SSH, sudoers, MySQL's files, `/usr`, `/home`, `/root`… are refused |
 | `internal/contracts` | Embeds `contracts/`; a test fails if the embedded copy differs |

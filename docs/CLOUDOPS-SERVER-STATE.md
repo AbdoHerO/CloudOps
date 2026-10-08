@@ -513,3 +513,33 @@ sudo systemctl disable --now cloudops-panel-scheduler.timer
 sudo rm -rf /var/lib/cloudops/backups/test-laravel
 sudo rm -f /etc/logrotate.d/cloudops /etc/logrotate.d/cloudops-test-laravel
 ```
+
+---
+
+## Phase 8 — HTTPS code · IMPLEMENTED, UNIT TESTED; the issuance itself BLOCKED (owner actions) (2026-10-08)
+
+Agent 0.7.0 (SHA-256 `85b5031f484791097dbb994e988b903c35bcfd0d965d720fa48234bb4d4304ac`); panel
+release `20261008T041720Z`. `cert.issue` is implemented; **no certificate was issued** (no token,
+no DNS, port 443 closed). Nothing listens on 443; no site changed.
+
+| Piece | Status |
+|---|---|
+| Origin CA issuance (`internal/certs`): key and CSR on the server, CloudOps' own token from `/etc/cloudops/cloudflare-token` (root 0600, refused otherwise), the certificate checked against the key and the hostname, Cloudflare's messages never passed on | UNIT TESTED against a fake Origin CA |
+| HTTPS sites: one `listen 443 ssl http2` server per certificate, TLS 1.2/1.3, HSTS, HTTP only redirects; Cloudflare real-IP trusted only from Cloudflare's ranges, only for proxied hostnames | UNIT TESTED; **the server's `nginx -t` accepts a rendered HTTPS site** (throwaway configuration on high loopback ports) |
+| Sites without a certificate | render byte for byte as before (checked against the live `test-laravel` site) |
+| Health checks (agent post-switch, panel monitor) follow the redirect to the HTTPS server on 127.0.0.1 | UNIT TESTED |
+| `cert.issue` refusals on the server: no token → `precondition_failed`; a token file others can read → refused; `lets_encrypt` → `precondition_failed` (certbot not approved); a hostname of another application → `invalid_params`; the site stays HTTP-only; nothing on 443 | VERIFIED ON VPS (in `integration-backup.sh`, now 50/50) |
+| Panel: HTTPS card per hostname; Cloudflare Access JWT verification on every panel page once `CLOUDOPS_ACCESS_TEAM_DOMAIN` and `CLOUDOPS_ACCESS_AUD` are set; the loopback site (FastCGI parameter `CLOUDOPS_LOOPBACK`, set only by its Nginx server) and the webhooks are not behind Access | UNIT TESTED; the loopback marker is in `_panel.conf` |
+
+Regression on 0.7.0: M1 40/40, M2 60/60, panel 13/13, M3 72/72, webhooks 29/29, sign-in 40/40,
+databases 46/46, workers 40/40, logs/backups 50/50.
+
+### Once the owner actions of Phase 8 are done
+
+1. Token in `/etc/cloudops/cloudflare-token` (root, 0600). 2. DNS records, proxied. 3. Port 443
+opened through CloudForge. 4. In the panel, *Issue an Origin CA certificate* for the hostname (or
+`cloudops-agent call cert.issue '{"slug":…,"hostname":…,"method":"origin_ca"}'` as root). 5. For
+the panel hostname: an Access application (with a bypass for `/hooks/*`), then
+`CLOUDOPS_ACCESS_TEAM_DOMAIN`, `CLOUDOPS_ACCESS_AUD`, `APP_URL=https://…` and
+`SESSION_SECURE_COOKIE=true` in the panel's `.env`, and a public panel server block (to be added
+to `install-panel.sh` with the hostname; not written yet because the hostname is not known).

@@ -54,7 +54,7 @@ func fakeOriginCA(t *testing.T, mutate func(csr *x509.CertificateRequest) any) *
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		var pub any = csr.PublicKey
+		pub := csr.PublicKey
 		if mutate != nil {
 			pub = mutate(csr)
 		}
