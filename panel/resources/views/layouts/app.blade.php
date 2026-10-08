@@ -15,6 +15,7 @@
         <nav>
             <a href="{{ route('dashboard') }}" @class(['on' => request()->routeIs('dashboard')])>Dashboard</a>
             <a href="{{ route('applications.index') }}" @class(['on' => request()->routeIs('applications.*', 'deployments.*')])>Applications</a>
+            <a href="{{ route('https.index') }}" @class(['on' => request()->routeIs('https.*')])>HTTPS</a>
         </nav>
         <form method="POST" action="{{ route('logout') }}" class="logout">
             @csrf

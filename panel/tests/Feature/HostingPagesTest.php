@@ -118,11 +118,17 @@ it('shows the domains with DNS instructions and where each record points', funct
         'www.shop.example.com' => ['104.16.1.1'],
         default => [],
     }));
-    $this->agent->answer('app.read', ['application' => agentApplication()]);
+    $this->agent->answer('app.read', ['application' => agentApplication(['tls' => [
+        'shop.example.com' => ['method' => 'origin_ca', 'not_after' => '2027-10-08T00:00:00Z', 'certificate' => 'zone-example.com'],
+    ]])])->answer('tls.status', RecordingAgent::tlsStatusSample([
+        ['hostname' => 'shop.example.com', 'slug' => 'shop', 'zone' => 'example.com', 'certificate' => 'zone-example.com', 'status' => 'https'],
+        ['hostname' => 'www.shop.example.com', 'slug' => 'shop', 'zone' => 'example.com', 'certificate' => null, 'status' => 'pending'],
+    ]));
 
     $this->get('/applications/shop/domains')->assertOk()
         ->assertSee('primary')->assertSee('points here')->assertSee('proxied by Cloudflare')
-        ->assertSee('203.0.113.10')->assertSee('A record')->assertSee('port 443 stays closed')
+        ->assertSee('203.0.113.10')->assertSee('A record')
+        ->assertSee('*.example.com certificate')->assertSee('until 2027-10-08')->assertSee('HTTPS pending')->assertSee('Enable now')
         ->assertSee('Make primary');
 });
 

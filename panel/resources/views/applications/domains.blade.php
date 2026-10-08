@@ -27,9 +27,18 @@
                     @if ($checks[$hostname]['addresses'] !== [])<span class="muted mono">{{ implode(', ', $checks[$hostname]['addresses']) }}</span>@endif</td>
                 <td>
                     @if (isset($tls[$hostname]))
-                        <span class="pill good">HTTPS</span> <span class="muted">{{ $tls[$hostname]['method'] }}, until {{ substr((string) $tls[$hostname]['not_after'], 0, 10) }}</span>
+                        @php $cert = (string) ($tls[$hostname]['certificate'] ?? ''); @endphp
+                        <span class="pill good">HTTPS</span>
+                        <span class="muted">{{ str_starts_with($cert, 'zone-') ? '*.'.substr($cert, 5).' certificate' : 'own certificate' }}, until {{ substr((string) $tls[$hostname]['not_after'], 0, 10) }}</span>
+                    @elseif (($https[$hostname]['status'] ?? '') === 'pending')
+                        <span class="pill wait">HTTPS pending</span>
+                        <form method="POST" action="{{ route('certificates.store', $application) }}" class="inline">
+                            @csrf
+                            <input type="hidden" name="hostname" value="{{ $hostname }}">
+                            <button type="submit" class="small secondary">Enable now</button>
+                        </form>
                     @else
-                        <span class="pill">HTTP only</span>
+                        <span class="pill">HTTP only</span> <span class="muted">not under a managed domain</span>
                     @endif
                 </td>
                 <td class="actions">
@@ -86,24 +95,11 @@
         @endif
         DNS changes can take a few minutes to appear.
     </p>
-    <p class="warn">HTTPS is not served yet: port 443 stays closed until the domain and Cloudflare are set up (owner actions, Phase 8). Until then the sites answer on HTTP only.</p>
+
 </section>
 
-@if (count($hostnames) > 0)
 <section class="card">
-    <h2>Certificates</h2>
-    <p class="muted">A Cloudflare Origin CA certificate for a hostname proxied through Cloudflare (zone on Full (strict)). The key is made on this server. It needs CloudOps' own Cloudflare token and port 443 opened through CloudForge.</p>
-    <div class="actions">
-        @foreach ($hostnames as $hostname)
-            @if (! isset($tls[$hostname]))
-                <form method="POST" action="{{ route('certificates.store', $application) }}">
-                    @csrf
-                    <input type="hidden" name="hostname" value="{{ $hostname }}">
-                    <button type="submit" class="small secondary">Issue a certificate for {{ $hostname }}</button>
-                </form>
-            @endif
-        @endforeach
-    </div>
+    <h2>HTTPS</h2>
+    <p class="muted">Automatic: a hostname under a <a href="{{ route('https.index') }}">managed domain</a> is served over HTTPS as soon as it is added, with the domain's certificate (the domain and every first-level subdomain), or a certificate of its own for a deeper name. HTTP then redirects to HTTPS. Certificates are renewed automatically before they end. A hostname outside every managed domain stays on HTTP.</p>
 </section>
-@endif
 @endsection

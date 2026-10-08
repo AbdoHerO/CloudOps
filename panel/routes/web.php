@@ -11,6 +11,7 @@ use App\Http\Controllers\DomainController;
 use App\Http\Controllers\EnvironmentController;
 use App\Http\Controllers\LogController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\TlsController;
 use App\Http\Controllers\WorkerController;
 use Illuminate\Support\Facades\Route;
 
@@ -28,6 +29,10 @@ Route::middleware('guest')->group(function (): void {
 Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
     Route::get('/', DashboardController::class)->name('dashboard');
+
+    Route::get('/https', [TlsController::class, 'index'])->name('https.index');
+    Route::post('/https/domains', [TlsController::class, 'storeZone'])->name('https.zones.store');
+    Route::post('/https/renew', [TlsController::class, 'renew'])->name('https.renew');
 
     Route::get('/applications', [ApplicationController::class, 'index'])->name('applications.index');
     Route::get('/applications/create', [ApplicationController::class, 'create'])->name('applications.create');

@@ -361,6 +361,39 @@ class Agent
     }
 
     /**
+     * tls.status: managed domains, certificates and which hostnames are served over HTTPS.
+     *
+     * @return array{zones: list<string>, token: string, validity_days: int, renew_before_days: int, certificates: list<array{name: string, names: list<string>, not_before: string, not_after: string, days_left: int, status: string, in_use: bool}>, hostnames: list<array{hostname: string, slug: string, zone: ?string, certificate: ?string, status: string}>, last_run: ?array{at: string, trigger: string, failed: int, results: list<array<string, string>>}}
+     */
+    public function tlsStatus(): array
+    {
+        /** @var array{zones: list<string>, token: string, validity_days: int, renew_before_days: int, certificates: list<array{name: string, names: list<string>, not_before: string, not_after: string, days_left: int, status: string, in_use: bool}>, hostnames: list<array{hostname: string, slug: string, zone: ?string, certificate: ?string, status: string}>, last_run: ?array{at: string, trigger: string, failed: int, results: list<array<string, string>>}} */
+        return $this->run('tls.status');
+    }
+
+    /**
+     * tls.zone.add: a managed domain (its certificate for the domain and *.domain is issued first).
+     *
+     * @return array{at: string, trigger: string, failed: int, results: list<array<string, string>>}
+     */
+    public function addManagedDomain(string $zone): array
+    {
+        /** @var array{at: string, trigger: string, failed: int, results: list<array<string, string>>} */
+        return $this->run('tls.zone.add', ['zone' => $zone])['run'];
+    }
+
+    /**
+     * tls.renew: renew what is due, issue what is missing, bring the sites up to date.
+     *
+     * @return array{at: string, trigger: string, failed: int, results: list<array<string, string>>}
+     */
+    public function renewCertificates(bool $force = false): array
+    {
+        /** @var array{at: string, trigger: string, failed: int, results: list<array<string, string>>} */
+        return $this->run('tls.renew', $force ? ['force' => true] : []);
+    }
+
+    /**
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */

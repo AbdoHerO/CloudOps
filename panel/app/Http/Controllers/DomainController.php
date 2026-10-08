@@ -27,9 +27,15 @@ final class DomainController
         $application->load('hostnames');
         $publicIp = (string) config('cloudops.server.public_ip', '');
         $record = null;
+        $https = [];
         $agentError = null;
         try {
             $record = $agent->application($application->slug);
+            foreach ($agent->tlsStatus()['hostnames'] as $h) {
+                if ($h['slug'] === $application->slug) {
+                    $https[$h['hostname']] = $h;
+                }
+            }
         } catch (AgentError $e) {
             $agentError = "{$e->errorCode}: {$e->getMessage()}";
         } catch (AgentException $e) {
@@ -47,6 +53,7 @@ final class DomainController
             'checks' => $checks,
             'publicIp' => $publicIp,
             'tls' => is_array($record['tls'] ?? null) ? $record['tls'] : [],
+            'https' => $https,
             'agentError' => $agentError,
         ]);
     }

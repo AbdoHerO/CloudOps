@@ -39,6 +39,23 @@ final class RecordingAgent extends Agent
     }
 
     /**
+     * A tls.status answer: the managed domain abdocloud.com and its zone certificate.
+     *
+     * @param  list<array<string, mixed>>  $hostnames
+     * @param  array<string, mixed>|null  $lastRun
+     * @return array<string, mixed>
+     */
+    public static function tlsStatusSample(array $hostnames, ?array $lastRun = null): array
+    {
+        return [
+            'zones' => ['abdocloud.com'], 'token' => 'ok', 'validity_days' => 365, 'renew_before_days' => 30,
+            'certificates' => [['name' => 'zone-abdocloud.com', 'names' => ['abdocloud.com', '*.abdocloud.com'], 'not_before' => '2026-10-08T00:00:00Z',
+                'not_after' => '2027-10-08T00:00:00Z', 'days_left' => 365, 'status' => 'valid', 'in_use' => true]],
+            'hostnames' => $hostnames, 'last_run' => $lastRun,
+        ];
+    }
+
+    /**
      * @param  array<string, mixed>|Throwable  $answer
      */
     public function answer(string $operation, array|Throwable $answer): self
