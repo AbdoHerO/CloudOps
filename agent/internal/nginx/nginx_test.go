@@ -157,12 +157,36 @@ func TestReloadWaitsForNewWorkers(t *testing.T) {
 			return map[int]bool{100: true, 101: true}
 		}
 		return map[int]bool{100: true, 101: true, 202: true}
-	}}
+	}, Draining: func(int) bool { return true }}
 	if err := m.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 4 {
 		t.Fatalf("Reload returned after %d worker listings, want 4 (it must wait for a new worker)", calls)
+	}
+}
+
+func TestReloadWaitsUntilOldWorkersStopAccepting(t *testing.T) {
+	listings, drained := 0, false
+	m := Manager{Runner: &fakeRunner{}, Workers: func() map[int]bool {
+		listings++
+		if listings == 1 {
+			return map[int]bool{100: true, 101: true}
+		}
+		return map[int]bool{100: true, 101: true, 202: true, 203: true}
+	}, Draining: func(pid int) bool {
+		// Worker 101 is still accepting for the first three looks after the reload.
+		if pid == 101 && listings < 4 {
+			return false
+		}
+		drained = true
+		return true
+	}}
+	if err := m.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if listings != 4 || !drained {
+		t.Fatalf("Reload returned after %d listings (drained %v), want 4: an old worker was still accepting", listings, drained)
 	}
 }
 

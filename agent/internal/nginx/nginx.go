@@ -75,6 +75,9 @@ type Manager struct {
 	KeepOwner bool
 	// Workers lists the PIDs of the Nginx master's children (default: read from /proc).
 	Workers func() map[int]bool
+	// Draining reports whether a worker has stopped accepting connections (default: its process
+	// title says "shutting down").
+	Draining func(pid int) bool
 }
 
 func (m Manager) owner() (int, int) {
@@ -116,9 +119,11 @@ func (m Manager) Test(ctx context.Context) error {
 	return nil
 }
 
-// Reload gracefully reloads nginx.service (never a restart) and waits until the master runs
-// workers with the new configuration: `systemctl reload` returns once the signal is sent, and a
-// request in between still reaches a worker that has the old configuration.
+// Reload gracefully reloads nginx.service (never a restart) and waits until only workers with
+// the new configuration accept connections: `systemctl reload` returns once the signal is sent;
+// the master then starts new workers and tells the old ones to finish. An old worker closes its
+// listening sockets before it calls itself "shutting down", so Reload returns once there is a
+// new worker and every old one has exited or is draining.
 func (m Manager) Reload(ctx context.Context) error {
 	before := m.workers()
 	res, err := m.Runner.Run(ctx, system.Cmd{Path: Systemctl, Args: []string{"reload", "nginx.service"}, Timeout: 60 * time.Second})
@@ -132,10 +137,8 @@ func (m Manager) Reload(ctx context.Context) error {
 		return nil // no running master to watch
 	}
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
-		for pid := range m.workers() {
-			if !before[pid] {
-				return nil // a new worker: the master has applied the new configuration
-			}
+		if m.reloaded(before) {
+			return nil
 		}
 		select {
 		case <-ctx.Done():
@@ -144,6 +147,27 @@ func (m Manager) Reload(ctx context.Context) error {
 		}
 	}
 	return nil // the reload was signalled and accepted; Nginx is only slow to apply it
+}
+
+// reloaded: a worker started after the reload exists, and no worker from before still accepts.
+func (m Manager) reloaded(before map[int]bool) bool {
+	fresh := false
+	for pid := range m.workers() {
+		if !before[pid] {
+			fresh = true
+		} else if !m.draining(pid) {
+			return false
+		}
+	}
+	return fresh
+}
+
+func (m Manager) draining(pid int) bool {
+	if m.Draining != nil {
+		return m.Draining(pid)
+	}
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
+	return err != nil || bytes.Contains(b, []byte("shutting down"))
 }
 
 func (m Manager) workers() map[int]bool {
