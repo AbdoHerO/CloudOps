@@ -1,7 +1,33 @@
 <?php
 
+use App\Http\Controllers\ApplicationController;
+use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DeploymentController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
+/*
+ * The panel. Every page needs a signed-in owner (password and second factor); there is no sign-up
+ * and no web enrolment of an authenticator (both happen on the server's terminal).
+ */
+Route::middleware('guest')->group(function (): void {
+    Route::get('/login', [LoginController::class, 'show'])->name('login');
+    Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:login');
+    Route::get('/login/two-factor', [LoginController::class, 'showChallenge'])->name('login.two-factor');
+    Route::post('/login/two-factor', [LoginController::class, 'challenge'])->middleware('throttle:login');
+});
+
+Route::middleware('auth')->group(function (): void {
+    Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
+    Route::get('/', DashboardController::class)->name('dashboard');
+
+    Route::get('/applications', [ApplicationController::class, 'index'])->name('applications.index');
+    Route::get('/applications/create', [ApplicationController::class, 'create'])->name('applications.create');
+    Route::post('/applications', [ApplicationController::class, 'store'])->name('applications.store');
+    Route::get('/applications/{application:slug}', [ApplicationController::class, 'show'])->name('applications.show');
+    Route::delete('/applications/{application:slug}', [ApplicationController::class, 'destroy'])->name('applications.destroy');
+
+    Route::post('/applications/{application:slug}/deployments', [DeploymentController::class, 'store'])->name('deployments.store');
+    Route::post('/applications/{application:slug}/revert', [DeploymentController::class, 'revert'])->name('deployments.revert');
+    Route::get('/deployments/{deployment}', [DeploymentController::class, 'show'])->name('deployments.show');
 });

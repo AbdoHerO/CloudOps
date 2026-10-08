@@ -4,19 +4,25 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Console\Commands\Concerns\EnrollsTwoFactor;
+use App\Models\AuditEvent;
 use App\Models\User;
+use App\Support\Actor;
 use Illuminate\Console\Command;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 
 /**
- * Create the single V1 owner account. There is no public sign-up.
+ * Create the single V1 owner account, with two-factor authentication. There is no public sign-up.
  */
 final class OwnerCreate extends Command
 {
+    use EnrollsTwoFactor;
+
     protected $signature = 'cloudops:owner:create {email} {--name=Owner}';
 
-    protected $description = 'Create the CloudOps owner account (V1 has exactly one)';
+    protected $description = 'Create the CloudOps owner account (V1 has exactly one), with mandatory 2FA';
 
     public function handle(): int
     {
@@ -41,12 +47,21 @@ final class OwnerCreate extends Command
             return self::FAILURE;
         }
 
+        $twoFactor = $this->enrollTwoFactor($email);
+        if ($twoFactor === null) {
+            $this->error('Two-factor authentication was not confirmed; no account was created.');
+
+            return self::FAILURE;
+        }
+
         User::query()->create([
             'name' => (string) $this->option('name'),
             'email' => $email,
             'password' => Hash::make($password),
-        ]);
-        $this->info("Owner {$email} created.");
+        ] + Arr::except($twoFactor, 'recovery'));
+        AuditEvent::record(Actor::current(), 'panel.owner.create', 'ok');
+        $this->info("Owner {$email} created, two-factor authentication on.");
+        $this->showRecoveryCodes($twoFactor['recovery']);
 
         return self::SUCCESS;
     }

@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers;
+
+use App\Agent\Agent;
+use App\Agent\Exceptions\AgentError;
+use App\Agent\Exceptions\AgentException;
+use App\Models\Application;
+use App\Models\Deployment;
+use Illuminate\Contracts\View\View;
+
+final class DashboardController
+{
+    public function __invoke(Agent $agent): View
+    {
+        $host = null;
+        $agentError = null;
+        try {
+            $host = $agent->prerequisites();
+        } catch (AgentError $e) {
+            $agentError = "{$e->errorCode}: {$e->getMessage()}";
+        } catch (AgentException $e) {
+            $agentError = $e->getMessage();
+        }
+
+        return view('dashboard', [
+            'host' => $host,
+            'agentError' => $agentError,
+            'applications' => Application::query()->with('hostnames')->orderBy('slug')->get(),
+            'deployments' => Deployment::query()->with('application')->latest('id')->limit(10)->get(),
+        ]);
+    }
+}

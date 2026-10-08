@@ -1,0 +1,40 @@
+@extends('layouts.app')
+@section('title', 'Dashboard')
+@section('content')
+<h1>Dashboard</h1>
+
+<section class="card">
+    <h2>Server</h2>
+    @if ($agentError)
+        <p class="bad">The agent is not reachable: {{ $agentError }}</p>
+    @elseif ($host)
+        <p>
+            Agent {{ $host['agent_version'] }} ·
+            {{ $host['os']['id'] }} {{ $host['os']['version_id'] }} ({{ $host['os']['arch'] }}) ·
+            @if ($host['ready']) <span class="good">ready</span> @else <span class="bad">not ready</span> @endif
+        </p>
+        <table>
+            <thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead>
+            <tbody>
+            @foreach ($host['checks'] as $check)
+                <tr>
+                    <td>{{ $check['name'] }}@if (! $check['required']) <span class="muted">(info)</span>@endif</td>
+                    <td><span @class(['pill', 'good' => $check['status'] === 'ok', 'bad' => $check['status'] !== 'ok' && $check['required']])>{{ $check['status'] }}</span></td>
+                    <td class="muted">{{ $check['detail'] }}</td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table>
+    @endif
+</section>
+
+<section class="card">
+    <h2>Applications <a class="button small" href="{{ route('applications.create') }}">New application</a></h2>
+    @include('applications._table', ['applications' => $applications])
+</section>
+
+<section class="card">
+    <h2>Recent deployments</h2>
+    @include('deployments._table', ['deployments' => $deployments, 'withApplication' => true])
+</section>
+@endsection

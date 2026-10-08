@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# =============================================================================================
+# CloudOps - panel sign-in and UI test (Phase 8, the part that does not need a hostname)
+# =============================================================================================
+# Run as root on the CloudOps server. Signs in to http://127.0.0.1:8090 like a browser (cookie
+# jar, CSRF token, password, TOTP), uses the UI against the real agent, then removes the
+# temporary account it created. Needs the application test-laravel.
+# =============================================================================================
+set -uo pipefail
+export LC_ALL=C
+
+PANEL=http://127.0.0.1:8090
+SLUG=test-laravel
+EMAIL="it-owner-$(date +%s)@cloudops.internal"
+PASSWORD="it-$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+SECRET=$(python3 -c 'import base64,os; print(base64.b32encode(os.urandom(20)).decode())')
+PASSED=0
+FAILED=0
+pass() { printf '  [pass] %s\n' "$*"; PASSED=$((PASSED + 1)); }
+fail() { printf '  [FAIL] %s\n' "$*"; FAILED=$((FAILED + 1)); }
+check() { local desc=$1; shift; if "$@"; then pass "$desc"; else fail "$desc"; fi; }
+[[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 2; }
+
+WORK=$(mktemp -d)
+JAR=$WORK/jar
+artisan() { (cd /srv/cloudops/panel/current && setpriv --reuid=cloudops --regid=cloudops --init-groups env -i PATH=/usr/bin:/bin HOME=/srv/cloudops/panel IT_EMAIL="$EMAIL" IT_PASS="$PASSWORD" IT_SECRET="$SECRET" /usr/bin/php8.3 artisan "$@"); }
+sql() { mysql --protocol=socket -uroot -N -B cloudops_panel -e "$1"; }
+totp() { python3 - "$SECRET" <<'EOF'
+import base64, hashlib, hmac, struct, sys, time
+key = base64.b32decode(sys.argv[1]); step = int(time.time()) // 30
+h = hmac.new(key, struct.pack(">Q", step), hashlib.sha1).digest(); o = h[19] & 15
+print("%06d" % ((struct.unpack(">I", h[o:o + 4])[0] & 0x7fffffff) % 1000000))
+EOF
+}
+# get PATH -> status; body in $WORK/body, headers in $WORK/headers
+get() { curl -s -b "$JAR" -c "$JAR" -D "$WORK/headers" -o "$WORK/body" -w '%{http_code}' --max-time 15 "$PANEL$1"; }
+# post PATH field=value... -> status (CSRF token from the last page unless NO_TOKEN=1)
+post() {
+  local path=$1; shift
+  local args=()
+  [[ ${NO_TOKEN:-0} == 1 ]] || args+=(--data-urlencode "_token=$(token)")
+  for f in "$@"; do args+=(--data-urlencode "$f"); done
+  curl -s -b "$JAR" -c "$JAR" -D "$WORK/headers" -o "$WORK/body" -w '%{http_code}' --max-time 30 -X POST "${args[@]}" "$PANEL$path"
+}
+token() { sed -n 's/.*name="_token" value="\([^"]*\)".*/\1/p' "$WORK/body" | head -n1; }
+location() { tr -d '\r' <"$WORK/headers" | sed -n 's/^[Ll]ocation: //p'; }
+header() { tr -d '\r' <"$WORK/headers" | grep -i "^$1:" | head -n1; }
+cleanup() {
+  sql "DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email='$EMAIL'); DELETE FROM users WHERE email='$EMAIL';" 2>/dev/null
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+# The temporary account, exactly as cloudops:owner:create stores it (encrypted secret, hashes).
+artisan tinker --execute='App\Models\User::query()->create(["name" => "integration test", "email" => getenv("IT_EMAIL"), "password" => Illuminate\Support\Facades\Hash::make(getenv("IT_PASS")), "two_factor_secret" => getenv("IT_SECRET"), "two_factor_recovery_codes" => [], "two_factor_confirmed_at" => now()]);' >/dev/null
+
+echo "== Guests =="
+check "/ redirects to /login" bash -c "[[ \$(curl -s -o /dev/null -w '%{redirect_url}' $PANEL/) == $PANEL/login ]]"
+check "GET /login -> 200" test "$(get /login)" = 200
+check "strict Content-Security-Policy (no script at all)" grep -q "default-src 'none'" <<<"$(header Content-Security-Policy)"
+check "the session cookie is HttpOnly and SameSite=Strict" bash -c "grep -i 'set-cookie: cloudops-session' '$WORK/headers' | grep -qi 'httponly' && grep -i 'set-cookie: cloudops-session' '$WORK/headers' | grep -qi 'samesite=strict'"
+check "a POST without the CSRF token -> 419" test "$(NO_TOKEN=1 post /login "email=$EMAIL" "password=$PASSWORD")" = 419
+
+echo "== Password step =="
+get /login >/dev/null
+post /login "email=$EMAIL" "password=wrong-password-for-the-test" >/dev/null
+check "a wrong password is sent back to /login" test "$(location)" = "$PANEL/login"
+get /login >/dev/null
+check "  ... with the generic message" grep -q 'These credentials do not match.' "$WORK/body"
+post /login "email=nobody-$RANDOM@cloudops.internal" "password=$PASSWORD" >/dev/null
+get /login >/dev/null
+check "an unknown account gets the same message" grep -q 'These credentials do not match.' "$WORK/body"
+check "the two-factor page needs the password step first" bash -c "[[ \$(curl -s -b '$JAR' -o /dev/null -w '%{redirect_url}' $PANEL/login/two-factor) == $PANEL/login ]]"
+cp "$JAR" "$WORK/jar.before-login"
+check "the right password -> the two-factor step" test "$(post /login "email=$EMAIL" "password=$PASSWORD")" = 302
+check "  ... redirected to /login/two-factor" test "$(location)" = "$PANEL/login/two-factor"
+check "still not signed in" bash -c "[[ \$(curl -s -b '$JAR' -o /dev/null -w '%{redirect_url}' $PANEL/) == $PANEL/login ]]"
+
+echo "== Second factor =="
+get /login/two-factor >/dev/null
+post /login/two-factor "code=000000" >/dev/null
+get /login/two-factor >/dev/null
+check "a wrong code is refused" grep -q 'That code is not valid.' "$WORK/body"
+CODE=$(totp)
+check "the current TOTP code signs in" test "$(post /login/two-factor "code=$CODE")" = 302
+check "  ... to the dashboard" test "$(location)" = "$PANEL/"
+check "the dashboard shows the live agent" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/dash' -w '%{http_code}' $PANEL/) == 200 ]] && grep -q 'Agent 0.3' '$WORK/dash' && grep -q 'ready' '$WORK/dash'"
+check "the session from before sign-in is not signed in (no fixation)" bash -c "[[ \$(curl -s -b '$WORK/jar.before-login' -o /dev/null -w '%{redirect_url}' $PANEL/) == $PANEL/login ]]"
+
+echo "== The UI against the real agent =="
+check "applications page lists $SLUG" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/apps' -w '%{http_code}' $PANEL/applications) == 200 ]] && grep -q '$SLUG' '$WORK/apps'"
+check "$SLUG page shows its deploy key and retained releases" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/show' -w '%{http_code}' $PANEL/applications/$SLUG) == 200 ]] && grep -q 'ssh-ed25519' '$WORK/show' && grep -q 'Revert to this release' '$WORK/show'"
+check "the webhook secret is not on the page" bash -c "! grep -qF -- \"\$(cd /srv/cloudops/panel/current && setpriv --reuid=cloudops --regid=cloudops --init-groups env -i PATH=/usr/bin:/bin HOME=/srv/cloudops/panel /usr/bin/php8.3 artisan cloudops:app:webhook $SLUG | sed -n 's/^Secret: //p')\" '$WORK/show'"
+get "/applications/$SLUG" >/dev/null
+check "Deploy now -> queued (302 to the deployment)" test "$(post "/applications/$SLUG/deployments")" = 302
+DID=$(location | sed -n 's|.*/deployments/\([0-9]*\)$|\1|p')
+for _ in $(seq 1 150); do
+  st=$(sql "SELECT status FROM deployments WHERE id=${DID:-0}")
+  [[ $st == successful || $st == failed || $st == rolled_back ]] && break
+  sleep 2
+done
+check "the deployment from the UI succeeded" test "$(sql "SELECT status FROM deployments WHERE id=${DID:-0}")" = successful
+check "its page shows the steps and the masked log" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/dep' -w '%{http_code}' $PANEL/deployments/$DID) == 200 ]] && grep -q 'post_switch_health' '$WORK/dep' && grep -q 'masked by the agent' '$WORK/dep'"
+get "/applications/$SLUG" >/dev/null
+post "/applications/$SLUG" "_method=DELETE" "confirm=wrong-name" >/dev/null
+check "deleting with a wrong name is refused" test "$(location)" = "$PANEL/applications/$SLUG"
+check "  ... and deletes nothing" test -d "/srv/cloudops/apps/$SLUG"
+
+echo "== Sign-out and replay =="
+get / >/dev/null
+check "sign-out -> /login" test "$(post /logout)" = 302
+check "the old session no longer works" bash -c "[[ \$(curl -s -b '$JAR' -o /dev/null -w '%{redirect_url}' $PANEL/) == $PANEL/login ]]"
+get /login >/dev/null
+post /login "email=$EMAIL" "password=$PASSWORD" >/dev/null
+get /login/two-factor >/dev/null
+post /login/two-factor "code=$CODE" >/dev/null
+get /login/two-factor >/dev/null
+check "the same TOTP code cannot be used twice" grep -q 'That code is not valid.' "$WORK/body"
+check "sign-ins and failures are in the panel audit" test "$(sql "SELECT COUNT(DISTINCT outcome) FROM audit_events WHERE operation='panel.login' AND outcome IN ('ok','invalid_credentials','invalid_2fa')")" = 3
+
+echo "== Secrets =="
+check "the TOTP secret is stored encrypted" bash -c "! mysql --protocol=socket -uroot -N -B cloudops_panel -e \"SELECT two_factor_secret FROM users WHERE email='$EMAIL'\" | grep -qF '$SECRET'"
+check "the password and the secret are in no log" bash -c "! grep -rqF -e '$PASSWORD' -e '$SECRET' /srv/cloudops/panel/shared/storage/logs/ /var/log/cloudops/"
+
+echo
+echo "Auth integration: $PASSED passed, $FAILED failed"
+((FAILED == 0))

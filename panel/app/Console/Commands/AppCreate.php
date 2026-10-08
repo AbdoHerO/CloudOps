@@ -4,13 +4,10 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
-use App\Models\Application;
-use App\Models\Server;
+use App\Applications\Provisioner;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Create a CloudOps application through the agent (app.create) and record it in the panel.
@@ -27,7 +24,7 @@ final class AppCreate extends Command
 
     protected $description = 'Create a CloudOps application (Linux user, directories, deploy key, PHP-FPM pool, HTTP site)';
 
-    public function handle(Agent $agent): int
+    public function handle(Provisioner $provisioner): int
     {
         $slug = (string) $this->argument('slug');
         /** @var list<string> $hostnames */
@@ -38,16 +35,10 @@ final class AppCreate extends Command
 
             return self::FAILURE;
         }
-        $params = [
-            'slug' => $slug,
-            'type' => (string) $this->option('type'),
-            'php_version' => (string) $this->option('php'),
-            'hostnames' => $hostnames,
-            'repository' => ['url' => $repo, 'branch' => (string) $this->option('branch')],
-        ];
 
         try {
-            $created = $agent->createApplication($params);
+            $created = $provisioner->create($slug, (string) $this->option('type'), (string) $this->option('php'),
+                $hostnames, $repo, (string) $this->option('branch'));
         } catch (AgentError $e) {
             $this->error("The agent refused: {$e->errorCode}: {$e->getMessage()}");
 
@@ -58,26 +49,7 @@ final class AppCreate extends Command
             return 2;
         }
 
-        $app = $created['application'];
-        DB::transaction(function () use ($app, $hostnames): void {
-            $record = Server::query()->firstOrFail()->applications()->create([
-                'slug' => $app['slug'],
-                'type' => $app['type'],
-                'php_version' => $app['php_version'],
-                'node_version' => $app['node_version'],
-                'document_root' => $app['document_root'],
-                'health_path' => $app['health_path'],
-                'repository_url' => $app['repository']['url'],
-                'repository_branch' => $app['repository']['branch'],
-                'webhook_secret' => Application::newWebhookSecret(),
-                'status' => 'created',
-            ]);
-            foreach ($hostnames as $i => $hostname) {
-                $record->hostnames()->create(['hostname' => $hostname, 'is_primary' => $i === 0]);
-            }
-        });
-
-        $this->info("Application {$slug} created (Linux user {$app['linux_user']}).");
+        $this->info("Application {$slug} created (Linux user {$created['linux_user']}).");
         $this->line('Deploy key (add it to the repository as a read-only deploy key):');
         $this->line($created['deploy_key']['public_key']);
         $this->line('Fingerprint: '.$created['deploy_key']['fingerprint']);
