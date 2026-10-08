@@ -106,6 +106,30 @@ post "/applications/$SLUG" "_method=DELETE" "confirm=wrong-name" >/dev/null
 check "deleting with a wrong name is refused" test "$(location)" = "$PANEL/applications/$SLUG"
 check "  ... and deletes nothing" test -d "/srv/cloudops/apps/$SLUG"
 
+echo "== Logs, backups and health (Phase 11) =="
+check "the logs page shows the Nginx access log, masked by the agent" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/logs' -w '%{http_code}' '$PANEL/applications/$SLUG/logs?source=nginx-access') == 200 ]] && grep -q 'masked by the agent' '$WORK/logs' && grep -q 'GET /' '$WORK/logs'"
+get "/applications/$SLUG" >/dev/null
+RUNS0=$(sql "SELECT COUNT(*) FROM backup_runs")
+check "Back up now -> queued" test "$(post "/applications/$SLUG/backups")" = 302
+for _ in $(seq 1 120); do
+  st=$(sql "SELECT status FROM backup_runs ORDER BY id DESC LIMIT 1")
+  [[ $st == successful || $st == failed ]] && break
+  sleep 2
+done
+check "the queued backup succeeded" test "$(sql "SELECT status FROM backup_runs ORDER BY id DESC LIMIT 1")" = successful
+check "  ... one run was recorded" test "$(sql "SELECT COUNT(*) FROM backup_runs")" = $((RUNS0 + 1))
+BID=$(sql "SELECT backup_id FROM backup_runs ORDER BY id DESC LIMIT 1")
+check "the application page lists the new backup" bash -c "curl -s -b '$JAR' '$PANEL/applications/$SLUG' | grep -q '$BID'"
+check "the panel scheduler timer is active" systemctl is-active --quiet cloudops-panel-scheduler.timer
+HC0=$(sql "SELECT COUNT(*) FROM health_checks")
+for _ in $(seq 1 75); do
+  [[ $(sql "SELECT COUNT(*) FROM health_checks") -gt $HC0 ]] && break
+  sleep 5
+done
+check "the scheduler ran the health checks by itself (within 6 minutes)" test "$(sql "SELECT COUNT(*) FROM health_checks")" -gt "$HC0"
+check "  ... and $SLUG is healthy" test "$(sql "SELECT h.healthy FROM health_checks h JOIN applications a ON a.id=h.application_id WHERE a.slug='$SLUG' ORDER BY h.id DESC LIMIT 1")" = 1
+check "the dashboard shows the health" bash -c "curl -s -b '$JAR' '$PANEL/' | grep -q 'healthy'"
+
 echo "== Sign-out and replay =="
 get / >/dev/null
 check "sign-out -> /login" test "$(post /logout)" = 302

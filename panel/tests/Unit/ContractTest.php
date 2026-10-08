@@ -33,6 +33,10 @@ const SAMPLES = [
     'worker.restart' => ['slug' => 'shop'],
     'worker.status' => ['slug' => 'shop'],
     'scheduler.apply' => ['slug' => 'shop', 'enabled' => true],
+    'logs.read' => ['slug' => 'shop', 'source' => 'laravel', 'lines' => 200],
+    'backup.run' => ['slug' => 'shop'],
+    'backup.list' => ['slug' => 'shop'],
+    'backup.restore' => ['slug' => 'shop', 'backup_id' => '20261008T120000Z', 'confirm' => 'shop'],
 ];
 
 it('has a sample for every implemented operation', function () {

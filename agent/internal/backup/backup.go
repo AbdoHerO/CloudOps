@@ -217,8 +217,8 @@ func (e *Engine) archiveShared(ctx context.Context, dir string, a apps.Applicati
 	res, err := e.Runner.Run(ctx, system.Cmd{
 		Path: Tar,
 		Args: []string{"--create", "--gzip", "--file=-", "--directory=" + shared,
-			"--exclude=./storage/framework/cache/data", "--exclude=./storage/framework/sessions",
-			"--exclude=./storage/framework/views", "--warning=no-file-changed", "."},
+			"--exclude=./storage/framework/cache/data/*", "--exclude=./storage/framework/sessions/*",
+			"--exclude=./storage/framework/views/*", "--warning=no-file-changed", "."},
 		Dir: shared, Env: []string{"PATH=/usr/bin:/bin", "LC_ALL=C"},
 		Credential: &system.Credential{UID: uid, GID: gid}, StdoutWriter: hf, Timeout: 25 * time.Minute,
 	})
@@ -408,7 +408,8 @@ func (e *Engine) restoreShared(ctx context.Context, path string, a apps.Applicat
 	}
 	defer func() { _ = f.Close() }()
 	res, err := e.Runner.Run(ctx, system.Cmd{
-		Path: Tar, Args: []string{"--extract", "--gzip", "--file=-", "--directory=" + staging, "--no-same-owner", "--delay-directory-restore"},
+		Path: Tar, Args: []string{"--extract", "--gzip", "--file=-", "--directory=" + staging, "--no-same-owner",
+			"--preserve-permissions", "--delay-directory-restore"},
 		Dir: staging, Env: []string{"PATH=/usr/bin:/bin", "LC_ALL=C"},
 		Credential: &system.Credential{UID: uid, GID: gid}, StdinReader: f, Timeout: 25 * time.Minute,
 	})
@@ -425,5 +426,28 @@ func (e *Engine) restoreShared(ctx context.Context, path string, a apps.Applicat
 		_ = os.Rename(old, appDir+"/shared")
 		return ErrMoveFiles
 	}
-	return e.FS.RemoveAll(old)
+	if err := e.FS.RemoveAll(old); err != nil {
+		return err
+	}
+	return e.ensureStorage(appDir, int(uid), int(gid))
+}
+
+// StorageDirs is Laravel's storage skeleton. A restore recreates any that are missing, so a
+// backup taken without them still gives a working application.
+var StorageDirs = []string{
+	"storage", "storage/app", "storage/app/public", "storage/framework", "storage/framework/cache",
+	"storage/framework/cache/data", "storage/framework/sessions", "storage/framework/views", "storage/logs",
+}
+
+func (e *Engine) ensureStorage(appDir string, uid, gid int) error {
+	for _, d := range StorageDirs {
+		p := appDir + "/shared/" + d
+		if _, err := os.Lstat(p); err == nil {
+			continue
+		}
+		if err := e.FS.MkdirAll(p, 0o750, uid, gid); err != nil {
+			return err
+		}
+	}
+	return nil
 }

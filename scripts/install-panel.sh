@@ -11,6 +11,8 @@
 #   AS 'cloudops' — the panel connects through the socket as its OS user; no password exists.
 #   cloudops-panel-fpm.service           the panel's own PHP-FPM master; its pool runs as cloudops
 #   cloudops-panel-worker.service        the queue worker that runs deployments, as cloudops
+#   cloudops-panel-scheduler.timer       every minute: artisan schedule:run as cloudops (health
+#                                        checks every five minutes, local backups every night)
 #   /etc/cloudops/nginx/sites/_panel.conf
 #                                        the panel on 127.0.0.1:8090 ONLY: reachable from the
 #                                        server itself or an SSH tunnel, never from the network,
@@ -42,6 +44,7 @@ readonly FPM_CONF="/etc/cloudops/panel/php-fpm.conf"
 readonly FPM_SOCK="/run/cloudops/panel/php-fpm.sock"
 readonly FPM_UNIT="cloudops-panel-fpm.service"
 readonly WORKER_UNIT="cloudops-panel-worker.service"
+readonly SCHEDULER="cloudops-panel-scheduler"
 readonly SITE="/etc/cloudops/nginx/sites/_panel.conf"
 readonly BRIDGE="/etc/nginx/conf.d/zz-cloudops.conf"
 readonly NGINX_LOCK="/run/lock/nginx-config.lock"
@@ -197,8 +200,41 @@ MemoryMax=512M
 [Install]
 WantedBy=multi-user.target
 EOF
+
+  cat >"/etc/systemd/system/$SCHEDULER.service" <<EOF
+# Managed by scripts/install-panel.sh (CloudOps repository) - do not edit.
+[Unit]
+Description=CloudOps panel scheduler (artisan schedule:run as $PANEL_USER)
+After=network.target mysql.service cloudops-agent.service
+
+[Service]
+Type=oneshot
+User=$PANEL_USER
+Group=$PANEL_USER
+UMask=0027
+WorkingDirectory=$ROOT/current
+ExecStart=$PHP $ROOT/current/artisan schedule:run --no-interaction
+TimeoutStartSec=600
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+EOF
+
+  cat >"/etc/systemd/system/$SCHEDULER.timer" <<EOF
+# Managed by scripts/install-panel.sh (CloudOps repository) - do not edit.
+[Unit]
+Description=Run the CloudOps panel scheduler every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+EOF
   systemctl daemon-reload
-  ok "$FPM_CONF, $FPM_UNIT and $WORKER_UNIT"
+  ok "$FPM_CONF, $FPM_UNIT, $WORKER_UNIT and $SCHEDULER.timer"
 }
 
 write_site() {
@@ -343,6 +379,8 @@ apply() {
   (cd "$ROOT/current" && as_panel "$PHP" artisan queue:restart --no-interaction >/dev/null)
   systemctl start "$WORKER_UNIT"
   ok "$WORKER_UNIT enabled (queue:restart signalled)"
+  systemctl enable --now --quiet "$SCHEDULER.timer"
+  ok "$SCHEDULER.timer enabled"
   write_site
 
   local old
@@ -383,6 +421,7 @@ verify() {
     for ((i = 0; i < 20; i++)); do systemctl is-active --quiet "$u" && break; sleep 1; done
     if systemctl is-active --quiet "$u"; then ok "$u active"; else bad "$u is not active"; fi
   done
+  if systemctl is-active --quiet "$SCHEDULER.timer"; then ok "$SCHEDULER.timer active"; else bad "$SCHEDULER.timer is not active"; fi
   if [[ $(stat -c '%U:%G %a' "$FPM_SOCK" 2>/dev/null) == "$WEB_GROUP:$WEB_GROUP 660" ]]; then ok "$FPM_SOCK $WEB_GROUP 0660"; else bad "$FPM_SOCK has the wrong owner or mode"; fi
   out=$(ss -H -ltn | awk '{print $4}' | grep -E ':8090$' || true)
   if [[ $out == "$LISTEN" ]]; then ok "the panel listens on $LISTEN only"; else bad "panel listeners: ${out:-none}"; fi

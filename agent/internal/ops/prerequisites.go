@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
 	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
 	"github.com/AbdoHerO/CloudOps/agent/internal/system"
 )
@@ -121,6 +122,17 @@ func (d *Deps) prerequisites(ctx context.Context, call Call) (any, *protocol.Err
 	add("panel_user", true, okIf(uerr == nil, StatusMissing), "Linux user "+d.Config.PanelUser)
 	_, gerr := d.Host.LookupGroup(d.Config.SocketGroup)
 	add("socket_group", true, okIf(gerr == nil, StatusMissing), "group "+d.Config.SocketGroup)
+
+	if free, err := system.FreeBytes(d.Config.AppsRoot); err == nil {
+		floor := uint64(d.Config.DeployMinFreeMB) << 20
+		if floor == 0 {
+			floor = deploy.DefaultMinFree
+		}
+		add("disk.free", false, okIf(free >= floor, StatusFailed),
+			fmt.Sprintf("%.1f GiB free for %s; deployments need at least %.1f GiB", float64(free)/(1<<30), d.Config.AppsRoot, float64(floor)/(1<<30)))
+	} else {
+		add("disk.free", false, StatusInfo, "free space under "+d.Config.AppsRoot+" unknown")
+	}
 
 	swaps, _ := d.Host.ReadFile("/proc/swaps")
 	add("swap", false, okIf(bytes.Count(swaps, []byte("\n")) > 1, StatusInfo), "active swap devices: "+fmt.Sprint(max(bytes.Count(swaps, []byte("\n"))-1, 0)))

@@ -64,12 +64,14 @@ final class ApplicationController
         $deployKey = null;
         $database = null;
         $workers = null;
+        $backups = null;
         $agentError = null;
         try {
             $releases = $agent->deployments($application->slug, 10);
             $deployKey = $agent->deployKey($application->slug);
             $database = $agent->databaseStatus($application->slug);
             $workers = $agent->workerStatus($application->slug);
+            $backups = $agent->backups($application->slug);
         } catch (AgentError $e) {
             $agentError = "{$e->errorCode}: {$e->getMessage()}";
         } catch (AgentException $e) {
@@ -83,6 +85,9 @@ final class ApplicationController
             'deployKey' => $deployKey,
             'database' => $database,
             'workers' => $workers,
+            'backups' => $backups,
+            'backupRuns' => $application->backupRuns()->latest('id')->limit(5)->get(),
+            'health' => $application->healthChecks()->latest('checked_at')->first(),
             'agentError' => $agentError,
             'webhookBase' => rtrim((string) config('app.url'), '/'),
         ]);

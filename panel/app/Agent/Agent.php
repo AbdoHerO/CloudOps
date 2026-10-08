@@ -230,6 +230,49 @@ class Agent
     }
 
     /**
+     * logs.read: the tail of one log of the application, every .env secret value masked.
+     *
+     * @return array{lines: list<string>, truncated: bool}
+     */
+    public function readLog(string $slug, string $source, int $lines = 200): array
+    {
+        /** @var array{lines: list<string>, truncated: bool} */
+        return $this->run('logs.read', ['slug' => $slug, 'source' => $source, 'lines' => $lines]);
+    }
+
+    /**
+     * backup.run: database and shared/ into a backup on this server. Minutes for a large
+     * database: call it from a queued job.
+     *
+     * @return array{id: string, slug: string, created_at: string, database: bool, files: bool, size_bytes: int, sha256: string, location: string}
+     */
+    public function runBackup(string $slug): array
+    {
+        /** @var array{id: string, slug: string, created_at: string, database: bool, files: bool, size_bytes: int, sha256: string, location: string} */
+        return $this->run('backup.run', ['slug' => $slug])['backup'];
+    }
+
+    /**
+     * @return list<array{id: string, slug: string, created_at: string, database: bool, files: bool, size_bytes: int, sha256: string, location: string}>
+     */
+    public function backups(string $slug): array
+    {
+        /** @var list<array{id: string, slug: string, created_at: string, database: bool, files: bool, size_bytes: int, sha256: string, location: string}> */
+        return $this->run('backup.list', ['slug' => $slug])['backups'];
+    }
+
+    /**
+     * backup.restore: replaces the application's database and shared/ with the backup's.
+     *
+     * @return array{restored: bool, database: bool, files: bool}
+     */
+    public function restoreBackup(string $slug, string $backupId, string $confirm): array
+    {
+        /** @var array{restored: bool, database: bool, files: bool} */
+        return $this->run('backup.restore', ['slug' => $slug, 'backup_id' => $backupId, 'confirm' => $confirm]);
+    }
+
+    /**
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */

@@ -85,6 +85,8 @@ check "laravel shows the line" grep -q 'connection with password' <<<"$OUT"
 check "  ... with the database password masked" lacks "$OUT" "$PW"
 check "  ... as ***" grep -qF 'password *** failed' <<<"$OUT"
 check "worker: the workers' journal" grep -q "cloudops-$SLUG-worker" <<<"$(logs worker 200)"
+for _ in $(seq 1 10); do page "/$MARK-more" >/dev/null; done
+sleep 1
 check "lines are limited (5)" test "$(logs nginx-access 5 | jget 'str(len(d["result"]["lines"])) + " " + str(d["result"]["truncated"])')" = "5 True"
 check "an unknown source is refused" test "$(call logs.read "{\"slug\":\"$SLUG\",\"source\":\"../../etc/shadow\"}" | code)" = invalid_params
 mv "$APP/logs/php-error.log" "$WORK/php-error.log"
@@ -140,6 +142,8 @@ check "  ... owned by the application" test "$(stat -c %U "$APP/shared/storage/a
 check "the .env is the backup's" bash -c "! grep -q '^AFTER_BACKUP=' $APP/shared/.env"
 check "APP_KEY unchanged" test "$(grep '^APP_KEY=' "$APP/shared/.env")" = "$KEY"
 check "shared/ is 0750, owned by the application" test "$(stat -c '%U %a' "$APP/shared")" = "co-$SLUG 750"
+check "the archive's modes are restored (storage/app/public 0750)" test "$(stat -c %a "$APP/shared/storage/app/public")" = 750
+check "Laravel's storage skeleton is complete" bash -c "for d in framework/cache/data framework/sessions framework/views logs app/public; do [[ -d $APP/shared/storage/\$d ]] || exit 1; done"
 check "no staging directory left" bash -c "! ls -d $APP/shared.restore-* $APP/shared.pre-restore-* 2>/dev/null | grep -q ."
 check "the application serves the restored data" test "$(page /cloudops-db | jget 'd["items"]')" = 2
 

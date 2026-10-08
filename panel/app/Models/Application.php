@@ -60,6 +60,22 @@ class Application extends Model
     }
 
     /**
+     * @return HasMany<BackupRun, $this>
+     */
+    public function backupRuns(): HasMany
+    {
+        return $this->hasMany(BackupRun::class);
+    }
+
+    /**
+     * @return HasMany<HealthCheck, $this>
+     */
+    public function healthChecks(): HasMany
+    {
+        return $this->hasMany(HealthCheck::class);
+    }
+
+    /**
      * @return HasMany<WebhookDelivery, $this>
      */
     public function webhookDeliveries(): HasMany

@@ -1,0 +1,66 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Jobs;
+
+use App\Agent\Agent;
+use App\Agent\Exceptions\AgentError;
+use App\Agent\Exceptions\AgentException;
+use App\Models\BackupRun;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
+
+/**
+ * Runs a queued backup or restore through the agent and records the outcome. On the deployments
+ * queue, so it never runs at the same time as a deployment of the same application.
+ */
+final class RunBackupTask implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 1;
+
+    public int $timeout = 1900;
+
+    public bool $failOnTimeout = true;
+
+    public function __construct(public readonly int $runId)
+    {
+        $this->onQueue('deployments');
+    }
+
+    public function handle(Agent $agent): void
+    {
+        $claimed = BackupRun::query()->whereKey($this->runId)->where('status', 'pending')
+            ->update(['status' => 'running', 'started_at' => now()]);
+        if ($claimed === 0) {
+            return;
+        }
+        $run = BackupRun::query()->with('application')->findOrFail($this->runId);
+        $slug = $run->application->slug;
+        try {
+            if ($run->kind === 'backup') {
+                $backup = $agent->runBackup($slug);
+                $run->update(['status' => 'successful', 'backup_id' => $backup['id'], 'finished_at' => now(),
+                    'message' => sprintf('%s, %.1f MiB, kept on this server', implode(' and ', array_keys(array_filter(['database' => $backup['database'], 'files' => $backup['files']]))), $backup['size_bytes'] / 1048576)]);
+            } else {
+                $r = $agent->restoreBackup($slug, (string) $run->backup_id, $slug);
+                $run->update(['status' => 'successful', 'finished_at' => now(),
+                    'message' => 'restored: '.implode(' and ', array_keys(array_filter(['database' => $r['database'], 'files' => $r['files']])))]);
+            }
+        } catch (AgentError $e) {
+            $run->update(['status' => 'failed', 'finished_at' => now(), 'message' => mb_substr("{$e->errorCode}: {$e->getMessage()}", 0, 500)]);
+        } catch (AgentException $e) {
+            $run->update(['status' => 'failed', 'finished_at' => now(), 'message' => mb_substr($e->getMessage(), 0, 500)]);
+        }
+    }
+
+    public function failed(?Throwable $e): void
+    {
+        BackupRun::query()->whereKey($this->runId)->whereIn('status', ['pending', 'running'])->update([
+            'status' => 'failed', 'finished_at' => now(), 'message' => 'the job stopped before the agent answered',
+        ]);
+    }
+}

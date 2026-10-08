@@ -18,6 +18,14 @@ return [
     ],
 
     /*
+    | Health checks: the health path through Nginx. 127.0.0.1 with each application's Host header
+    | until Phase 8 gives the hostnames HTTPS.
+    */
+    'monitor' => [
+        'base_url' => env('CLOUDOPS_MONITOR_BASE_URL', 'http://127.0.0.1'),
+    ],
+
+    /*
     | Signed push webhooks (GitHub, GitLab): POST /hooks/{github|gitlab}/{slug}.
     */
     'webhooks' => [

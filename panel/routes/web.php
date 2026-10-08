@@ -2,9 +2,11 @@
 
 use App\Http\Controllers\ApplicationController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\BackupController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DeploymentController;
+use App\Http\Controllers\LogController;
 use App\Http\Controllers\WorkerController;
 use Illuminate\Support\Facades\Route;
 
@@ -40,4 +42,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/applications/{application:slug}/workers', [WorkerController::class, 'apply'])->name('workers.apply');
     Route::post('/applications/{application:slug}/workers/restart', [WorkerController::class, 'restart'])->name('workers.restart');
     Route::post('/applications/{application:slug}/scheduler', [WorkerController::class, 'scheduler'])->name('workers.scheduler');
+
+    Route::get('/applications/{application:slug}/logs', [LogController::class, 'show'])->name('logs.show');
+    Route::post('/applications/{application:slug}/backups', [BackupController::class, 'store'])->name('backups.store');
+    Route::post('/applications/{application:slug}/backups/restore', [BackupController::class, 'restore'])->name('backups.restore');
 });

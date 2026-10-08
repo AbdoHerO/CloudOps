@@ -28,7 +28,7 @@ final class DashboardController
         return view('dashboard', [
             'host' => $host,
             'agentError' => $agentError,
-            'applications' => Application::query()->with('hostnames')->orderBy('slug')->get(),
+            'applications' => Application::query()->with(['hostnames', 'healthChecks' => fn ($q) => $q->latest('checked_at')->limit(1)])->orderBy('slug')->get(),
             'deployments' => Deployment::query()->with('application')->latest('id')->limit(10)->get(),
         ]);
     }

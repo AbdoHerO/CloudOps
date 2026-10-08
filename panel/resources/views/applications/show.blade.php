@@ -1,7 +1,12 @@
 @extends('layouts.app')
 @section('title', $application->slug)
 @section('content')
-<h1>{{ $application->slug }} <span class="muted">{{ $application->type }} · PHP {{ $application->php_version }}</span></h1>
+<h1>{{ $application->slug }} <span class="muted">{{ $application->type }} · PHP {{ $application->php_version }}</span>
+    @if ($health)<span @class(['pill', 'good' => $health->healthy, 'bad' => ! $health->healthy])>{{ $health->healthy ? 'healthy' : 'unhealthy' }}</span>@endif
+    <a class="button small secondary" href="{{ route('logs.show', $application) }}">Logs</a></h1>
+@if ($health && ! $health->healthy)
+    <p class="bad">Last check {{ $health->checked_at->diffForHumans() }}: {{ $health->detail }}</p>
+@endif
 
 @if ($agentError)
     <p class="bad">The agent did not answer: {{ $agentError }}</p>
@@ -120,6 +125,48 @@
     </form>
 </section>
 @endif
+
+<section class="card">
+    <h2>Backups <form method="POST" action="{{ route('backups.store', $application) }}" class="inline">@csrf<button type="submit" class="small">Back up now</button></form></h2>
+    <p class="muted">Database and <span class="mono">shared/</span> (the .env and storage), every night at 03:30 and on demand; the 7 newest are kept. <strong>They are kept on this server only</strong>: an off-server copy needs a destination (decision D-23).</p>
+    @if ($backupRuns->isNotEmpty())
+        <table>
+            <thead><tr><th>Requested</th><th>Kind</th><th>Status</th><th>Result</th></tr></thead>
+            <tbody>
+            @foreach ($backupRuns as $run)
+                <tr>
+                    <td class="muted">{{ $run->created_at?->format('Y-m-d H:i') }}</td>
+                    <td>{{ $run->kind }} @if ($run->backup_id)<span class="mono">{{ $run->backup_id }}</span>@endif</td>
+                    <td><span @class(['pill', 'good' => $run->status === 'successful', 'bad' => $run->status === 'failed', 'wait' => in_array($run->status, ['pending', 'running'], true)])>{{ $run->status }}</span></td>
+                    <td class="muted">{{ $run->message }}</td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table>
+    @endif
+    @if ($backups && count($backups) > 0)
+        <table>
+            <thead><tr><th>Backup</th><th>Contents</th><th>Size</th><th>Restore</th></tr></thead>
+            <tbody>
+            @foreach ($backups as $b)
+                <tr>
+                    <td class="mono">{{ $b['id'] }}</td>
+                    <td>{{ $b['database'] ? 'database, ' : '' }}files · {{ $b['location'] }}</td>
+                    <td>{{ number_format($b['size_bytes'] / 1048576, 1) }} MiB</td>
+                    <td>
+                        <form method="POST" action="{{ route('backups.restore', $application) }}" class="inline">
+                            @csrf
+                            <input type="hidden" name="backup_id" value="{{ $b['id'] }}">
+                            <input name="confirm_restore" placeholder="type {{ $application->slug }}" autocomplete="off" required>
+                            <button type="submit" class="small danger">Restore over the live data</button>
+                        </form>
+                    </td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table>
+    @endif
+</section>
 
 <section class="card">
     <h2>Details</h2>
