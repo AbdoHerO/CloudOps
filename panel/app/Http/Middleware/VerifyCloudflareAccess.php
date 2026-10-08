@@ -10,26 +10,46 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Once Cloudflare Access protects the panel hostname (Phase 8, D-26), every panel page needs a
- * valid Access token as well as the panel's own sign-in. The loopback site (127.0.0.1:8090, used
- * from the server or an SSH tunnel) sets CLOUDOPS_LOOPBACK in its FastCGI parameters, which no
- * client can set, and is not behind Access. Webhooks are outside the web group.
+ * The public panel site (panel.<domain>) is reached only through Cloudflare Access: every request
+ * must carry a valid Access token for this application, checked here, so a request that reaches
+ * the server without passing Access is refused. The verified email is kept on the request
+ * (attribute access_email) for the owner setup.
+ *
+ * Which site a request came through is set by Nginx in the FastCGI parameters, which no client
+ * can set: CLOUDOPS_PUBLIC on the public site (Access required; refused outright while Access is
+ * not configured, so the panel is never public unprotected), CLOUDOPS_LOOPBACK on the loopback
+ * site 127.0.0.1:8090 (not behind Access). Webhooks are outside the web group.
  */
 final class VerifyCloudflareAccess
 {
+    public const EMAIL = 'access_email';
+
     public function __construct(private readonly AccessJwt $jwt) {}
 
     public function handle(Request $request, Closure $next): Response
     {
-        $team = (string) config('cloudops.access.team_domain');
-        $aud = (string) config('cloudops.access.aud');
-        if ($team === '' || $aud === '' || $request->server('CLOUDOPS_LOOPBACK') === '1') {
+        if ($request->server('CLOUDOPS_LOOPBACK') === '1') {
             /** @var Response */
             return $next($request);
         }
-        $token = (string) $request->header('Cf-Access-Jwt-Assertion', '');
-        if ($token === '' || ! $this->jwt->valid($token, $team, $aud)) {
+        $team = (string) config('cloudops.access.team_domain');
+        $aud = (string) config('cloudops.access.aud');
+        $public = $request->server('CLOUDOPS_PUBLIC') === '1';
+        if ($team === '' || $aud === '') {
+            if ($public) {
+                abort(403, 'The panel is not open yet: Cloudflare Access is not configured.');
+            }
+
+            /** @var Response */
+            return $next($request); // neither site: development and tests only
+        }
+        $claims = $this->jwt->claims((string) $request->header('Cf-Access-Jwt-Assertion', ''), $team, $aud);
+        if ($claims === null) {
             abort(403, 'This panel is reached through Cloudflare Access.');
+        }
+        $email = $claims['email'] ?? null;
+        if (is_string($email) && $email !== '') {
+            $request->attributes->set(self::EMAIL, mb_strtolower($email));
         }
 
         /** @var Response */

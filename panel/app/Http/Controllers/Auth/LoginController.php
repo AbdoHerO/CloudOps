@@ -25,8 +25,13 @@ final class LoginController
 
     private const PENDING_SECONDS = 300;
 
-    public function show(): View
+    public function show(Request $request): View|RedirectResponse
     {
+        // First visit through Cloudflare Access by an owner address, no account yet: set it up.
+        if (SetupController::ownerEmail($request) !== null) {
+            return redirect()->route('setup');
+        }
+
         return view('auth.login');
     }
 

@@ -3,11 +3,15 @@
 use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Auth\AccessJwt;
+use App\Auth\RecoveryCodes;
+use App\Auth\Totp;
 use App\Models\Application;
+use App\Models\AuditEvent;
 use App\Models\Server;
 use App\Models\User;
 use App\Monitoring\Monitor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Tests\Support\RecordingAgent;
 
@@ -80,6 +84,82 @@ it('requires Access on every panel page once configured, except the loopback sit
 
 it('does not check Access before it is configured', function () {
     $this->get('/login')->assertOk();
+});
+
+it('refuses every request to the public site while Access is not configured', function () {
+    $public = ['CLOUDOPS_PUBLIC' => '1'];
+    $this->withServerVariables($public)->get('/login')->assertStatus(403)->assertSee('Cloudflare Access is not configured');
+    $this->withServerVariables($public)->get('/setup')->assertStatus(403);
+    $this->withServerVariables($public)->get('/')->assertStatus(403);
+});
+
+/**
+ * Configure Access with the two owner addresses and send requests as if through Access.
+ */
+function throughAccess(object $test, string $email): void
+{
+    config(['cloudops.access.team_domain' => TEAM, 'cloudops.access.aud' => AUD,
+        'cloudops.access.owner_emails' => ['owner@example.com', 'second@example.com']]);
+    $test->withServerVariables(['CLOUDOPS_PUBLIC' => '1'])
+        ->withHeader('Cf-Access-Jwt-Assertion', accessToken($test->key, ['email' => $email]));
+}
+
+it('creates the owner account in the browser once, for an owner address Access verified', function () {
+    throughAccess($this, 'Owner@Example.com');
+
+    $this->get('/login')->assertRedirect('/setup');
+    $this->get('/setup')->assertOk()->assertSee('owner@example.com')->assertSee('at least 16 characters');
+    $this->post('/setup', ['name' => 'Abdo', 'password' => 'short', 'password_confirmation' => 'short'])->assertSessionHasErrors('password');
+    $this->post('/setup', ['name' => 'Abdo', 'password' => 'correct horse battery staple', 'password_confirmation' => 'correct horse battery staple'])
+        ->assertRedirect('/setup/two-factor');
+
+    $page = $this->get('/setup/two-factor')->assertOk()->assertSee('<svg', false)->assertSee('Scan this code');
+    $secret = Crypt::decryptString(session('setup.pending')['secret']);
+    expect($page->getContent())->not->toContain('<?xml');
+    $this->post('/setup/two-factor', ['code' => '000000'])->assertSessionHasErrors('code');
+    expect(User::query()->exists())->toBeFalse();
+    $this->post('/setup/two-factor', ['code' => Totp::code($secret, Totp::step())])->assertRedirect('/setup/done');
+
+    $user = User::query()->sole();
+    expect($user->email)->toBe('owner@example.com')
+        ->and($user->hasTwoFactor())->toBeTrue()
+        ->and($user->two_factor_secret)->toBe($secret)
+        ->and($user->name)->toBe('Abdo')
+        ->and(AuditEvent::query()->where('operation', 'panel.owner.setup')->where('outcome', 'ok')->exists())->toBeTrue();
+    $this->assertAuthenticatedAs($user);
+
+    $done = $this->get('/setup/done')->assertOk()->assertSee('recovery codes');
+    preg_match('#<pre[^>]*>(.*?)</pre>#s', (string) $done->getContent(), $pre);
+    expect(preg_match_all('/^[a-z2-7]{5}-[a-z2-7]{5}$/m', $pre[1] ?? ''))->toBe(RecoveryCodes::COUNT);
+    $this->get('/setup/done')->assertRedirect('/'); // shown once
+    $this->post('/logout');
+    $this->get('/setup')->assertNotFound(); // gone for good
+    $this->get('/login')->assertOk()->assertSee('Sign in');
+});
+
+it('never offers the setup to another address, without Access, on the loopback site, or once an account exists', function () {
+    throughAccess($this, 'stranger@example.com');
+    $this->get('/setup')->assertNotFound();
+    $this->get('/login')->assertOk();
+
+    $this->flushHeaders();
+    $this->withServerVariables(['CLOUDOPS_LOOPBACK' => '1'])->get('/setup')->assertNotFound();
+
+    throughAccess($this, 'second@example.com');
+    $this->get('/setup')->assertOk();
+    User::factory()->create();
+    $this->get('/setup')->assertNotFound();
+    $this->post('/setup', ['name' => 'x', 'password' => str_repeat('p', 20), 'password_confirmation' => str_repeat('p', 20)])->assertNotFound();
+});
+
+it('makes the session cookie Secure over HTTPS', function () {
+    throughAccess($this, 'stranger@example.com');
+    $cookies = $this->get('https://panel.example.com/login')->assertOk()->headers->getCookies();
+    $session = collect($cookies)->first(fn ($c) => $c->getName() === config('session.cookie'));
+    expect($session)->not->toBeNull()
+        ->and($session->isSecure())->toBeTrue()
+        ->and($session->isHttpOnly())->toBeTrue()
+        ->and($session->getSameSite())->toBe('strict');
 });
 
 it('issues a certificate for one of the application hostnames', function () {

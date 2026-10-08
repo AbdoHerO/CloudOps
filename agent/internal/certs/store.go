@@ -88,6 +88,9 @@ func (s Store) owner() (int, int) {
 	return 0, 0
 }
 
+// Directory is a certificate's directory.
+func (s Store) Directory(name string) string { return filepath.ToSlash(filepath.Join(s.dir(), name)) }
+
 // Paths are the files Nginx loads for a certificate (through `live`).
 func (s Store) Paths(name string) (cert, key string) {
 	d := filepath.ToSlash(filepath.Join(s.dir(), name, "live"))

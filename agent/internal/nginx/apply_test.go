@@ -83,3 +83,17 @@ func TestRemoveSiteRestoresOnFailedTest(t *testing.T) {
 		t.Fatal("site not restored after a failed removal test")
 	}
 }
+
+func TestReferencesFindsACertificateLoadedByAnySite(t *testing.T) {
+	m, root := testManager(t, &fakeRunner{})
+	if err := os.MkdirAll(root+"/sites", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(root+"/sites/_panel-public.conf", []byte("ssl_certificate /etc/cloudops/certs/zone-example.com/live/cert.pem;\n"), 0o644)
+	if !m.References("/etc/cloudops/certs/zone-example.com") {
+		t.Error("the panel's site loads zone-example.com")
+	}
+	if m.References("/etc/cloudops/certs/zone-example.org") || m.References("/etc/cloudops/certs/zone-example") {
+		t.Error("another certificate (or a prefix of the name) is not referenced")
+	}
+}

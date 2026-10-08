@@ -19,27 +19,39 @@ class AccessJwt
 
     public function valid(string $jwt, string $team, string $aud): bool
     {
+        return $this->claims($jwt, $team, $aud) !== null;
+    }
+
+    /**
+     * The token's claims when it is valid for this team and application, null otherwise.
+     *
+     * @return ?array<string, mixed>
+     */
+    public function claims(string $jwt, string $team, string $aud): ?array
+    {
         $parts = explode('.', $jwt);
         if (count($parts) !== 3) {
-            return false;
+            return null;
         }
         [$h, $p, $s] = $parts;
         $header = json_decode(self::b64($h), true);
         $payload = json_decode(self::b64($p), true);
         if (! is_array($header) || ! is_array($payload) || ($header['alg'] ?? null) !== 'RS256' || ! is_string($header['kid'] ?? null)) {
-            return false;
+            return null;
         }
         $key = $this->key($team, $header['kid']);
         if ($key === null || openssl_verify("{$h}.{$p}", self::b64($s), $key, OPENSSL_ALGO_SHA256) !== 1) {
-            return false;
+            return null;
         }
         $now = time();
         $audiences = is_array($payload['aud'] ?? null) ? $payload['aud'] : [$payload['aud'] ?? null];
-
-        return in_array($aud, $audiences, true)
+        $ok = in_array($aud, $audiences, true)
             && ($payload['iss'] ?? null) === 'https://'.$team
             && is_int($payload['exp'] ?? null) && $payload['exp'] > $now - self::LEEWAY
             && (! isset($payload['nbf']) || (is_int($payload['nbf']) && $payload['nbf'] <= $now + self::LEEWAY));
+
+        /** @var array<string, mixed> $payload */
+        return $ok ? $payload : null;
     }
 
     /**

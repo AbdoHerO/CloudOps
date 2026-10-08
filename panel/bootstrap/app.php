@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\SecureSessionCookie;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\VerifyCloudflareAccess;
 use Illuminate\Foundation\Application;
@@ -20,7 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->web(prepend: [VerifyCloudflareAccess::class], append: [SecurityHeaders::class]);
+        $middleware->web(prepend: [VerifyCloudflareAccess::class, SecureSessionCookie::class], append: [SecurityHeaders::class]);
         $middleware->redirectGuestsTo(fn (): string => route('login'));
         $middleware->redirectUsersTo(fn (): string => route('dashboard'));
     })

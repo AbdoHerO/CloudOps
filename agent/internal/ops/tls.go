@@ -188,6 +188,11 @@ func sameTLS(a, b map[string]apps.Certificate) bool {
 	return true
 }
 
+// certReferenced reports whether any CloudOps site file loads certificate name.
+func (d *Deps) certReferenced(name string) bool {
+	return d.Nginx.References(d.CertStore.Directory(name))
+}
+
 // certsInUse are the certificates application sites reference.
 func certsInUse(list []apps.Application) map[string]bool {
 	used := map[string]bool{}
@@ -226,6 +231,9 @@ func daysLeft(c certs.Cert, now time.Time) int {
 // kept only when nginx -t accepts it; the previous version keeps serving otherwise. A failure
 // never changes the live certificate.
 func (d *Deps) ensureCert(ctx context.Context, name string, names []string, inUse bool, before time.Duration, force bool) tlsResult {
+	// A site that is not an application's (the panel's public site) may load it too: then the
+	// switch must go through nginx -t and a reload like any certificate in use.
+	inUse = inUse || d.certReferenced(name)
 	cur, err := d.CertStore.Live(name)
 	exists := err == nil
 	now := time.Now()
@@ -362,7 +370,7 @@ func (d *Deps) pruneHostCerts() []tlsResult {
 	live, _ := d.CertStore.List()
 	var results []tlsResult
 	for _, c := range live {
-		if strings.HasPrefix(c.Name, "host-") && want[c.Name] == nil && !used[c.Name] {
+		if strings.HasPrefix(c.Name, "host-") && want[c.Name] == nil && !used[c.Name] && !d.certReferenced(c.Name) {
 			if err := d.CertStore.Remove(c.Name); err == nil {
 				results = append(results, tlsResult{Certificate: c.Name, Action: "removed", Detail: "no application uses it"})
 			}
@@ -570,7 +578,7 @@ func (d *Deps) tlsStatus(_ context.Context, call Call) (any, *protocol.Error) {
 		}
 		certList = append(certList, map[string]any{"name": c.Name, "names": c.Names,
 			"not_before": c.NotBefore.Format(time.RFC3339), "not_after": c.NotAfter.Format(time.RFC3339),
-			"days_left": daysLeft(c, now), "status": status, "in_use": used[c.Name]})
+			"days_left": daysLeft(c, now), "status": status, "in_use": used[c.Name] || d.certReferenced(c.Name)})
 	}
 	hosts := []map[string]any{}
 	for _, a := range list {

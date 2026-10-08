@@ -13,6 +13,10 @@
 #   cloudops-panel-worker.service        the queue worker that runs deployments, as cloudops
 #   cloudops-panel-scheduler.timer       every minute: artisan schedule:run as cloudops (health
 #                                        checks every five minutes, local backups every night)
+#   /etc/cloudops/nginx/sites/_panel-public.conf
+#                                        with --public-hostname: the panel on HTTPS at that name,
+#                                        behind Cloudflare Access (checked by the panel itself:
+#                                        every request is refused until Access is configured)
 #   /etc/cloudops/nginx/sites/_panel.conf
 #                                        the panel on 127.0.0.1:8090 ONLY: reachable from the
 #                                        server itself or an SSH tunnel, never from the network,
@@ -46,6 +50,10 @@ readonly FPM_UNIT="cloudops-panel-fpm.service"
 readonly WORKER_UNIT="cloudops-panel-worker.service"
 readonly SCHEDULER="cloudops-panel-scheduler"
 readonly SITE="/etc/cloudops/nginx/sites/_panel.conf"
+readonly PUBLIC_SITE="/etc/cloudops/nginx/sites/_panel-public.conf"
+readonly CERT_ROOT="/etc/cloudops/certs"
+readonly REALIP_CONF="/etc/cloudops/nginx/cloudflare-realip.conf"
+readonly AGENT_BIN="/usr/local/sbin/cloudops-agent"
 readonly BRIDGE="/etc/nginx/conf.d/zz-cloudops.conf"
 readonly NGINX_LOCK="/run/lock/nginx-config.lock"
 
@@ -53,6 +61,10 @@ MODE=""
 TARBALL=""
 EXPECTED_SHA=""
 PUBLIC_IP=""
+PUBLIC_HOSTNAME=""
+OWNER_EMAILS=""
+ACCESS_TEAM=""
+ACCESS_AUD=""
 FAILS=0
 ok()   { printf '  [ ok ] %s\n' "$*"; }
 bad()  { printf '  [FAIL] %s\n' "$*"; FAILS=$((FAILS + 1)); }
@@ -70,6 +82,26 @@ as_panel() {
 
 mysql_root() { mysql --protocol=socket --user=root --batch --skip-column-names "$@"; }
 
+usage() {
+  echo "usage: install-panel.sh --apply --tarball PATH --sha256 HEX [--public-ip IPV4]" >&2
+  echo "         [--public-hostname HOST] [--owner-emails A,B] [--access-team TEAM.cloudflareaccess.com] [--access-aud TAG]" >&2
+  echo "       install-panel.sh --verify" >&2
+  exit 2
+}
+
+# set_env KEY VALUE: replace KEY's line in the panel's .env, or append it.
+set_env() {
+  local key=$1 value=$2 env="$ROOT/shared/.env"
+  if grep -q "^$key=" "$env"; then
+    sed -i "s|^$key=.*\$|$key=$value|" "$env"
+  else
+    printf '%s=%s\n' "$key" "$value" >>"$env"
+  fi
+}
+
+# env_value KEY: the value of KEY in the panel's .env ("" when unset).
+env_value() { sed -n "s/^$1=//p" "$ROOT/shared/.env" 2>/dev/null | tail -n 1; }
+
 parse_args() {
   while (($#)); do
     case $1 in
@@ -78,13 +110,29 @@ parse_args() {
       --tarball) TARBALL=${2:-}; shift ;;
       --sha256) EXPECTED_SHA=${2:-}; shift ;;
       --public-ip) PUBLIC_IP=${2:-}; shift ;;
-      *) echo "usage: install-panel.sh --apply --tarball PATH --sha256 HEX [--public-ip IPV4] | --verify" >&2; exit 2 ;;
+      --public-hostname) PUBLIC_HOSTNAME=${2:-}; shift ;;
+      --owner-emails) OWNER_EMAILS=$(printf '%s' "${2:-}" | tr '[:upper:]' '[:lower:]' | tr -d ' '); shift ;;
+      --access-team) ACCESS_TEAM=${2:-}; shift ;;
+      --access-aud) ACCESS_AUD=${2:-}; shift ;;
+      *) usage ;;
     esac
     shift
   done
-  [[ -n $MODE ]] || { echo "usage: install-panel.sh --apply --tarball PATH --sha256 HEX [--public-ip IPV4] | --verify" >&2; exit 2; }
+  [[ -n $MODE ]] || { usage; }
   if [[ -n ${PUBLIC_IP:-} && ! $PUBLIC_IP =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
     echo "--public-ip must be an IPv4 address" >&2; exit 2
+  fi
+  if [[ -n $PUBLIC_HOSTNAME && ! $PUBLIC_HOSTNAME =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$ ]]; then
+    echo "--public-hostname must be a lower-case hostname such as panel.example.com" >&2; exit 2
+  fi
+  if [[ -n $OWNER_EMAILS && ! $OWNER_EMAILS =~ ^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}(,[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})*$ ]]; then
+    echo "--owner-emails must be one or more email addresses, comma-separated" >&2; exit 2
+  fi
+  if [[ -n $ACCESS_TEAM && ! $ACCESS_TEAM =~ ^[a-z0-9][a-z0-9-]{0,62}\.cloudflareaccess\.com$ ]]; then
+    echo "--access-team must be <team>.cloudflareaccess.com" >&2; exit 2
+  fi
+  if [[ -n $ACCESS_AUD && ! $ACCESS_AUD =~ ^[A-Za-z0-9]{16,128}$ ]]; then
+    echo "--access-aud must be the Access application's AUD tag" >&2; exit 2
   fi
 }
 
@@ -298,24 +346,136 @@ server {
     }
 }
 EOF
-  if [[ -f $SITE ]] && cmp -s "$tmp" "$SITE"; then
+  install_site "$tmp" "$SITE" "listen $LISTEN"
+}
+
+# install_site TMP DEST WHAT: put a site in place under the shared Nginx lock; nginx -t first,
+# the previous file back (or none) when it fails, a graceful reload when it passes.
+install_site() {
+  local tmp=$1 dest=$2 what=$3 backup=""
+  if [[ -f $dest ]] && cmp -s "$tmp" "$dest"; then
     rm -f "$tmp"
-    ok "$SITE unchanged"
+    ok "$dest unchanged"
     return
   fi
   (
     flock -w 60 9 || die "the Nginx configuration lock is held"
-    if [[ -f $SITE ]]; then backup=$(mktemp) && cp -p "$SITE" "$backup"; fi
-    install -m 0644 -o root -g root "$tmp" "$SITE"
+    if [[ -f $dest ]]; then backup=$(mktemp) && cp -p "$dest" "$backup"; fi
+    install -m 0644 -o root -g root "$tmp" "$dest"
     if ! nginx -t >/dev/null 2>&1; then
-      if [[ -n $backup ]]; then cp -p "$backup" "$SITE"; else rm -f "$SITE"; fi
-      die "nginx -t failed with the panel site; the previous state was restored and nothing was reloaded"
+      if [[ -n $backup ]]; then cp -p "$backup" "$dest"; else rm -f "$dest"; fi
+      die "nginx -t failed with $dest; the previous state was restored and nothing was reloaded"
     fi
     systemctl reload nginx
     [[ -z $backup ]] || rm -f "$backup"
   ) 9>"$NGINX_LOCK"
   rm -f "$tmp"
-  ok "$SITE (listen $LISTEN), nginx -t passed, Nginx reloaded"
+  ok "$dest ($what), nginx -t passed, Nginx reloaded"
+}
+
+# panel_cert HOST: the CloudOps certificate whose names cover HOST (a managed domain's, from the
+# agent's tls.status), or nothing.
+panel_cert() {
+  "$AGENT_BIN" call tls.status 2>/dev/null | python3 -c '
+import json, sys
+host = sys.argv[1]
+d = json.load(sys.stdin)
+def covers(names):
+    for n in names:
+        if n == host or (n.startswith("*.") and host.count(".") >= 2 and host.split(".", 1)[1] == n[2:]):
+            return True
+    return False
+certs = [c for c in d.get("result", {}).get("certificates", []) if covers(c["names"]) and c["status"] != "expired"]
+certs.sort(key=lambda c: (not c["name"].startswith("zone-"), c["name"]))
+print(certs[0]["name"] if certs else "")' "$1"
+}
+
+# The panel on HTTPS at its public hostname, behind Cloudflare Access. The panel refuses every
+# request through this site until Access is configured (CLOUDOPS_PUBLIC), so writing it never
+# exposes the sign-in page.
+write_public_site() {
+  local host cert tmp owner
+  host=${PUBLIC_HOSTNAME:-$(env_value CLOUDOPS_PANEL_HOSTNAME)}
+  if [[ -z $host ]]; then
+    [[ -f $PUBLIC_SITE ]] && ok "$PUBLIC_SITE kept (no CLOUDOPS_PANEL_HOSTNAME)"
+    return
+  fi
+  owner=$("$AGENT_BIN" call nginx.hostnames.read 2>/dev/null | python3 -c '
+import json, sys
+h = [e for e in json.load(sys.stdin)["result"]["hostnames"] if e["hostname"] == sys.argv[1]]
+print("" if not h else ("panel" if h[0]["owner"] == "cloudops" and not h[0].get("slug") else h[0]["owner"] + ":" + h[0].get("slug", "")))' "$host")
+  [[ -z $owner || $owner == panel ]] || die "$host is already served by $owner; choose another panel hostname"
+  cert=$(panel_cert "$host")
+  [[ -n $cert ]] || die "no CloudOps certificate covers $host: make its domain a managed domain first (agent tls.zone.add)"
+  [[ -f $REALIP_CONF ]] || die "$REALIP_CONF is missing (written by the agent with the first HTTPS site)"
+  tmp=$(mktemp)
+  cat >"$tmp" <<EOF
+# Managed by scripts/install-panel.sh (CloudOps repository) - do not edit.
+# The CloudOps panel at https://$host, behind Cloudflare Access: the panel checks the Access
+# token on every request (CLOUDOPS_PUBLIC) and refuses all of them while Access is not configured.
+# Certificate: $cert (managed and renewed by the agent).
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $host;
+    server_tokens off;
+    location / {
+        return 301 https://\$host\$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name $host;
+    ssl_certificate $CERT_ROOT/$cert/live/cert.pem;
+    ssl_certificate_key $CERT_ROOT/$cert/live/key.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:cloudops_tls:10m;
+    ssl_session_timeout 1d;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    include $REALIP_CONF;
+
+    root $ROOT/current/public;
+    index index.php;
+    charset utf-8;
+    server_tokens off;
+    client_max_body_size 1m;
+    disable_symlinks if_not_owner;
+
+    access_log /var/log/cloudops/panel-public-access.log;
+    error_log /var/log/cloudops/panel-public-error.log;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "same-origin" always;
+
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+
+    location / {
+        try_files \$uri \$uri/ /index.php?\$query_string;
+    }
+
+    location ~ ^/index\.php(/|\$) {
+        fastcgi_pass unix:$FPM_SOCK;
+        fastcgi_split_path_info ^(.+\.php)(/.*)\$;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME \$realpath_root\$fastcgi_script_name;
+        fastcgi_param DOCUMENT_ROOT \$realpath_root;
+        # Through this site the panel requires a valid Cloudflare Access token on every request.
+        fastcgi_param CLOUDOPS_PUBLIC 1;
+        fastcgi_hide_header X-Powered-By;
+        fastcgi_read_timeout 120s;
+    }
+
+    location ~ \.php\$ {
+        return 404;
+    }
+}
+EOF
+  install_site "$tmp" "$PUBLIC_SITE" "https://$host, certificate $cert"
 }
 
 apply() {
@@ -369,6 +529,16 @@ apply() {
     fi
     ok "CLOUDOPS_PUBLIC_IP set to $PUBLIC_IP"
   fi
+  # The public panel (Phase 8): its hostname, who may create the owner account in the browser,
+  # and the Cloudflare Access application the panel checks every request against.
+  if [[ -n $PUBLIC_HOSTNAME ]]; then
+    set_env CLOUDOPS_PANEL_HOSTNAME "$PUBLIC_HOSTNAME"
+    set_env APP_URL "https://$PUBLIC_HOSTNAME"
+    ok "CLOUDOPS_PANEL_HOSTNAME=$PUBLIC_HOSTNAME, APP_URL=https://$PUBLIC_HOSTNAME"
+  fi
+  if [[ -n $OWNER_EMAILS ]]; then set_env CLOUDOPS_OWNER_EMAILS "$OWNER_EMAILS"; ok "CLOUDOPS_OWNER_EMAILS set ($OWNER_EMAILS)"; fi
+  if [[ -n $ACCESS_TEAM ]]; then set_env CLOUDOPS_ACCESS_TEAM_DOMAIN "$ACCESS_TEAM"; ok "CLOUDOPS_ACCESS_TEAM_DOMAIN=$ACCESS_TEAM"; fi
+  if [[ -n $ACCESS_AUD ]]; then set_env CLOUDOPS_ACCESS_AUD "$ACCESS_AUD"; ok "CLOUDOPS_ACCESS_AUD set"; fi
 
   (cd "$release" && as_panel /usr/local/bin/composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist 2>&1 | tail -n 3)
   ok "composer install (as $PANEL_USER)"
@@ -406,11 +576,39 @@ apply() {
   systemctl enable --now --quiet "$SCHEDULER.timer"
   ok "$SCHEDULER.timer enabled"
   write_site
+  write_public_site
 
   local old
   while IFS= read -r old; do
     [[ -n $old ]] && rm -rf -- "$ROOT/releases/$old" && ok "removed old release $old"
   done < <(find "$ROOT/releases" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | head -n -"$KEEP_RELEASES")
+}
+
+verify_public_site() {
+  local host team cert served file
+  host=$(env_value CLOUDOPS_PANEL_HOSTNAME)
+  [[ -n $host ]] || { ok "no public panel hostname (loopback only)"; return; }
+  if [[ -f $PUBLIC_SITE ]] && grep -q 'fastcgi_param CLOUDOPS_PUBLIC 1;' "$PUBLIC_SITE" && ! grep -q CLOUDOPS_LOOPBACK "$PUBLIC_SITE"; then
+    ok "$PUBLIC_SITE: https://$host, Access required by the panel"
+  else
+    bad "$PUBLIC_SITE is missing or does not require Access"
+  fi
+  code=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 -H "Host: $host" http://127.0.0.1/login || true)
+  if [[ $code == "301 https://$host/login" ]]; then ok "http://$host redirects to https"; else bad "http://$host -> $code"; fi
+  code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:443:127.0.0.1" "https://$host/login" || true)
+  if [[ $code == 403 ]]; then ok "https://$host without a Cloudflare Access token: refused (403)"; else bad "https://$host without an Access token -> $code"; fi
+  code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:443:127.0.0.1" -H 'Cf-Access-Jwt-Assertion: forged.token.value' "https://$host/setup" || true)
+  if [[ $code == 403 ]]; then ok "a forged Access token: refused (403)"; else bad "a forged Access token -> $code"; fi
+  file=$(sed -n 's/^ *ssl_certificate \(.*\)\/live\/cert.pem;/\1/p' "$PUBLIC_SITE" | head -n 1)
+  cert=$(openssl x509 -in "$file/live/cert.pem" -noout -serial 2>/dev/null)
+  served=$(echo | openssl s_client -connect 127.0.0.1:443 -servername "$host" 2>/dev/null | openssl x509 -noout -serial 2>/dev/null)
+  if [[ -n $cert && $cert == "$served" ]]; then ok "https://$host serves its managed certificate"; else bad "https://$host serves another certificate"; fi
+  team=$(env_value CLOUDOPS_ACCESS_TEAM_DOMAIN)
+  if [[ -n $team && -n $(env_value CLOUDOPS_ACCESS_AUD) ]]; then
+    ok "Cloudflare Access configured (team $team)"
+  else
+    printf '  [warn] %s\n' "Cloudflare Access is not configured yet: the public panel refuses every request"
+  fi
 }
 
 verify() {
@@ -454,6 +652,7 @@ verify() {
   if [[ $code == 200 ]]; then ok "GET http://$LISTEN/up -> 200"; else bad "GET http://$LISTEN/up -> $code"; fi
   code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'Content-Type: application/json' -d '{}' "http://$LISTEN/hooks/github/nosuchapp" || true)
   if [[ $code == 403 ]]; then ok "an unsigned webhook is refused (403)"; else bad "unsigned webhook -> $code"; fi
+  verify_public_site
   ((FAILS == 0)) || die "$FAILS check(s) failed"
   ok "panel installation verified"
 }

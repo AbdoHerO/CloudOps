@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ApplicationController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\SetupController;
 use App\Http\Controllers\BackupController;
 use App\Http\Controllers\CertificateController;
 use App\Http\Controllers\DashboardController;
@@ -20,6 +21,12 @@ use Illuminate\Support\Facades\Route;
  * and no web enrolment of an authenticator (both happen on the server's terminal).
  */
 Route::middleware('guest')->group(function (): void {
+    // The owner account, created in the browser once (SetupController decides who may: 404 otherwise).
+    Route::get('/setup', [SetupController::class, 'show'])->name('setup');
+    Route::post('/setup', [SetupController::class, 'store'])->name('setup.store')->middleware('throttle:login');
+    Route::get('/setup/two-factor', [SetupController::class, 'showTwoFactor'])->name('setup.two-factor');
+    Route::post('/setup/two-factor', [SetupController::class, 'confirmTwoFactor'])->name('setup.two-factor.confirm')->middleware('throttle:login');
+
     Route::get('/login', [LoginController::class, 'show'])->name('login');
     Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:login');
     Route::get('/login/two-factor', [LoginController::class, 'showChallenge'])->name('login.two-factor');
@@ -28,6 +35,7 @@ Route::middleware('guest')->group(function (): void {
 
 Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
+    Route::get('/setup/done', [SetupController::class, 'done'])->name('setup.done');
     Route::get('/', DashboardController::class)->name('dashboard');
 
     Route::get('/https', [TlsController::class, 'index'])->name('https.index');

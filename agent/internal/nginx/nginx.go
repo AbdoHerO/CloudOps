@@ -88,6 +88,25 @@ func (m Manager) owner() (int, int) {
 }
 
 func (m Manager) sitesDir() string { return or(m.SitesDir, SitesDir) }
+
+// References reports whether a CloudOps site file (an application's, or the panel's public site
+// written by install-panel.sh) loads the certificate directory dir.
+func (m Manager) References(dir string) bool {
+	entries, err := os.ReadDir(m.sitesDir())
+	if err != nil {
+		return false
+	}
+	needle := []byte(strings.TrimSuffix(dir, "/") + "/live/")
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".conf") {
+			continue
+		}
+		if b, err := os.ReadFile(filepath.Join(m.sitesDir(), e.Name())); err == nil && bytes.Contains(b, needle) {
+			return true
+		}
+	}
+	return false
+}
 func (m Manager) include() string  { return or(m.Include, IncludeFile) }
 func (m Manager) lockPath() string { return or(m.LockPath, LockFile) }
 
