@@ -23,32 +23,32 @@
     {
       "name": "nginx.hostnames.read",
       "summary": "Every server_name on the host and who owns it (CloudOps, CloudForge, other). Read-only.",
-      "phase": 6, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "phase": 6, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 30, "secret_params": [], "idempotency": "read-only"
     },
     {
       "name": "app.list",
       "summary": "Applications recorded by the agent.",
-      "phase": 6, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "phase": 6, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
     },
     {
       "name": "app.read",
       "summary": "One application.",
-      "phase": 6, "status": "planned", "mutating": false, "roles": ["panel", "root"],
+      "phase": 6, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
     },
     {
       "name": "app.create",
       "summary": "Create an application: Linux user and group co-<slug>, directory layout, deploy key, PHP-FPM pool, HTTP Nginx site. Refuses hostnames served by any non-CloudOps configuration.",
-      "phase": 6, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "phase": 6, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 120, "secret_params": [],
       "idempotency": "Not idempotent: an existing slug is 'conflict'. A failure part-way removes what this call created."
     },
     {
       "name": "app.delete",
       "summary": "Delete an application and everything CloudOps created for it. Requires confirm == slug. Never touches its database (db.delete does).",
-      "phase": 6, "status": "planned", "mutating": true, "roles": ["panel", "root"],
+      "phase": 6, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 120, "secret_params": [],
       "idempotency": "Unknown slug is 'not_found'."
     },

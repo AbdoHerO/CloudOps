@@ -180,3 +180,38 @@ the refusal; no database password; `.env` 0600; no PHP network listener.
 sudo rm -r /srv/cloudops/panel
 sudo mysql -e "DROP DATABASE cloudops_panel; DROP USER 'cloudops_panel'@'localhost';"
 ```
+
+---
+
+## Phase 6 — Application provisioning (M2) · VERIFIED ON VPS (2026-10-08)
+
+Agent 0.2.0 (SHA-256 `23d9283c2395cc62a0c6482b351275041076fd003ddb3d4a55c016a5a1da80f4`) installed
+with `install-agent.sh --apply`; panel release `20261008T013419Z` with `install-panel.sh --apply`.
+New operations: `app.create`, `app.delete`, `app.list`, `app.read`, `nginx.hostnames.read`.
+
+### Server changes made by Phase 6 itself
+
+| Resource | State after the tests |
+|---|---|
+| `/etc/nginx/conf.d/zz-cloudops.conf` | **Installed** (the only CloudOps file in `/etc/nginx`): `include /etc/cloudops/nginx/sites/*.conf;` |
+| `/etc/systemd/system/cloudops-php8.3-fpm.service`, `/etc/cloudops/php/8.3/php-fpm.conf` | Installed; the master is **stopped and disabled** while no pool exists |
+| `/run/lock/nginx-config.lock` | Created (the shared F3 lock; empty) |
+| Applications | **None**: the test applications `m2-test`, `m2-other` were created and deleted |
+
+### M2 test — `agent/test/integration-m2.sh`: **60 passed, 0 failed**
+
+| Area | Result |
+|---|---|
+| Through the panel | `cloudops:app:create` → agent `app.create`; deploy key shown; panel row recorded |
+| Isolation | `co-m2-test` system user, `/usr/sbin/nologin`; app dir 0750, `tmp/` and `.ssh/` 0700, private key 0600; `www-data` in the app group only; `co-m2-test` cannot enter `m2-other`, cannot read its key; the panel user cannot read application files |
+| PHP-FPM | pool socket `/run/cloudops/php/8.3/m2-test.sock` (www-data 0660); CloudOps master active; distro `php8.3-fpm` still inactive |
+| Nginx | site in `/etc/cloudops/nginx/sites/`; bridge include; `nginx -t` ok |
+| HTTP | placeholder served **by the application's own pool, "(fpm-fcgi) running as co-m2-test"**; `/up` 200; other `.php` 404; `/.env` 403; unknown hosts not served by CloudOps |
+| Refusals | same hostname / same slug → `conflict`; a pre-existing `co-*` user → `denied_resource` (never adopted); PHP 7.4 → `invalid_params`; wrong confirmation → `invalid_params`; deleting `ubuntu` → `not_found` (and `ubuntu` untouched) |
+| Invalid Nginx config | a broken file in the sites directory makes `app.create` fail with **no reload** (same Nginx worker PIDs) and a **complete rollback** (no user, directory, pool or site left) |
+| Reload safety | 400 requests during a PHP-FPM reload (second app created): **400 × 200** |
+| Delete | nothing left: user, group, directory, pool, socket, site, registry record, `www-data` membership, panel row; the master stops with its last pool |
+| Ownership | `/etc/nginx` unchanged apart from the bridge include; firewall unchanged |
+
+M1 (now 59 checks, including every still-planned operation, read from the catalogue) and the
+panel test (12) were re-run with agent 0.2.0: all pass.

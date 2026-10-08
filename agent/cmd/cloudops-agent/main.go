@@ -23,15 +23,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/audit"
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
 	"github.com/AbdoHerO/CloudOps/agent/internal/contracts"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/manifest"
+	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/ops"
 	"github.com/AbdoHerO/CloudOps/agent/internal/ownership"
+	"github.com/AbdoHerO/CloudOps/agent/internal/phpfpm"
 	"github.com/AbdoHerO/CloudOps/agent/internal/server"
 	"github.com/AbdoHerO/CloudOps/agent/internal/system"
+	"github.com/AbdoHerO/CloudOps/agent/internal/users"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -123,10 +127,17 @@ func serve(args []string) error {
 	defer func() { _ = logger.Close() }()
 
 	files := fsx.FS{Own: own}
-	deps := &ops.Deps{Config: cfg, Runner: runner, FS: files, Host: host, Version: version}
+	deps := &ops.Deps{
+		Config: cfg, Runner: runner, FS: files, Host: host, Version: version,
+		Apps:  apps.Registry{Dir: cfg.StateDir + "/apps", FS: files},
+		Nginx: nginx.Manager{Runner: runner, FS: files},
+		FPM:   phpfpm.Manager{Runner: runner, FS: files},
+		Users: users.Manager{Runner: runner, Own: own},
+	}
 	if err := manifest.Write(files, cfg.StateDir, version, cfg.PHPVersions, nil); err != nil {
 		return fmt.Errorf("manifest: %w", err)
 	}
+	deps.RefreshManifest()
 
 	srv := &server.Server{
 		Config:    cfg,

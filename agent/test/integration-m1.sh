@@ -20,6 +20,7 @@ REQUIRE_READY=1
 
 PASSED=0
 FAILED=0
+REACHED=0 # requests that reach the agent (and must be audited)
 pass() { printf '  [pass] %s\n' "$*"; PASSED=$((PASSED + 1)); }
 fail() { printf '  [FAIL] %s\n' "$*"; FAILED=$((FAILED + 1)); }
 check() { local desc=$1; shift; if "$@"; then pass "$desc"; else fail "$desc"; fi; }
@@ -88,11 +89,13 @@ except Exception:
 expect() {
   local desc=$1 who=$2 want=$3 got
   shift 3
+  [[ $who == nobody ]] || REACHED=$((REACHED + 1))
   got=$(as "$who" "$AGENT" call -timeout 60s "$@" 2>/dev/null | code)
   if [[ $got == "$want" ]]; then pass "$desc"; else fail "$desc: got '$got', want '$want'"; fi
 }
 expect_raw() {
   local desc=$1 who=$2 mode=$3 want=$4 got
+  [[ $who == nobody ]] || REACHED=$((REACHED + 1))
   got=$(as "$who" python3 -c "$PYCLIENT" "$SOCK" "$mode")
   if [[ $got == "$want" ]]; then pass "$desc"; else fail "$desc: got '$got', want '$want'"; fi
 }
@@ -112,10 +115,19 @@ expect "uid 64000 in group cloudops is refused by the agent" stranger unauthoriz
 
 echo "== Allowlist: only implemented catalogue operations exist =="
 for op in shell.execute exec.run command.run run.command docker.container.stop jenkins.job.build \
-  firewall.port.open nginx.conf.write apt.package.install systemd.unit.restart sql.query user.create \
-  app.create deploy.run; do
+  firewall.port.open nginx.conf.write apt.package.install systemd.unit.restart sql.query user.create; do
   expect "$op is refused" panel unknown_operation "$op"
 done
+# Every operation the catalogue still marks 'planned' must be refused, whatever its parameters.
+CATALOGUE="$(dirname -- "${BASH_SOURCE[0]}")/../../contracts/catalogue.json"
+if [[ -f $CATALOGUE ]]; then
+  PLANNED=$(python3 -c 'import json,sys; print(" ".join(o["name"] for o in json.load(open(sys.argv[1]))["operations"] if o["status"] == "planned"))' "$CATALOGUE")
+  for op in $PLANNED; do
+    expect "planned $op is refused" panel unknown_operation "$op"
+  done
+else
+  fail "contracts/catalogue.json not found next to the test"
+fi
 for op in exec bash sudo; do
   expect "$op (malformed name) is refused" panel bad_request "$op"
 done
@@ -130,6 +142,7 @@ expect_raw "a client that never finishes times out" panel slow timeout
 
 echo "== Prerequisites result =="
 RESULT=$(as panel "$AGENT" call system.prerequisites.read 2>/dev/null)
+REACHED=$((REACHED + 1))
 READY=$(printf '%s' "$RESULT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["ready"])')
 if ((REQUIRE_READY)); then
   check "host prerequisites ready" test "$READY" = True
@@ -147,7 +160,7 @@ ADDED=$((AUDIT_AFTER - AUDIT_BEFORE))
 NEW=$(tail -n "$ADDED" "$AUDIT")
 has_line() { grep -qE -- "$1" <<<"$NEW"; }
 json_lines() { python3 -c 'import json,sys; [json.loads(l) for l in sys.stdin]' <<<"$NEW"; }
-check "every request was audited (+$ADDED lines, 27 expected)" test "$ADDED" -ge 27
+check "every request that reached the agent was audited ($ADDED lines for $REACHED requests)" test "$ADDED" -eq "$REACHED"
 check "audit log is root-only (0600)" test "$(stat -c '%U %a' "$AUDIT")" = "root 600"
 check "audit lines are JSON" json_lines
 check "the refused uid 64000 is in the audit log" has_line '"uid":64000.*"error_code":"unauthorized"'

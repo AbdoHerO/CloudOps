@@ -110,7 +110,7 @@ unknown operations and invalid parameters are rejected (tests). **No privileged 
 
 **Exit:** the panel user calls the agent; any other user is refused; both outcomes are audited.
 
-## Phase 6 — Application provisioning (M2)
+## Phase 6 — Application provisioning (M2) · *done 2026-10-08* (60/60 on the server)
 
 - The first privileged operations, each allowlisted and tested: Linux user and group `co-<slug>`;
   the `/srv/cloudops/apps/<slug>/` layout and permissions; a CloudOps-owned PHP-FPM master per

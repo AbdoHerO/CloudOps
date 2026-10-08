@@ -249,6 +249,11 @@ CloudOps server runs them.
 - For domains proxied by Cloudflare, a CloudOps-owned snippet restores the visitor IP
   (`set_real_ip_from` with Cloudflare's ranges, `real_ip_header CF-Connecting-IP`).
 - Per-application access and error logs in `logs/`.
+- Plain PHP applications (`type: php`) may execute any **existing** `.php` file under their
+  document root (`try_files $uri =404`, no path info). Only Laravel applications are restricted to
+  `index.php`: restricting plain PHP applications to one file would break them (2026-10-08).
+- Until its first deployment, a new application's `current` points to a placeholder release
+  (`releases/00000000T000000Z`) that answers `/up` and states which PHP and Linux user serve it.
 
 ### Container applications (not CloudOps)
 

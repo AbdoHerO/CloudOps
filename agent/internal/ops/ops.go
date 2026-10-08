@@ -6,12 +6,17 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"sync"
 
+	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/audit"
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/phpfpm"
 	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
 	"github.com/AbdoHerO/CloudOps/agent/internal/system"
+	"github.com/AbdoHerO/CloudOps/agent/internal/users"
 )
 
 // Call is one authorised, schema-validated request.
@@ -41,20 +46,32 @@ type Deps struct {
 	FS      fsx.FS
 	Host    Host
 	Version string
+	Apps    apps.Registry
+	Nginx   nginx.Manager
+	FPM     phpfpm.Manager
+	Users   users.Manager
+
+	appMu sync.Mutex // serialises application mutations
 }
 
 // Registry returns every implemented handler.
 func Registry(d *Deps) map[string]Handler {
 	return map[string]Handler{
 		"system.prerequisites.read": d.prerequisites,
+		"nginx.hostnames.read":      d.hostnamesRead,
+		"app.list":                  d.appList,
+		"app.read":                  d.appRead,
+		"app.create":                d.appCreate,
+		"app.delete":                d.appDelete,
 	}
 }
 
 // Binaries returns the absolute paths the handlers may run. The runner refuses everything else.
 func Binaries(cfg config.Config) []string {
-	bins := []string{"/usr/bin/systemctl", "/usr/bin/ss", "/usr/bin/dpkg-query"}
+	bins := []string{"/usr/bin/systemctl", "/usr/bin/ss", "/usr/bin/dpkg-query", nginx.Binary, sshKeygen}
+	bins = append(bins, users.Binaries...)
 	for _, v := range cfg.PHPVersions {
-		bins = append(bins, "/usr/bin/php"+v, "/usr/sbin/php-fpm"+v)
+		bins = append(bins, "/usr/bin/php"+v, phpfpm.Binary(v))
 	}
 	return bins
 }

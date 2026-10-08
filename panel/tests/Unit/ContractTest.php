@@ -9,6 +9,15 @@ use Tests\Support\Contracts;
  */
 const SAMPLES = [
     'system.prerequisites.read' => [],
+    'nginx.hostnames.read' => [],
+    'app.list' => [],
+    'app.read' => ['slug' => 'shop'],
+    'app.create' => [
+        'slug' => 'shop', 'type' => 'laravel', 'php_version' => '8.3', 'node_version' => null,
+        'hostnames' => ['shop.example.com'],
+        'repository' => ['url' => 'git@github.com:example/shop.git', 'branch' => 'main'],
+    ],
+    'app.delete' => ['slug' => 'shop', 'confirm' => 'shop'],
 ];
 
 it('has a sample for every implemented operation', function () {

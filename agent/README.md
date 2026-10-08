@@ -1,8 +1,8 @@
 # agent/ — CloudOps agent (Go)
 
-**Status: M1 ("the boundary holds") — VERIFIED ON VPS, 2026-10-08.** One operation is
-implemented: `system.prerequisites.read` (read-only). Every other catalogue operation is refused
-until its phase marks it implemented.
+**Status: M2 — VERIFIED ON VPS, 2026-10-08.** Implemented: `system.prerequisites.read`,
+`nginx.hostnames.read`, `app.list`, `app.read`, `app.create`, `app.delete`. Every other catalogue
+operation is refused until its phase marks it implemented.
 
 The agent is the only privileged CloudOps component. It runs as root under systemd
 (`cloudops-agent.service`), listens on the Unix socket `/run/cloudops/agent.sock`, and serves
@@ -36,6 +36,9 @@ handler. It never listens on TCP.
 | `internal/fsx` | The only way to change files. Every path is checked against `contracts/ownership.json`, again after resolving symlinks in the parent; a final symlink is never followed; writes are atomic |
 | `internal/ownership` | "Owned AND not denied." `/etc/nginx` (except `conf.d/zz-cloudops.conf`), CloudForge's paths, Docker, Jenkins, the firewall, apt, SSH, sudoers, MySQL's files, `/usr`, `/home`, `/root`… are refused |
 | `internal/contracts` | Embeds `contracts/`; a test fails if the embedded copy differs |
+| `internal/users` | Only `co-<slug>`; an existing user or group of that name is never adopted; `www-data` joins the app group so Nginx can read static files |
+| `internal/phpfpm` | CloudOps' own master per version (`cloudops-php<ver>-fpm.service`); pool per app as `co-<slug>`, `open_basedir` = the app directory, socket `/run/cloudops/php/<ver>/<slug>.sock`; `php-fpm --test` before every graceful reload, previous pool restored on failure |
+| `internal/nginx` | Sites only in `/etc/cloudops/nginx/sites/`, one bridge include; `nginx -t` before every reload, previous file restored on failure and no reload; shared lock `/run/lock/nginx-config.lock` (F3); hostname conflicts detected across every `server_name` (`nginx -T`), CloudForge's included |
 
 ## Build, install, test
 
@@ -50,6 +53,9 @@ sudo bash scripts/install-agent.sh --verify
 
 # M1 boundary test (root): real calls as cloudops, root, nobody and a stranger uid
 sudo bash agent/test/integration-m1.sh
+# panel <-> agent (Phase 5) and application provisioning (M2, Phase 6)
+sudo bash agent/test/integration-panel.sh
+sudo bash agent/test/integration-m2.sh
 
 # talk to it
 sudo -u cloudops /usr/local/sbin/cloudops-agent call system.prerequisites.read
