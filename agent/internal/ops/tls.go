@@ -410,7 +410,7 @@ func (d *Deps) recordTLS(trigger string, results []tlsResult, run bool) tlsRun {
 			r.Failed++
 		}
 	}
-	if f, err := os.OpenFile(d.tlsLogPath(), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o640); err == nil {
+	if f, err := os.OpenFile(d.tlsLogPath(), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600); err == nil {
 		for _, x := range results {
 			line, _ := json.Marshal(map[string]any{"time": r.At, "trigger": trigger, "certificate": x.Certificate,
 				"application": x.Application, "action": x.Action, "not_after": x.NotAfter, "detail": x.Detail})

@@ -105,7 +105,7 @@ the failure is logged, and the daily run tries again; the application change its
 | Panel → **HTTPS** | managed domains, each certificate (names, end date, days left, valid / renewal due / expired, in use), every application hostname (HTTPS / pending / HTTP only), the last run with each result |
 | Panel → application → **Domains** | per hostname: HTTPS and which certificate, *HTTPS pending* with *Enable now*, or HTTP only |
 | Dashboard → Capacity warnings | a certificate in its renewal window or expired, a last run with failures, hostnames under a managed domain still on HTTP |
-| `/var/log/cloudops/tls.log` (root 0640, rotated) | one JSON line per certificate or site result: time, trigger, certificate, action, end date, detail |
+| `/var/log/cloudops/tls.log` (root 0600, rotated) | one JSON line per certificate or site result: time, trigger, certificate, action, end date, detail |
 | `/var/lib/cloudops/tls/last-run.json` | the last run (what the panel shows) |
 | `systemctl status cloudops-tls-renew.service`, `systemctl --failed` | a run with a failure exits 1 and the unit is marked failed |
 | `/var/log/cloudops/agent-audit.log` | every `tls.*` call, caller and outcome |

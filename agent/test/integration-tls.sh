@@ -175,7 +175,7 @@ status >"$WORK/status"
 check "T14 not in the TLS log, the audit log or the journal" no_leak "$WORK/tlslog" "$WORK/audit" "$WORK/journal"
 check "T14 not in tls.status, last-run.json or meta.json" no_leak "$WORK/status" /var/lib/cloudops/tls/last-run.json "$CERTS/$ZC"/*/meta.json
 check "T14 the panel user cannot read the token" bash -c "! setpriv --reuid=cloudops --regid=cloudops --init-groups test -r $TOKEN"
-check "T14 TLS log root 0640" test "$(stat -c '%U:%G %a' "$TLSLOG")" = "root:root 640"
+check "T14 the TLS log is root-only (0600)" test "$(stat -c '%U:%G %a' "$TLSLOG")" = "root:root 600"
 
 echo "== T15. Removing the application =="
 R=$(call app.delete "{\"slug\":\"$S\",\"confirm\":\"$S\",\"delete_backups\":true}")
