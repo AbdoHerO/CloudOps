@@ -131,9 +131,13 @@ jobs:
           GOARCH: arm64
           CGO_ENABLED: "0"
         run: |
-          mkdir -p "$RUNNER_TEMP/bin"
-          go build -trimpath -o "$RUNNER_TEMP/bin/" ./...
-          ls -l "$RUNNER_TEMP/bin"
+          if compgen -G "cmd/*/main.go" > /dev/null; then
+            mkdir -p "$RUNNER_TEMP/bin"
+            go build -trimpath -o "$RUNNER_TEMP/bin/" ./cmd/...
+            ls -l "$RUNNER_TEMP/bin"
+          else
+            go build ./...
+          fi
 
   # ------------------------------------------------------------------------------------------
   # Laravel panel. Skipped until panel/composer.json exists. Production runs PHP 8.3 and
