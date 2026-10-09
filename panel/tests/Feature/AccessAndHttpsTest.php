@@ -68,7 +68,9 @@ it('verifies Cloudflare Access tokens', function () {
         ->and($jwt->valid(accessToken($this->key, ['exp' => time() - 120]), TEAM, AUD))->toBeFalse()
         ->and($jwt->valid(accessToken($this->key, [], 'unknown-kid'), TEAM, AUD))->toBeFalse()
         ->and($jwt->valid(accessToken($this->key, [], 'kid-1', 'none'), TEAM, AUD))->toBeFalse()
-        ->and($jwt->valid('not.a-jwt', TEAM, AUD))->toBeFalse();
+        ->and($jwt->valid('not.a-jwt', TEAM, AUD))->toBeFalse()
+        ->and($jwt->valid(accessToken($this->key, ['type' => 'meta']), TEAM, AUD))->toBeFalse()   // the login redirect's token
+        ->and($jwt->valid(accessToken($this->key, ['type' => 'app']), TEAM, AUD))->toBeTrue();
 });
 
 it('requires Access on every panel page once configured, except the loopback site and webhooks', function () {

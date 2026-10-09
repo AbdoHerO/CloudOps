@@ -45,7 +45,10 @@ class AccessJwt
         }
         $now = time();
         $audiences = is_array($payload['aud'] ?? null) ? $payload['aud'] : [$payload['aud'] ?? null];
+        // An application token (type "app"), not one of the other tokens the team signs, such as
+        // the "meta" token of the login redirect.
         $ok = in_array($aud, $audiences, true)
+            && (! isset($payload['type']) || $payload['type'] === 'app')
             && ($payload['iss'] ?? null) === 'https://'.$team
             && is_int($payload['exp'] ?? null) && $payload['exp'] > $now - self::LEEWAY
             && (! isset($payload['nbf']) || (is_int($payload['nbf']) && $payload['nbf'] <= $now + self::LEEWAY));
