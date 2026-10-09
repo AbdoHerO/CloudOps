@@ -58,6 +58,15 @@
     <div class="section card">
         <div class="card-head"><h2>Publish your website</h2><span class="text-xs muted">3 steps</span></div>
         <ol class="card-pad grid gap-5">
+            @if ($application->isUploaded())
+            <li class="flex gap-4">
+                <span class="grid h-7 w-7 flex-none place-items-center rounded-full bg-brand-soft text-[13px] font-semibold text-brand">1</span>
+                <div class="min-w-0 flex-1">
+                    <div class="font-medium">Upload your website's files</div>
+                    <p class="mt-1 soft">On the <a href="{{ route('files.index', ['application' => $application, 'area' => 'source']) }}">Files</a> page, upload them (or a ZIP, then extract it) into Website files. Or start again from <a href="{{ route('import.create') }}">a ZIP</a>.</p>
+                </div>
+            </li>
+            @else
             <li class="flex gap-4">
                 <span class="grid h-7 w-7 flex-none place-items-center rounded-full bg-brand-soft text-[13px] font-semibold text-brand">1</span>
                 <div class="min-w-0 flex-1">
@@ -72,6 +81,7 @@
                     <p class="mt-2 text-xs muted">A public repository over https:// needs no key.</p>
                 </div>
             </li>
+            @endif
             <li class="flex gap-4">
                 <span class="grid h-7 w-7 flex-none place-items-center rounded-full bg-brand-soft text-[13px] font-semibold text-brand">2</span>
                 <div class="min-w-0 flex-1">
@@ -83,7 +93,7 @@
                 <span class="grid h-7 w-7 flex-none place-items-center rounded-full bg-brand-soft text-[13px] font-semibold text-brand">3</span>
                 <div class="min-w-0 flex-1">
                     <div class="font-medium">Deploy</div>
-                    <p class="mt-1 soft">CloudOps downloads branch <span class="mono">{{ $application->repository_branch }}</span>, installs it, checks it works, and only then puts it online.</p>
+                    <p class="mt-1 soft">@if ($application->isUploaded())CloudOps copies the uploaded files @else CloudOps downloads branch <span class="mono">{{ $application->repository_branch }}</span>@endif, installs it, checks it works, and only then puts it online.</p>
                     <form method="POST" action="{{ route('deployments.store', $application) }}" class="mt-3">
                         @csrf
                         <button type="submit" class="btn btn-primary" data-loading="Starting…"><x-icon name="rocket" :size="16" /> Deploy now</button>
@@ -99,7 +109,7 @@
         <div class="card-head"><h2>Deploy a new version</h2></div>
         <form method="POST" action="{{ route('deployments.store', $application) }}" class="card-pad grid gap-4">
             @csrf
-            <p class="soft">Builds branch <span class="mono">{{ $application->repository_branch }}</span> of <span class="mono break-all">{{ $application->repository_url }}</span> beside the live version and switches only when it answers correctly. If it fails after the switch, the previous version comes back automatically.</p>
+            <p class="soft">@if ($application->isUploaded())Publishes the files in <a href="{{ route('files.index', ['application' => $application, 'area' => 'source']) }}">Website files</a>@else Builds branch <span class="mono">{{ $application->repository_branch }}</span> of <span class="mono break-all">{{ $application->repository_url }}</span>@endif beside the live version and switches only when it answers correctly. If it fails after the switch, the previous version comes back automatically.</p>
             <div class="flex flex-wrap gap-x-6 gap-y-3">
                 <label class="check"><input type="checkbox" name="migrate" value="1"> <span>Update the database structure <span class="block text-xs muted">runs the application's migrations; never undone automatically</span></span></label>
                 <label class="check"><input type="checkbox" name="skip_assets" value="1"> <span>Skip the front-end build <span class="block text-xs muted">faster when only PHP changed</span></span></label>

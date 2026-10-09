@@ -40,7 +40,7 @@
     },
     {
       "name": "app.create",
-      "summary": "Create an application: Linux user and group co-<slug>, directory layout, deploy key, PHP-FPM pool, HTTP Nginx site. Refuses hostnames served by any non-CloudOps configuration.",
+      "summary": "Create an application: Linux user and group co-<slug>, directory layout, deploy key, PHP-FPM pool, HTTP Nginx site. Refuses hostnames served by any non-CloudOps configuration. Source git (a repository) or upload (deployed from the files uploaded to <app>/source, phase 16).",
       "phase": 6, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 120, "secret_params": [],
       "idempotency": "Not idempotent: an existing slug is 'conflict'. A failure part-way removes what this call created."
@@ -298,6 +298,12 @@
       "summary": "Extract a ZIP of the area into a folder of the area. Every member is checked first: no absolute or parent path, only folders and regular files, protected files skipped, zip bombs and lying sizes refused. Into a new folder it is all or nothing.",
       "phase": 15, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 900, "secret_params": [], "idempotency": "Not idempotent without overwrite (existing files are a conflict)."
+    },
+    {
+      "name": "filesystem.detect",
+      "summary": "Look at a folder of a website area (after an upload, before the first deployment): Laravel, PHP or static, document root, composer.json requirements, package.json, .env.example and whether it uses MySQL. Reads names and two small text files only.",
+      "phase": 16, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 30, "secret_params": [], "idempotency": "read-only"
     }
   ]
 }

@@ -16,7 +16,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $slug
  * @property ?string $name
  * @property string $type laravel or php
- * @property string $repository_url
+ * @property string $source git or upload (deployed from the files uploaded to its source folder)
+ * @property string $repository_url empty for an upload website
  * @property string $repository_branch
  * @property string $health_path
  * @property ?int $initial_workers queue workers to start after the first successful deployment
@@ -24,7 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property ?string $webhook_secret encrypted with the panel's APP_KEY
  * @property bool $migrate_on_deploy
  */
-#[Fillable(['server_id', 'slug', 'name', 'type', 'php_version', 'node_version', 'document_root', 'health_path', 'repository_url', 'repository_branch', 'webhook_secret', 'migrate_on_deploy', 'initial_workers', 'initial_scheduler', 'status', 'current_release'])]
+#[Fillable(['server_id', 'slug', 'name', 'type', 'php_version', 'node_version', 'document_root', 'health_path', 'source', 'repository_url', 'repository_branch', 'webhook_secret', 'migrate_on_deploy', 'initial_workers', 'initial_scheduler', 'status', 'current_release'])]
 #[Hidden(['webhook_secret'])]
 class Application extends Model
 {
@@ -42,6 +43,14 @@ class Application extends Model
     public function label(): string
     {
         return $this->name !== null && $this->name !== '' ? $this->name : $this->slug;
+    }
+
+    /**
+     * Deployed from its uploaded files (File Manager, "Website files") rather than Git.
+     */
+    public function isUploaded(): bool
+    {
+        return $this->source === 'upload';
     }
 
     public function primaryHostname(): ?string

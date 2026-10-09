@@ -20,6 +20,12 @@
                 <span class="help">Shown in the panel only. The website's identifier stays <span class="mono">{{ $application->slug }}</span>.</span>
             </div>
             <div class="form-grid">
+                @if ($application->isUploaded())
+                <div class="field sm:col-span-2">
+                    <span class="label">Source</span>
+                    <p class="text-[13px] soft">The files in <a href="{{ route('files.index', ['application' => $application, 'area' => 'source']) }}">Website files</a>: each deployment publishes them.</p>
+                </div>
+                @else
                 <div class="field sm:col-span-2">
                     <label class="label" for="repository_url">Git repository</label>
                     <input class="input mono" id="repository_url" name="repository_url" value="{{ old('repository_url', $application->repository_url) }}" required maxlength="300">
@@ -29,13 +35,14 @@
                     <label class="label" for="branch">Branch</label>
                     <input class="input mono" id="branch" name="branch" value="{{ old('branch', $application->repository_branch) }}" required maxlength="100">
                 </div>
+                @endif
                 <div class="field">
                     <label class="label" for="health_path">Health check page</label>
                     <input class="input mono" id="health_path" name="health_path" value="{{ old('health_path', $application->health_path) }}" required maxlength="200">
                     <span class="help">Checked before a new version goes live; an error answer stops the deployment.</span>
                 </div>
             </div>
-            <label class="check"><input type="checkbox" name="migrate_on_deploy" value="1" @checked(old('migrate_on_deploy', $application->migrate_on_deploy))> <span>Update the database structure on automatic deployments (from Git pushes)</span></label>
+            <label class="check"><input type="checkbox" name="migrate_on_deploy" value="1" @checked(old('migrate_on_deploy', $application->migrate_on_deploy))> <span>{{ $application->isUploaded() ? 'Update the database structure at every deployment' : 'Update the database structure on automatic deployments (from Git pushes)' }}</span></label>
         </div>
         <div class="card-foot">
             <span class="text-xs muted">@error('settings'){{ $message }}@enderror</span>

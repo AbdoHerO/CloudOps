@@ -101,10 +101,15 @@
     "app.create.params": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["slug", "type", "php_version", "hostnames", "repository"],
+      "required": ["slug", "type", "php_version", "hostnames"],
+      "description": "A Git website names its repository; an upload website (source upload) has none.",
+      "if": { "required": ["source"], "properties": { "source": { "const": "upload" } } },
+      "then": { "not": { "required": ["repository"] } },
+      "else": { "required": ["repository"] },
       "properties": {
         "slug": { "$ref": "common.schema.json#/$defs/slug" },
         "type": { "$ref": "common.schema.json#/$defs/appType" },
+        "source": { "$ref": "common.schema.json#/$defs/appSource" },
         "php_version": { "$ref": "common.schema.json#/$defs/phpVersion" },
         "node_version": { "$ref": "common.schema.json#/$defs/nodeVersion" },
         "hostnames": {
@@ -923,6 +928,34 @@
         "folders": { "type": "integer", "minimum": 0 },
         "bytes": { "type": "integer", "minimum": 0 },
         "skipped": { "type": "array", "maxItems": 20000, "items": { "type": "string", "maxLength": 4200 } }
+      }
+    },
+    "filesystem.detect.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "path": { "$ref": "#/$defs/fsPath" }
+      }
+    },
+    "filesystem.detect.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "document_root", "root", "php", "framework", "composer", "package_json", "env_example", "database", "exposed_secrets", "notes"],
+      "properties": {
+        "type": { "type": "string", "enum": ["laravel", "php", "static", "unknown"] },
+        "document_root": { "$ref": "common.schema.json#/$defs/documentRoot" },
+        "root": { "type": "string", "maxLength": 255 },
+        "php": { "type": "string", "maxLength": 100 },
+        "framework": { "type": "string", "maxLength": 100 },
+        "composer": { "type": "boolean" },
+        "package_json": { "type": "boolean" },
+        "env_example": { "type": "boolean" },
+        "database": { "type": "boolean" },
+        "exposed_secrets": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 255 } },
+        "notes": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 300 } }
       }
     }
   }

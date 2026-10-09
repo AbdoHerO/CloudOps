@@ -54,14 +54,15 @@ echo 'PHP ' . PHP_VERSION . ' (' . PHP_SAPI . ") running as {$user}.\n";
 `
 
 type appCreateParams struct {
-	Slug         string          `json:"slug"`
-	Type         string          `json:"type"`
-	PHPVersion   string          `json:"php_version"`
-	NodeVersion  *string         `json:"node_version"`
-	Hostnames    []string        `json:"hostnames"`
-	DocumentRoot string          `json:"document_root"`
-	HealthPath   string          `json:"health_path"`
-	Repository   apps.Repository `json:"repository"`
+	Slug         string           `json:"slug"`
+	Type         string           `json:"type"`
+	PHPVersion   string           `json:"php_version"`
+	NodeVersion  *string          `json:"node_version"`
+	Hostnames    []string         `json:"hostnames"`
+	DocumentRoot string           `json:"document_root"`
+	HealthPath   string           `json:"health_path"`
+	Source       string           `json:"source"`
+	Repository   *apps.Repository `json:"repository"`
 }
 
 type slugParams struct {
@@ -179,8 +180,23 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, err
 	}
 	// Re-validate: the agent never trusts that the caller validated.
-	if !apps.SlugRe.MatchString(p.Slug) || !refRe.MatchString(p.Repository.Branch) || strings.Contains(p.Repository.Branch, "..") {
-		return nil, fail(protocol.CodeInvalidParams, "invalid slug or branch")
+	if !apps.SlugRe.MatchString(p.Slug) {
+		return nil, fail(protocol.CodeInvalidParams, "invalid slug")
+	}
+	// A Git website names its repository; an upload website (deployed from the files uploaded to
+	// <app>/source) has none.
+	switch p.Source {
+	case apps.SourceUpload:
+		if p.Repository != nil {
+			return nil, fail(protocol.CodeInvalidParams, "an upload website has no repository")
+		}
+	case "", apps.SourceGit:
+		p.Source = ""
+		if p.Repository == nil || !refRe.MatchString(p.Repository.Branch) || strings.Contains(p.Repository.Branch, "..") {
+			return nil, fail(protocol.CodeInvalidParams, "invalid or missing repository branch")
+		}
+	default:
+		return nil, fail(protocol.CodeInvalidParams, "unknown source "+p.Source)
 	}
 	// cloudops-panel-*.service and cloudops-agent.service are CloudOps' own units: an
 	// application's units (cloudops-<slug>-worker@) must never be mistaken for them.
@@ -278,7 +294,7 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 
 	record := apps.Application{
 		Slug: p.Slug, Type: p.Type, PHPVersion: p.PHPVersion, NodeVersion: p.NodeVersion, Hostnames: p.Hostnames,
-		DocumentRoot: p.DocumentRoot, HealthPath: p.HealthPath, Repository: p.Repository, LinuxUser: name,
+		DocumentRoot: p.DocumentRoot, HealthPath: p.HealthPath, Source: p.Source, Repository: p.Repository, LinuxUser: name,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339), Workers: apps.Workers{Count: 0, Queues: []string{}},
 	}
 	// Hostnames under a managed domain are HTTPS from the start: the certificate covering them

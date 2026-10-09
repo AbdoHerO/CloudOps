@@ -41,7 +41,15 @@
 </div>
 
 @if ($area === 'live')
-    <x-alert tone="warn" class="mb-4" title="This is what visitors see now.">A change here applies at once, but the next deployment replaces it. @if ($application->repository_url !== '')For a lasting change, change the code in the Git repository.@endif</x-alert>
+    <x-alert tone="warn" class="mb-4" title="This is what visitors see now.">A change here applies at once, but the next deployment replaces it. @if ($application->isUploaded())For a lasting change, change Website files and publish.@else For a lasting change, change the code in the Git repository.@endif</x-alert>
+@elseif ($area === 'source' && $application->isUploaded())
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-line bg-surface px-4 py-3">
+        <span class="text-[13px] soft"><x-icon name="info" :size="14" class="inline" /> This website is published from these files. After changing them, publish to put the changes online (checked first, with rollback).</span>
+        <form method="POST" action="{{ route('deployments.store', $application) }}">
+            @csrf
+            <button type="submit" class="btn btn-primary btn-sm" data-loading="Publishing…"><x-icon name="rocket" :size="14" /> Publish changes</button>
+        </form>
+    </div>
 @elseif ($area === 'logs')
     <x-alert tone="info" class="mb-4">Deployment logs are read-only. Website logs are on the <a href="{{ route('logs.show', $application) }}">Logs</a> tab.</x-alert>
 @endif

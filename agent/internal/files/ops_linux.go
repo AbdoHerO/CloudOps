@@ -51,6 +51,9 @@ func entry(dirfd int, name string, st unix.Stat_t, l Limits) Entry {
 
 func run(req *Request, in io.Reader, out io.Writer) (any, error) {
 	unix.Umask(0o027)
+	if req.Op == "publish" {
+		return publish(req)
+	}
 	parts, err := CleanPath(req.Path)
 	if err != nil {
 		return nil, err
@@ -98,6 +101,8 @@ func run(req *Request, in io.Reader, out io.Writer) (any, error) {
 		return r.extract(parts, req)
 	case "download":
 		return nil, r.download(parts, out, req.Limits)
+	case "detect":
+		return r.detect(parts)
 	}
 	return nil, errf(CodeInvalid, "unknown operation %q", req.Op)
 }
@@ -557,7 +562,7 @@ func freeName(dirfd int, name string) string {
 
 // copier copies trees: folders and regular files only; symlinks, special files and protected
 // files are skipped and counted.
-type copier struct{ skipped int }
+type copier struct{ files, skipped int }
 
 func (c *copier) tree(sdir int, name string, ddir int, target string) error {
 	st, err := lstatAt(sdir, name)
@@ -616,6 +621,7 @@ func (c *copier) tree(sdir int, name string, ddir int, target string) error {
 			_ = unix.Unlinkat(ddir, target, 0)
 			return mapErr(err, target)
 		}
+		c.files++
 		return nil
 	default:
 		c.skipped++

@@ -59,7 +59,19 @@ const SAMPLES = [
     'filesystem.search' => ['slug' => 'shop', 'area' => 'source', 'path' => '', 'query' => 'kernel'],
     'filesystem.archive' => ['slug' => 'shop', 'area' => 'source', 'paths' => ['app'], 'to' => 'backup.zip'],
     'filesystem.extract' => ['slug' => 'shop', 'area' => 'source', 'path' => 'site.zip', 'to' => 'site', 'overwrite' => false, 'strip_root' => true, 'parents' => true],
+    'filesystem.detect' => ['slug' => 'shop', 'area' => 'source', 'path' => ''],
 ];
+
+it('accepts an upload website without a repository and a Git website only with one', function () {
+    $base = ['slug' => 'shop', 'type' => 'laravel', 'php_version' => '8.3', 'hostnames' => ['shop.example.com']];
+    $repo = ['repository' => ['url' => 'https://github.com/example/shop.git', 'branch' => 'main']];
+    expect(Contracts::params('app.create', $base + ['source' => 'upload']))->toBeTrue()
+        ->and(Contracts::params('app.create', $base + $repo))->toBeTrue()
+        ->and(Contracts::params('app.create', $base + ['source' => 'git'] + $repo))->toBeTrue()
+        ->and(Contracts::params('app.create', $base))->toBeFalse()
+        ->and(Contracts::params('app.create', $base + ['source' => 'upload'] + $repo))->toBeFalse()
+        ->and(Contracts::params('app.create', $base + ['source' => 'ftp']))->toBeFalse();
+});
 
 it('has a sample for every implemented operation', function () {
     $implemented = array_column(array_filter(Contracts::operations(), fn (array $op): bool => $op['status'] === 'implemented'), 'name');

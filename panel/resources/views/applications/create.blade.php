@@ -85,6 +85,10 @@
                     <span class="choice-icon"><x-icon name="git-branch" :size="18" /></span>
                     <span><strong>Git repository</strong><span class="choice-text">GitHub, GitLab or any Git host. Deploys again with one click or on every push.</span></span>
                 </label>
+                <a class="choice text-ink" href="{{ route('import.create') }}">
+                    <span class="choice-icon"><x-icon name="file-up" :size="18" /></span>
+                    <span><strong>Upload a ZIP</strong><span class="choice-text">Your website's files in a ZIP: recognised automatically, published from the File Manager.</span></span>
+                </a>
             </div>
             <div class="field">
                 <label class="label" for="repository_url">Repository address</label>

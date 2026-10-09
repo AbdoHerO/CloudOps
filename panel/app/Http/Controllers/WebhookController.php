@@ -70,6 +70,9 @@ final class WebhookController
         if (! is_array($payload)) {
             return $this->finish($delivery, 400, 'invalid_payload', 'payload is not JSON');
         }
+        if ($app->isUploaded()) {
+            return $this->finish($delivery, 202, 'ignored_source', 'this website deploys from its uploaded files, not from Git');
+        }
         if (($payload['ref'] ?? null) !== 'refs/heads/'.$app->repository_branch) {
             return $this->finish($delivery, 202, 'ignored_branch', 'push to another branch ignored');
         }

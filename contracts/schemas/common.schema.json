@@ -41,6 +41,11 @@
         "php"
       ]
     },
+    "appSource": {
+      "description": "Where the code comes from: a Git repository, or the files uploaded to <app>/source.",
+      "type": "string",
+      "enum": ["git", "upload"]
+    },
     "documentRoot": {
       "description": "Web root relative to the release directory.",
       "type": "string",
@@ -149,8 +154,12 @@
         "health_path": {
           "$ref": "#/$defs/healthPath"
         },
+        "source": {
+          "$ref": "#/$defs/appSource"
+        },
         "repository": {
-          "$ref": "#/$defs/repository"
+          "description": "The Git source; null for an upload website.",
+          "oneOf": [{ "$ref": "#/$defs/repository" }, { "type": "null" }]
         },
         "linux_user": {
           "type": "string",

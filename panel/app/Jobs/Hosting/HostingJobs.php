@@ -25,6 +25,7 @@ final class HostingJobs
         'file.delete' => FileOperation::class,
         'file.archive' => FileOperation::class,
         'file.extract' => FileOperation::class,
+        'application.import' => ImportWebsite::class,
     ];
 
     /**

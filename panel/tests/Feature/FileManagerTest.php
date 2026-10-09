@@ -11,49 +11,9 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
+use Tests\Support\FileAgent;
 
 uses(RefreshDatabase::class);
-
-/**
- * Plays the agent for the File Manager: answers from a script, records every call, reads what
- * the panel put in the transfer folder (write, upload) and creates downloads there.
- */
-final class FileAgent extends Agent
-{
-    /** @var list<array{op: string, params: array<string, mixed>, transfer?: string}> */
-    public array $calls = [];
-
-    /** @var array<string, list<array<string, mixed>|Throwable>> */
-    public array $answers = [];
-
-    public function __construct(private readonly string $dir) {}
-
-    public function answer(string $op, array|Throwable $a): self
-    {
-        $this->answers[$op][] = $a;
-
-        return $this;
-    }
-
-    protected function run(string $operation, array $params = []): array
-    {
-        $call = ['op' => $operation, 'params' => $params];
-        $file = isset($params['transfer']) ? $this->dir.'/'.$params['transfer'] : null;
-        if ($file !== null && in_array($operation, ['filesystem.write', 'filesystem.upload'], true)) {
-            $call['transfer'] = (string) file_get_contents($file);
-        }
-        $this->calls[] = $call;
-        $next = array_shift($this->answers[$operation]) ?? throw new RuntimeException("no scripted answer for {$operation}");
-        if ($next instanceof Throwable) {
-            throw $next;
-        }
-        if ($operation === 'filesystem.download' && $file !== null) {
-            file_put_contents($file, 'downloaded bytes');
-        }
-
-        return $next;
-    }
-}
 
 beforeEach(function () {
     $this->dir = sys_get_temp_dir().'/cloudops-transfer-'.bin2hex(random_bytes(4));

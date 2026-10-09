@@ -24,7 +24,7 @@ final class Areas
 
     public static function default(Application $application): string
     {
-        return $application->current_release !== null && $application->repository_url !== '' ? 'live' : 'source';
+        return $application->isUploaded() || $application->current_release === null ? 'source' : 'live';
     }
 
     public static function valid(?string $area): bool

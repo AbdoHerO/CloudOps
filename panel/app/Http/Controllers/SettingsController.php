@@ -38,16 +38,19 @@ final class SettingsController
 
     public function update(Request $request, Application $application, Agent $agent): RedirectResponse
     {
-        /** @var array{name?: ?string, repository_url: string, branch: string, health_path: string} $data */
+        $git = ! $application->isUploaded();
+        /** @var array{name?: ?string, repository_url?: string, branch?: string, health_path: string} $data */
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:80'],
-            'repository_url' => ['required', 'string', 'max:300', 'regex:'.ApplicationController::GIT_URL, 'not_regex:/\.\./'],
-            'branch' => ['required', 'string', 'max:100', 'regex:'.ApplicationController::BRANCH, 'not_regex:/\.\./'],
+            'repository_url' => $git ? ['required', 'string', 'max:300', 'regex:'.ApplicationController::GIT_URL, 'not_regex:/\.\./'] : ['prohibited'],
+            'branch' => $git ? ['required', 'string', 'max:100', 'regex:'.ApplicationController::BRANCH, 'not_regex:/\.\./'] : ['prohibited'],
             'health_path' => ['required', 'string', 'max:200', 'regex:'.ApplicationController::HEALTH_PATH, 'not_regex:/\.\./'],
             'migrate_on_deploy' => ['nullable', 'boolean'],
         ], ['repository_url.regex' => 'The repository must be https://host/path or git@host:path, without credentials.']);
 
-        $source = $data['repository_url'] !== $application->repository_url || $data['branch'] !== $application->repository_branch;
+        $data['repository_url'] ??= $application->repository_url;
+        $data['branch'] ??= $application->repository_branch;
+        $source = $git && ($data['repository_url'] !== $application->repository_url || $data['branch'] !== $application->repository_branch);
         if ($source || $data['health_path'] !== $application->health_path) {
             try {
                 $agent->updateApplication($application->slug,

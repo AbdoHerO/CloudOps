@@ -155,7 +155,8 @@ func (d *Deps) appUpdate(_ context.Context, call Call) (any, *protocol.Error) {
 	}
 	defer unlock()
 	if p.Repository != nil {
-		a.Repository = *p.Repository
+		// Giving an upload website a repository makes it a Git website from the next deployment.
+		a.Repository, a.Source = p.Repository, ""
 	}
 	if p.HealthPath != nil {
 		a.HealthPath = *p.HealthPath

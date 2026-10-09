@@ -394,7 +394,7 @@ class Agent
     }
 
     /** The File Manager operations (filesystem.*), run by the agent as the website's own user. */
-    public const FILE_OPS = ['list', 'stat', 'read', 'write', 'upload', 'download', 'mkdir', 'rename', 'move', 'copy', 'delete', 'search', 'archive', 'extract'];
+    public const FILE_OPS = ['list', 'stat', 'read', 'write', 'upload', 'download', 'mkdir', 'rename', 'move', 'copy', 'delete', 'search', 'archive', 'extract', 'detect'];
 
     /**
      * filesystem.<op> on one area of a website (source, live, storage, logs).

@@ -22,7 +22,14 @@ var (
 	HostnameRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 )
 
-// Repository is the deployment source.
+// Sources of an application's code: a Git repository (cloned at each deployment) or files
+// uploaded through the File Manager into <app>/source (copied at each deployment).
+const (
+	SourceGit    = "git"
+	SourceUpload = "upload"
+)
+
+// Repository is the Git deployment source.
 type Repository struct {
 	URL    string `json:"url"`
 	Branch string `json:"branch"`
@@ -58,8 +65,11 @@ type Application struct {
 	Hostnames      []string   `json:"hostnames"`
 	DocumentRoot   string     `json:"document_root"`
 	HealthPath     string     `json:"health_path"`
-	Repository     Repository `json:"repository"`
-	LinuxUser      string     `json:"linux_user"`
+	// Source is "upload" for a website deployed from its uploaded files; empty (or "git") for
+	// a Git repository, which Repository then names. Repository is null for an upload website.
+	Source     string      `json:"source,omitempty"`
+	Repository *Repository `json:"repository"`
+	LinuxUser  string      `json:"linux_user"`
 	CreatedAt      string     `json:"created_at"`
 	CurrentRelease *string    `json:"current_release"`
 	Database       *Database  `json:"database"`
@@ -68,6 +78,9 @@ type Application struct {
 	// TLS: hostnames with a certificate (Phase 8). Absent until the first one.
 	TLS map[string]Certificate `json:"tls,omitempty"`
 }
+
+// Uploaded reports whether the application deploys from its uploaded files.
+func (a Application) Uploaded() bool { return a.Source == SourceUpload }
 
 // LinuxUserFor is the Linux user (and group) of an application.
 func LinuxUserFor(slug string) string { return "co-" + slug }

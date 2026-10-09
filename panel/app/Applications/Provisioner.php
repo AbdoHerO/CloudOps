@@ -25,17 +25,18 @@ final class Provisioner
      * 'warnings': it can be done again from the application's pages.
      *
      * @param  list<string>  $hostnames  the first is the primary
-     * @param  array{name?: ?string, document_root?: ?string, health_path?: ?string, migrate_on_deploy?: bool, database?: bool, environment?: array<string, string>, workers?: int, scheduler?: bool}  $options
+     *                                   With $options['source'] = 'upload' the website has no repository ($repositoryUrl and $branch
+     *                                   are ignored): it deploys from the files uploaded to its source folder.
+     * @param  array{name?: ?string, document_root?: ?string, health_path?: ?string, migrate_on_deploy?: bool, database?: bool, environment?: array<string, string>, workers?: int, scheduler?: bool, source?: string}  $options
      * @return array{application: Application, linux_user: string, deploy_key: array{public_key: string, fingerprint: string}, warnings: list<string>}
      *
      * @throws AgentException
      */
     public function create(string $slug, string $type, string $phpVersion, array $hostnames, string $repositoryUrl, string $branch, array $options = []): array
     {
-        $params = [
-            'slug' => $slug, 'type' => $type, 'php_version' => $phpVersion, 'hostnames' => $hostnames,
-            'repository' => ['url' => $repositoryUrl, 'branch' => $branch],
-        ];
+        $uploaded = ($options['source'] ?? 'git') === 'upload';
+        $params = ['slug' => $slug, 'type' => $type, 'php_version' => $phpVersion, 'hostnames' => $hostnames];
+        $params += $uploaded ? ['source' => 'upload'] : ['repository' => ['url' => $repositoryUrl, 'branch' => $branch]];
         foreach (['document_root', 'health_path'] as $key) {
             if (($options[$key] ?? null) !== null && $options[$key] !== '') {
                 $params[$key] = $options[$key];
@@ -54,8 +55,9 @@ final class Provisioner
                 'node_version' => $app['node_version'],
                 'document_root' => $app['document_root'],
                 'health_path' => $app['health_path'],
-                'repository_url' => $app['repository']['url'],
-                'repository_branch' => $app['repository']['branch'],
+                'source' => ($app['source'] ?? 'git') === 'upload' ? 'upload' : 'git',
+                'repository_url' => $app['repository']['url'] ?? '',
+                'repository_branch' => $app['repository']['branch'] ?? 'upload',
                 'webhook_secret' => Application::newWebhookSecret(),
                 'migrate_on_deploy' => (bool) ($options['migrate_on_deploy'] ?? false),
                 // Workers and the scheduler need a live release: started after the first deployment.

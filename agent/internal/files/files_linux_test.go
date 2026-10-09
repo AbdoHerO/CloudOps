@@ -520,3 +520,84 @@ func TestWalkRefusesWhatOpenat2Refuses(t *testing.T) {
 	}
 	_ = unix.Close(fd)
 }
+
+func TestDetectRecognisesLaravelPHPAndStaticWebsites(t *testing.T) {
+	f := newFixture(t)
+	put := func(rel, body string) {
+		p := filepath.Join(f.app, "source", rel)
+		must(t, os.MkdirAll(filepath.Dir(p), 0o750))
+		must(t, os.WriteFile(p, []byte(body), 0o640))
+	}
+	// a GitHub-style ZIP: everything inside one top folder
+	must(t, os.RemoveAll(filepath.Join(f.app, "source")))
+	put("shop-main/artisan", "#!/usr/bin/env php")
+	put("shop-main/composer.json", `{"require":{"php":"^8.2","laravel/framework":"^11.0"}}`)
+	put("shop-main/public/index.php", "<?php")
+	put("shop-main/package.json", "{}")
+	put("shop-main/.env.example", "APP_NAME=Shop\nDB_CONNECTION=sqlite\n")
+	put("shop-main/.env", "APP_KEY=leaked")
+	res, e := f.do(t, Request{Op: "detect"}, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if res["type"] != "laravel" || res["document_root"] != "public" || res["root"] != "shop-main" || res["php"] != "^8.2" ||
+		res["framework"] != "^11.0" || res["database"] != true || res["package_json"] != true || len(res["exposed_secrets"].([]any)) != 1 {
+		t.Fatalf("laravel: %v", res)
+	}
+	must(t, os.RemoveAll(filepath.Join(f.app, "source")))
+	put("index.php", "<?php echo 1;")
+	put("composer.json", `{"require":{"php":">=8.1"}}`)
+	put(".env.example", "DB_CONNECTION=mysql\n")
+	res, _ = f.do(t, Request{Op: "detect"}, nil)
+	if res["type"] != "php" || res["document_root"] != "." || res["database"] != true || len(res["notes"].([]any)) != 1 {
+		t.Fatalf("php at the top: %v", res)
+	}
+	must(t, os.RemoveAll(filepath.Join(f.app, "source")))
+	put("public/index.html", "<h1>hi</h1>")
+	res, _ = f.do(t, Request{Op: "detect"}, nil)
+	if res["type"] != "static" || res["document_root"] != "public" || res["database"] != false {
+		t.Fatalf("static: %v", res)
+	}
+}
+
+func TestPublishCopiesTheSourceIntoANewRelease(t *testing.T) {
+	f := newFixture(t)
+	must(t, os.MkdirAll(filepath.Join(f.app, "source/public"), 0o750))
+	must(t, os.WriteFile(filepath.Join(f.app, "source/public/index.php"), []byte("<?php"), 0o640))
+	must(t, os.WriteFile(filepath.Join(f.app, "source/artisan"), []byte("#!php"), 0o750))
+	must(t, os.Symlink("/etc/passwd", filepath.Join(f.app, "source/public/passwd")))
+	res, e := f.do(t, Request{Op: "publish", To: "releases/20261010T000000Z"}, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	rel := filepath.Join(f.app, "releases/20261010T000000Z")
+	if res["files"].(float64) != 3 || res["skipped"].(float64) != 2 { // index.php, artisan, app/.. ; .env and the symlink left out
+		t.Fatalf("publish %v", res)
+	}
+	for _, p := range []string{"public/index.php", "artisan"} {
+		if _, err := os.Stat(filepath.Join(rel, p)); err != nil {
+			t.Fatalf("%s missing from the release", p)
+		}
+	}
+	if st, _ := os.Stat(filepath.Join(rel, "artisan")); st.Mode().Perm() != 0o750 {
+		t.Fatalf("artisan mode %v, want 0750 (executable kept)", st.Mode().Perm())
+	}
+	for _, p := range []string{".env", "public/passwd"} {
+		if _, err := os.Lstat(filepath.Join(rel, p)); err == nil {
+			t.Fatalf("%s was published", p)
+		}
+	}
+	_, e = f.do(t, Request{Op: "publish", To: "releases/20261010T000000Z"}, nil)
+	wantCode(t, e, CodeConflict) // never over an existing release
+	for _, to := range []string{"current", "releases/../../etc", "shared/storage", "releases/x"} {
+		if _, e := f.do(t, Request{Op: "publish", To: to}, nil); e == nil || e.Code != CodeInvalid {
+			t.Fatalf("publish to %q: %v", to, e)
+		}
+	}
+	if _, e := f.do(t, Request{Op: "publish", Area: AreaLive, To: "releases/20261011T000000Z"}, nil); e == nil {
+		t.Fatal("publish from another area was accepted")
+	}
+	must(t, os.RemoveAll(filepath.Join(f.app, "source")))
+	_, e = f.do(t, Request{Op: "publish", To: "releases/20261011T000000Z"}, nil)
+	wantCode(t, e, CodeState)
+}

@@ -558,7 +558,7 @@ var (
 var siteTemplate = template.Must(template.New("site").Funcs(template.FuncMap{"join": func(h []string) string { return strings.Join(h, " ") }}).Parse(`# Managed by the CloudOps agent - do not edit. Application: {{.Slug}}
 {{- define "body"}}
     root {{.Root}};
-    index index.php;
+    index index.php index.html;
     charset utf-8;
     client_max_body_size 16m;
     server_tokens off;

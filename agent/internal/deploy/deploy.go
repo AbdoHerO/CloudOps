@@ -27,6 +27,7 @@ import (
 
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fcgi"
+	"github.com/AbdoHerO/CloudOps/agent/internal/files"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/system"
 )
@@ -106,6 +107,9 @@ type Engine struct {
 	// (0: DefaultMinFree). FreeBytes measures it (default system.FreeBytes).
 	MinFreeBytes uint64
 	FreeBytes    func(path string) (uint64, error)
+	// FilesHelper is the files helper (files.HelperBinary; tests replace it). An upload
+	// website's release is published from its source folder through it.
+	FilesHelper string
 
 	mu     sync.Mutex
 	active map[string]bool
@@ -210,7 +214,10 @@ func (e *Engine) newRun(app apps.Application, opts Options) (*run, error) {
 	}
 	appDir := filepath.ToSlash(filepath.Join(e.AppsRoot, app.Slug))
 	ref := opts.Ref
-	if ref == "" {
+	switch {
+	case app.Uploaded():
+		ref = "upload"
+	case ref == "" && app.Repository != nil:
 		ref = app.Repository.Branch
 	}
 	trigger := opts.Trigger
@@ -418,6 +425,12 @@ func (r *run) finish() {
 }
 
 func (r *run) fetch(ctx context.Context) (string, error) {
+	if r.app.Uploaded() {
+		return r.publish(ctx)
+	}
+	if r.app.Repository == nil {
+		return "", errors.New("the application has no Git repository")
+	}
 	url := r.app.Repository.URL
 	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "git@") {
 		return "", errors.New("repository URL must be https:// or git@host:path")
@@ -442,10 +455,58 @@ func (r *run) fetch(ctx context.Context) (string, error) {
 	return "commit " + sha, nil
 }
 
+// publish copies the website's uploaded files (<app>/source) into the new release. The files
+// helper does it as the application user, with the File Manager's rules: symlinks, special and
+// protected files (.env, keys) are left out; the release then gets the shared .env and storage.
+func (r *run) publish(ctx context.Context) (string, error) {
+	req, _ := json.Marshal(map[string]any{"op": "publish", "apps_root": r.e.AppsRoot, "slug": r.app.Slug, "area": "source",
+		"to": "releases/" + r.rec.ID, "limits": map[string]any{}})
+	helper := r.e.FilesHelper
+	if helper == "" {
+		helper = files.HelperBinary
+	}
+	res, err := r.e.Runner.Run(ctx, system.Cmd{Path: helper, Args: []string{"files-helper"}, Dir: "/", Env: []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"},
+		Credential: r.cred, StdinReader: bytes.NewReader(append(req, '\n')), Timeout: 20 * time.Minute, MaxOutput: 1 << 20})
+	if err != nil {
+		return "", err
+	}
+	if res.ExitCode != 0 {
+		var fe files.Error
+		if json.Unmarshal(bytes.TrimSpace(res.Stderr), &fe) == nil && fe.Message != "" {
+			return "", errors.New(fe.Message)
+		}
+		return "", fmt.Errorf("publishing the uploaded files failed (exit %d)", res.ExitCode)
+	}
+	var out struct {
+		Files   int `json:"files"`
+		Skipped int `json:"skipped"`
+	}
+	_ = json.Unmarshal(res.Stdout, &out)
+	detail := fmt.Sprintf("%d uploaded file(s) copied from source/", out.Files)
+	if out.Skipped > 0 {
+		detail += fmt.Sprintf(" (%d link(s) or protected file(s) left out)", out.Skipped)
+	}
+	return detail, nil
+}
+
+// static reports a document root holding index.html but no index.php: a static website.
+func (r *run) static() bool {
+	root := r.release
+	if r.app.DocumentRoot == "public" {
+		root += "/public"
+	}
+	_, phpErr := os.Lstat(root + "/index.php")
+	fi, htmlErr := os.Lstat(root + "/index.html")
+	return r.app.Type == "php" && errors.Is(phpErr, os.ErrNotExist) && htmlErr == nil && fi.Mode().IsRegular()
+}
+
 func (r *run) validate() (string, error) {
 	required := []string{"index.php"}
 	if r.app.DocumentRoot == "public" {
 		required = []string{"public/index.php"}
+	}
+	if r.static() {
+		return "static website: index.html, no PHP entry point", nil
 	}
 	if r.app.Type == "laravel" {
 		required = append(required, "artisan", "composer.json")
@@ -582,6 +643,9 @@ func InitialEnv(app apps.Application, appDir string) (string, error) {
 }
 
 func (r *run) preSwitchHealth(ctx context.Context) (string, error) {
+	if r.static() {
+		return "static website: nothing to run before the switch (checked through Nginx after it)", nil
+	}
 	docRoot := r.release
 	if r.app.DocumentRoot == "public" {
 		docRoot += "/public"
@@ -785,7 +849,9 @@ func (e *Engine) Revert(ctx context.Context, slug, target string) (Record, error
 		return Record{}, ErrNoTarget
 	}
 	defer r.finish()
-	r.rec.Ref = app.Repository.Branch
+	if app.Repository != nil && !app.Uploaded() {
+		r.rec.Ref = app.Repository.Branch
+	}
 	r.rec.Release = &target
 	ok := r.step("switch", func() (string, error) {
 		return "current -> releases/" + target, e.FS.SymlinkAtomic("releases/"+target, r.appDir+"/current", int(r.cred.UID), r.gid)

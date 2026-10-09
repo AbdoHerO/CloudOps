@@ -19,7 +19,7 @@ import (
 // FilesHelper is the agent's own executable. Every File Manager operation runs it as
 // "cloudops-agent files-helper" with the website user's identity (never root): the agent only
 // validates, hands data over and relays the answer.
-const FilesHelper = "/usr/local/sbin/cloudops-agent"
+const FilesHelper = files.HelperBinary
 
 type filesParams struct {
 	Slug           string   `json:"slug"`

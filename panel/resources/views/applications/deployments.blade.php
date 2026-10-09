@@ -7,7 +7,7 @@
     <div class="card-head">
         <div>
             <h2>Deploy a new version</h2>
-            <p class="mt-1 text-[13px] soft">From branch <span class="mono">{{ $application->repository_branch }}</span>. It goes live only once it answers correctly; if it fails afterwards, the previous version comes back by itself.</p>
+            <p class="mt-1 text-[13px] soft">@if ($application->isUploaded())From the files in <a href="{{ route('files.index', ['application' => $application, 'area' => 'source']) }}">Website files</a>.@else From branch <span class="mono">{{ $application->repository_branch }}</span>.@endif It goes live only once it answers correctly; if it fails afterwards, the previous version comes back by itself.</p>
         </div>
     </div>
     <form method="POST" action="{{ route('deployments.store', $application) }}" class="card-pad flex flex-wrap items-center gap-x-6 gap-y-3">

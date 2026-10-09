@@ -9,6 +9,7 @@ use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Files\Areas;
 use App\Files\Transfers;
+use App\Http\Controllers\Concerns\ReceivesChunks;
 use App\Jobs\Hosting\HostingJobs;
 use App\Models\Application;
 use Illuminate\Contracts\View\View;
@@ -29,6 +30,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 final class FileController
 {
+    use ReceivesChunks;
+
     public function __construct(private readonly Agent $agent, private readonly Transfers $transfers) {}
 
     public function index(Request $request, Application $application): View
@@ -239,20 +242,7 @@ final class FileController
 
     public function uploadChunk(Request $request, Application $application, string $upload): JsonResponse
     {
-        $meta = $this->upload($application, $upload);
-        $offset = (int) $request->query('offset', '0');
-        $chunk = (int) config('cloudops.files.chunk_bytes');
-        // Streamed from the request body to the transfer file: never held in memory.
-        $in = $request->getContent(true);
-        try {
-            $received = $this->transfers->append($upload, $in, $offset, max(0, min($chunk, $meta['size'] - $offset)));
-        } catch (\InvalidArgumentException|\RuntimeException $e) {
-            return response()->json(['message' => $e->getMessage(), 'received' => max(0, $this->transfers->size($upload))], 409);
-        } finally {
-            fclose($in);
-        }
-
-        return response()->json(['received' => $received]);
+        return $this->receiveChunk($request, $this->transfers, $upload, $this->upload($application, $upload)['size']);
     }
 
     public function uploadFinish(Application $application, string $upload): JsonResponse

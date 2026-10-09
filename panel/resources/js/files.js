@@ -1,11 +1,12 @@
 // File Manager behaviour: selection, dialogs, row menus, and chunked uploads with progress.
 // Without this script the listing, navigation, editing and downloads still work, and a plain
 // form uploads small files.
+import { uploadFile, human } from './uploader.js';
+
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
 const fm = $('[data-file-manager]');
-const csrf = $('meta[name="csrf-token"]')?.content ?? '';
 
 // ---- selection ---------------------------------------------------------------------------------
 const boxes = () => $$('[data-select]', fm ?? document).filter((b) => !b.disabled);
@@ -113,35 +114,6 @@ $$('details.menu').forEach((menu) => {
 
 // ---- uploads -------------------------------------------------------------------------------------
 const list = $('[data-upload-list]');
-const human = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
-
-function post(url, body, headers = {}) {
-    return fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-TOKEN': csrf, Accept: 'application/json', ...headers }, body });
-}
-
-// XMLHttpRequest reports upload progress (fetch does not).
-function sendChunk(url, blob, onProgress) {
-    return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open('POST', url);
-        xhr.setRequestHeader('X-CSRF-TOKEN', csrf);
-        xhr.setRequestHeader('Accept', 'application/json');
-        xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-        xhr.upload.onprogress = (e) => onProgress(e.loaded);
-        xhr.onload = () => {
-            let data = {};
-            try {
-                data = JSON.parse(xhr.responseText);
-            } catch {
-                /* not JSON */
-            }
-            if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-            else reject(new Error(data.message || `the server answered ${xhr.status}`));
-        };
-        xhr.onerror = () => reject(new Error('the connection was interrupted'));
-        xhr.send(blob);
-    });
-}
 
 function row(name, size) {
     const item = document.createElement('div');
@@ -161,43 +133,15 @@ function row(name, size) {
     return { item, status, bar };
 }
 
-async function upload(file, name, ui) {
-    const max = Number(fm.dataset.max);
-    if (file.size > max) throw new Error(`larger than the ${human(max)} allowed`);
-    const form = new FormData();
-    Object.entries({ area: fm.dataset.area, dir: fm.dataset.dir, name, size: String(file.size) }).forEach(([k, v]) => form.append(k, v));
-    const startRes = await post(fm.dataset.uploadUrl, form);
-    const start = await startRes.json().catch(() => ({}));
-    if (!startRes.ok) throw new Error(start.message || 'the upload could not start');
-    const base = `${fm.dataset.uploadBase}/${start.upload}`;
-    const chunk = start.chunk_bytes || Number(fm.dataset.chunk);
-    let offset = 0;
-    ui.status.textContent = `uploading · 0 of ${human(file.size)}`;
-    while (offset < file.size) {
-        const end = Math.min(offset + chunk, file.size);
-        let attempt = 0;
-        for (;;) {
-            try {
-                const r = await sendChunk(`${base}?offset=${offset}`, file.slice(offset, end), (loaded) => {
-                    ui.bar.value = offset + loaded;
-                    ui.status.textContent = `uploading · ${human(offset + loaded)} of ${human(file.size)}`;
-                });
-                offset = r.received;
-                break;
-            } catch (err) {
-                if (++attempt >= 3) {
-                    await fetch(base, { method: 'DELETE', credentials: 'same-origin', headers: { 'X-CSRF-TOKEN': csrf, Accept: 'application/json' } }).catch(() => {});
-                    throw err;
-                }
-                await new Promise((r) => setTimeout(r, 1000 * attempt));
-            }
-        }
-    }
-    ui.status.textContent = 'saving on the server…';
-    const finish = await post(`${base}/finish`);
-    const done = await finish.json().catch(() => ({}));
-    if (!finish.ok) throw new Error(done.message || 'the file could not be saved');
-    return done;
+function upload(file, name, ui) {
+    return uploadFile(file, {
+        startUrl: fm.dataset.uploadUrl,
+        baseUrl: fm.dataset.uploadBase,
+        fields: { area: fm.dataset.area, dir: fm.dataset.dir, name },
+        maxBytes: Number(fm.dataset.max),
+        onProgress: (bytes) => (ui.bar.value = bytes),
+        onStatus: (text) => (ui.status.textContent = text),
+    });
 }
 
 async function uploadAll(files) {

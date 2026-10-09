@@ -38,6 +38,9 @@
 
     @if ($job->status === 'successful')
         <x-alert tone="ok" title="Done.">{{ $job->stage }}</x-alert>
+        @if (isset($job->result['deployment_id']))
+            <div><a class="btn btn-primary" href="{{ route('deployments.show', $job->result['deployment_id']) }}"><x-icon name="rocket" :size="16" /> Follow the deployment</a></div>
+        @endif
     @elseif ($job->status === 'failed')
         <x-alert tone="bad" title="It did not work.">Nothing was left half done: what worked before still works.</x-alert>
         @if ($job->error_detail)

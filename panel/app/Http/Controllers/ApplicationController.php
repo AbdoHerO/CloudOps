@@ -58,7 +58,7 @@ final class ApplicationController
         /** @var array{name?: ?string, slug: string, type: string, php_version: string, primary_domain: string, additional_domains?: ?string, document_root?: ?string, health_path?: ?string, repository_url: string, branch: string, database?: ?string, migrate_on_deploy?: ?string, workers?: ?string, scheduler?: ?string, environment?: ?string} $data */
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:80'],
-            'slug' => ['required', 'string', 'regex:/^[a-z][a-z0-9-]{1,24}[a-z0-9]$/'],
+            'slug' => ['required', 'string', 'regex:/^[a-z][a-z0-9-]{1,24}[a-z0-9]$/', 'not_in:create,import'],
             'type' => ['required', 'in:laravel,php'],
             'php_version' => ['required', 'in:8.3'],
             'primary_domain' => ['required', 'string', 'max:253', 'regex:'.self::HOSTNAME],

@@ -11,6 +11,7 @@ use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DomainController;
 use App\Http\Controllers\EnvironmentController;
 use App\Http\Controllers\FileController;
+use App\Http\Controllers\ImportController;
 use App\Http\Controllers\JobController;
 use App\Http\Controllers\LogController;
 use App\Http\Controllers\SettingsController;
@@ -52,6 +53,17 @@ Route::middleware('auth')->group(function (): void {
 
     Route::get('/applications', [ApplicationController::class, 'index'])->name('applications.index');
     Route::get('/applications/create', [ApplicationController::class, 'create'])->name('applications.create');
+
+    // Create a website from a ZIP (M6).
+    Route::prefix('/applications/import')->name('import.')->group(function (): void {
+        Route::get('/', [ImportController::class, 'create'])->name('create');
+        Route::post('/uploads', [ImportController::class, 'uploadStart'])->name('uploads.start');
+        Route::post('/uploads/{upload}', [ImportController::class, 'uploadChunk'])->name('uploads.chunk');
+        Route::post('/uploads/{upload}/finish', [ImportController::class, 'uploadFinish'])->name('uploads.finish');
+        Route::delete('/uploads/{upload}', [ImportController::class, 'uploadCancel'])->name('uploads.cancel');
+        Route::get('/{upload}', [ImportController::class, 'review'])->name('review');
+        Route::post('/{upload}', [ImportController::class, 'store'])->name('store');
+    });
     Route::post('/applications', [ApplicationController::class, 'store'])->name('applications.store');
     Route::get('/applications/{application:slug}', [ApplicationController::class, 'show'])->name('applications.show');
     Route::delete('/applications/{application:slug}', [ApplicationController::class, 'destroy'])->name('applications.destroy');

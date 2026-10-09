@@ -10,6 +10,10 @@ import (
 	"regexp"
 )
 
+// HelperBinary is the agent's own executable, run as "cloudops-agent files-helper" with a
+// website user's identity for every File Manager operation and every upload deployment.
+const HelperBinary = "/usr/local/sbin/cloudops-agent"
+
 // Request is what the agent sends the helper: one JSON line on stdin. For write and upload the
 // file's bytes follow that line on stdin.
 type Request struct {
@@ -41,18 +45,26 @@ type Request struct {
 	Limits Limits `json:"limits"`
 }
 
-// Ops the helper implements.
+// Ops the helper implements for the File Manager (each is offered as filesystem.<op>).
 var Ops = map[string]bool{
 	"list": true, "stat": true, "read": true, "write": true, "upload": true, "mkdir": true, "rename": true,
 	"move": true, "copy": true, "delete": true, "search": true, "archive": true, "extract": true, "download": true,
+	"detect": true,
 }
+
+// InternalOps are run by the agent itself and never offered as operations: publish copies an
+// upload website's source folder into a new release during its deployment.
+var InternalOps = map[string]bool{"publish": true}
 
 var slugRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,24}[a-z0-9]$`)
 
 // Validate checks a request before anything is opened.
 func (r *Request) Validate() *Error {
-	if !Ops[r.Op] {
+	if !Ops[r.Op] && !InternalOps[r.Op] {
 		return errf(CodeInvalid, "unknown operation %q", r.Op)
+	}
+	if r.Op == "publish" && r.Area != AreaSource {
+		return errf(CodeInvalid, "publish copies the source area")
 	}
 	if !slugRe.MatchString(r.Slug) {
 		return errf(CodeInvalid, "invalid website name")
@@ -68,7 +80,7 @@ func (r *Request) Validate() *Error {
 		return errf(CodeInvalid, "unknown area %q", r.Area)
 	}
 	switch r.Op {
-	case "list", "stat", "read", "download", "search":
+	case "list", "stat", "read", "download", "search", "detect", "publish":
 	default:
 		if ReadOnly(r.Area) {
 			return errf(CodeDenied, "the %s area is read-only", r.Area)

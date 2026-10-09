@@ -260,6 +260,9 @@ func (d *Deps) appGitCheck(ctx context.Context, call Call) (any, *protocol.Error
 	if perr != nil {
 		return nil, perr
 	}
+	if a.Repository == nil {
+		return nil, fail(protocol.CodePreconditionFailed, "this website is deployed from its uploaded files, not from a Git repository")
+	}
 	out, err := d.Deploy.AsApp(ctx, a, d.appDir(p.Slug), 45*time.Second, "/usr/bin/git",
 		"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always",
 		"ls-remote", "--heads", "--", a.Repository.URL, a.Repository.Branch)
