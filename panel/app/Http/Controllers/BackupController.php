@@ -63,6 +63,27 @@ final class BackupController
         ]);
         RunBackupTask::dispatch($run->id);
 
-        return back()->with('status', "Restore of {$data['backup_id']} queued.");
+        return back()->with('status', "Restore of {$data['backup_id']} queued: a safety backup of the current state is taken first.");
+    }
+
+    public function destroy(Request $request, Application $application, Agent $agent): RedirectResponse
+    {
+        /** @var array{backup_id: string, confirm_delete: string} $data */
+        $data = $request->validate([
+            'backup_id' => ['required', 'string', 'regex:/^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$/'],
+            'confirm_delete' => ['required', 'string'],
+        ]);
+        if ($data['confirm_delete'] !== $application->slug) {
+            return back()->withErrors(['confirm_delete' => 'Type the website identifier exactly to delete the backup.']);
+        }
+        try {
+            $agent->deleteBackup($application->slug, $data['backup_id'], $application->slug);
+        } catch (AgentError $e) {
+            return back()->withErrors(['backup' => ucfirst($e->getMessage())]);
+        } catch (AgentException $e) {
+            return back()->withErrors(['backup' => $e->getMessage()]);
+        }
+
+        return back()->with('status', "Backup {$data['backup_id']} deleted.");
     }
 }

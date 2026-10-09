@@ -338,14 +338,23 @@ class Agent
     }
 
     /**
-     * backup.restore: replaces the application's database and shared/ with the backup's.
+     * backup.restore: replaces the application's database and shared/ with the backup's, after a
+     * safety backup of the current state (put back by itself if the restore fails).
      *
-     * @return array{restored: bool, database: bool, files: bool}
+     * @return array{restored: bool, database: bool, files: bool, safety_backup?: string}
      */
     public function restoreBackup(string $slug, string $backupId, string $confirm): array
     {
-        /** @var array{restored: bool, database: bool, files: bool} */
+        /** @var array{restored: bool, database: bool, files: bool, safety_backup?: string} */
         return $this->run('backup.restore', ['slug' => $slug, 'backup_id' => $backupId, 'confirm' => $confirm]);
+    }
+
+    /**
+     * backup.delete: removes one backup (the confirmation repeats the slug).
+     */
+    public function deleteBackup(string $slug, string $backupId, string $confirm): void
+    {
+        $this->run('backup.delete', ['slug' => $slug, 'backup_id' => $backupId, 'confirm' => $confirm]);
     }
 
     /**

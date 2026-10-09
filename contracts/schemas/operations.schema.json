@@ -451,7 +451,8 @@
       "properties": {
         "restored": { "type": "boolean" },
         "database": { "type": "boolean" },
-        "files": { "type": "boolean" }
+        "files": { "type": "boolean" },
+        "safety_backup": { "description": "The backup of the state before the restore, taken first.", "$ref": "common.schema.json#/$defs/releaseId" }
       }
     },
 
@@ -956,6 +957,25 @@
         "database": { "type": "boolean" },
         "exposed_secrets": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 255 } },
         "notes": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 300 } }
+      }
+    },
+    "backup.delete.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "backup_id", "confirm"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "backup_id": { "$ref": "common.schema.json#/$defs/releaseId" },
+        "confirm": { "$ref": "common.schema.json#/$defs/confirmation" }
+      }
+    },
+    "backup.delete.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deleted", "backup_id"],
+      "properties": {
+        "deleted": { "type": "boolean" },
+        "backup_id": { "$ref": "common.schema.json#/$defs/releaseId" }
       }
     }
   }

@@ -48,7 +48,8 @@ final class RunBackupTask implements ShouldQueue
             } else {
                 $r = $agent->restoreBackup($slug, (string) $run->backup_id, $slug);
                 $run->update(['status' => 'successful', 'finished_at' => now(),
-                    'message' => 'restored: '.implode(' and ', array_keys(array_filter(['database' => $r['database'], 'files' => $r['files']])))]);
+                    'message' => 'restored: '.implode(' and ', array_keys(array_filter(['database' => $r['database'], 'files' => $r['files']])))
+                        .(isset($r['safety_backup']) ? "; the state before was saved first as backup {$r['safety_backup']}" : '')]);
             }
         } catch (AgentError $e) {
             $run->update(['status' => 'failed', 'finished_at' => now(), 'message' => mb_substr("{$e->errorCode}: {$e->getMessage()}", 0, 500)]);

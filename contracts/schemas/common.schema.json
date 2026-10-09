@@ -466,6 +466,11 @@
             "local",
             "off-server"
           ]
+        },
+        "label": {
+          "description": "Why it was taken when nobody asked: safety (before a restore).",
+          "type": "string",
+          "enum": ["safety"]
         }
       }
     },

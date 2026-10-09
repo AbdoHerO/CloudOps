@@ -175,6 +175,19 @@ echo "== Retention =="
 for _ in 1 2 3 4 5 6 7; do call backup.run "{\"slug\":\"$SLUG\"}" >/dev/null; done
 check "seven backups are kept" test "$(call backup.list "{\"slug\":\"$SLUG\"}" | jget 'len(d["result"]["backups"])')" = 7
 
+echo "== Safety backup before a restore; delete (M11) =="
+OLDEST=$(call backup.list "{\"slug\":\"$SLUG\"}" | jget 'd["result"]["backups"][-1]["id"]')
+RS=$(call backup.restore "{\"slug\":\"$SLUG\",\"backup_id\":\"$OLDEST\",\"confirm\":\"$SLUG\"}")
+SAFETY=$(jget 'd["result"].get("safety_backup","")' <<<"$RS")
+check "restoring the oldest backup takes a safety backup first" bash -c "[[ -n '$SAFETY' ]]"
+LIST=$(call backup.list "{\"slug\":\"$SLUG\"}")
+check "  ... listed with the label safety" test "$(jget "[b.get('label','') for b in d['result']['backups'] if b['id']=='$SAFETY'][0]" <<<"$LIST")" = safety
+check "  ... and retention did not remove the backup being restored" test "$(jget "len([b for b in d['result']['backups'] if b['id']=='$OLDEST'])" <<<"$LIST")" = 1
+check "a backup is deleted with the slug as confirmation" test "$(call backup.delete "{\"slug\":\"$SLUG\",\"backup_id\":\"$SAFETY\",\"confirm\":\"$SLUG\"}" | jget 'd["result"]["deleted"]')" = True
+check "  ... it is gone from the list and the disk" bash -c "[[ ! -d $BK/$SAFETY ]] && [[ \$(setpriv --reuid=cloudops --regid=cloudops --init-groups $AGENT call backup.list '{\"slug\":\"$SLUG\"}' | grep -c $SAFETY) == 0 ]]"
+check "deleting it again: not_found" test "$(call backup.delete "{\"slug\":\"$SLUG\",\"backup_id\":\"$SAFETY\",\"confirm\":\"$SLUG\"}" | code)" = not_found
+check "a wrong confirmation is refused" test "$(call backup.delete "{\"slug\":\"$SLUG\",\"backup_id\":\"$OLDEST\",\"confirm\":\"x\"}" | code)" = invalid_params
+
 echo
 echo "Backup integration: $PASSED passed, $FAILED failed"
 ((FAILED == 0))

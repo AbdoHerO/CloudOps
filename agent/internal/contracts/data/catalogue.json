@@ -163,7 +163,7 @@
     },
     {
       "name": "backup.restore",
-      "summary": "Restore a backup over the application's database and shared/ directory. Requires confirm == slug.",
+      "summary": "Restore a backup over the application's database and shared/ directory. Requires confirm == slug. A safety backup of the current state is taken first (label safety, never pruned during the restore); if the restore fails half way, it is put back at once (phase 21).",
       "phase": 11, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 1800, "secret_params": [], "idempotency": "Restoring the same backup twice gives the same state."
     },
@@ -304,6 +304,12 @@
       "summary": "Look at a folder of a website area (after an upload, before the first deployment): Laravel, PHP or static, document root, composer.json requirements, package.json, .env.example and whether it uses MySQL. Reads names and two small text files only.",
       "phase": 16, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 30, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "backup.delete",
+      "summary": "Delete one backup of an application (its directory under /var/lib/cloudops/backups). The confirmation repeats the slug.",
+      "phase": 21, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 120, "secret_params": [], "idempotency": "Not idempotent: a second call finds no backup (not_found)."
     }
   ]
 }

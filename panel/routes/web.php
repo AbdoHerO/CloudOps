@@ -119,4 +119,5 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/applications/{application:slug}/backups', [BackupController::class, 'index'])->name('backups.index');
     Route::post('/applications/{application:slug}/backups', [BackupController::class, 'store'])->name('backups.store');
     Route::post('/applications/{application:slug}/backups/restore', [BackupController::class, 'restore'])->name('backups.restore');
+    Route::delete('/applications/{application:slug}/backups', [BackupController::class, 'destroy'])->name('backups.destroy');
 });

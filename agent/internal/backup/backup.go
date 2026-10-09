@@ -45,6 +45,7 @@ var (
 	ErrCorrupt   = errors.New("backup: a part does not match its checksum")
 	ErrNoDB      = errors.New("backup: the backup holds a database but the application has none")
 	ErrMoveFiles = errors.New("backup: shared/ could not be swapped")
+	ErrSafety    = errors.New("backup: the safety backup before the restore failed; nothing was restored")
 )
 
 // Database dumps and imports an application database (mysql.Admin).
@@ -72,6 +73,9 @@ type Manifest struct {
 	Release      *string `json:"release"`
 	Database     *Part   `json:"database"`
 	Files        *Part   `json:"files"`
+	// Label says why a backup was taken when it was not asked for: "safety" for the backup a
+	// restore takes first.
+	Label string `json:"label,omitempty"`
 }
 
 // Summary is a backup as the contracts describe it.
@@ -84,6 +88,7 @@ type Summary struct {
 	SizeBytes int64  `json:"size_bytes"`
 	SHA256    string `json:"sha256"`
 	Location  string `json:"location"`
+	Label     string `json:"label,omitempty"`
 }
 
 // Engine runs backups.
@@ -135,6 +140,11 @@ func create(path string) (*os.File, error) {
 
 // Run takes a backup of the application.
 func (e *Engine) Run(ctx context.Context, a apps.Application) (Summary, error) {
+	return e.run(ctx, a, "", "")
+}
+
+// run takes a backup with a label; the retention that follows never removes keep.
+func (e *Engine) run(ctx context.Context, a apps.Application, label, keep string) (Summary, error) {
 	if !apps.SlugRe.MatchString(a.Slug) {
 		return Summary{}, errors.New("backup: invalid slug")
 	}
@@ -154,7 +164,7 @@ func (e *Engine) Run(ctx context.Context, a apps.Application) (Summary, error) {
 		}
 	}()
 	m := Manifest{Format: 1, ID: id, Slug: a.Slug, CreatedAt: time.Now().UTC().Format(time.RFC3339),
-		AgentVersion: e.Version, Release: a.CurrentRelease}
+		AgentVersion: e.Version, Release: a.CurrentRelease, Label: label}
 
 	if a.Database != nil {
 		part, err := e.dumpDatabase(ctx, dir, a.Database.Name)
@@ -177,7 +187,7 @@ func (e *Engine) Run(ctx context.Context, a apps.Application) (Summary, error) {
 		return Summary{}, err
 	}
 	ok = true
-	e.prune(a.Slug)
+	e.prune(a.Slug, keep)
 	sum := summarize(m, b)
 	if err := e.destination().Ship(ctx, a.Slug, id, dir); err != nil {
 		return sum, fmt.Errorf("backup: kept on the server, but copying it to %s failed: %w", e.destination().Kind(), err)
@@ -251,7 +261,7 @@ func summarize(m Manifest, manifestJSON []byte) Summary {
 		size += m.Files.Size
 	}
 	return Summary{ID: m.ID, Slug: m.Slug, CreatedAt: m.CreatedAt, Database: m.Database != nil, Files: m.Files != nil,
-		SizeBytes: size, SHA256: hex.EncodeToString(sum[:]), Location: "local"}
+		SizeBytes: size, SHA256: hex.EncodeToString(sum[:]), Location: "local", Label: m.Label}
 }
 
 func (e *Engine) newID(slug string) string {
@@ -316,16 +326,25 @@ func bytesTrimNL(b []byte) []byte {
 	return b
 }
 
-func (e *Engine) prune(slug string) {
+// prune keeps the Keep newest backups; keep (a backup being restored) is never removed.
+func (e *Engine) prune(slug, keep string) {
 	list, err := e.List(slug)
 	if err != nil {
 		return
 	}
 	for i, s := range list {
-		if i >= Keep {
+		if i >= Keep && s.ID != keep {
 			_ = e.FS.RemoveAll(e.dir(slug, s.ID))
 		}
 	}
+}
+
+// Delete removes one backup of an application.
+func (e *Engine) Delete(slug, id string) error {
+	if _, _, err := e.manifest(slug, id); err != nil {
+		return err
+	}
+	return e.FS.RemoveAll(e.dir(slug, id))
 }
 
 func verify(path, want string) error {
@@ -344,8 +363,61 @@ func verify(path, want string) error {
 	return nil
 }
 
+// SafeRestore is a restore with a way back: every part of the backup is verified, then a safety
+// backup of the current state is taken (label "safety"), then the backup is restored. When the
+// restore fails half way, the safety backup is restored at once, so the website is as it was
+// before. Retention never removes the backup being restored meanwhile.
+func (e *Engine) SafeRestore(ctx context.Context, a apps.Application, id string) (r RestoreResult, err error) {
+	if err := e.Check(a, id); err != nil {
+		return r, err
+	}
+	safety, err := e.run(ctx, a, "safety", id)
+	if err != nil {
+		return r, fmt.Errorf("%w: %v", ErrSafety, err)
+	}
+	r.Safety = safety.ID
+	r.Database, r.Files, err = e.Restore(ctx, a, id)
+	if err == nil {
+		return r, nil
+	}
+	if _, _, back := e.Restore(ctx, a, safety.ID); back != nil {
+		return r, fmt.Errorf("%w (and putting the safety backup %s back failed too: %v)", err, safety.ID, back)
+	}
+	r.RolledBack = true
+	return r, err
+}
+
+// RestoreResult is what SafeRestore did.
+type RestoreResult struct {
+	Database, Files bool
+	Safety          string // the safety backup taken first
+	RolledBack      bool   // the restore failed and the safety backup was put back
+}
+
+// Check verifies a backup without changing anything: its manifest, every part's checksum, and
+// that the application has the database it holds.
+func (e *Engine) Check(a apps.Application, id string) error {
+	m, _, err := e.manifest(a.Slug, id)
+	if err != nil {
+		return err
+	}
+	dir := e.dir(a.Slug, id)
+	for _, p := range []*Part{m.Database, m.Files} {
+		if p == nil {
+			continue
+		}
+		if err := verify(dir+"/"+p.File, p.SHA256); err != nil {
+			return err
+		}
+	}
+	if m.Database != nil && (a.Database == nil || a.Database.Name != m.Database.Database) {
+		return ErrNoDB
+	}
+	return nil
+}
+
 // Restore puts a backup back over the application's database and shared/ directory. Every part
-// is verified first; nothing is changed when one does not match.
+// is verified first; nothing is changed when one does not match. SafeRestore wraps it.
 func (e *Engine) Restore(ctx context.Context, a apps.Application, id string) (db, files bool, err error) {
 	m, _, err := e.manifest(a.Slug, id)
 	if err != nil {

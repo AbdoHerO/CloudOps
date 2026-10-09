@@ -19,6 +19,8 @@ func backupError(err error) *protocol.Error {
 		return fail(protocol.CodePreconditionFailed, "the backup holds a database: create the application's database first (db.create)")
 	case errors.Is(err, mysql.ErrDenied):
 		return fail(protocol.CodePreconditionFailed, "cloudops_admin is missing or lacks privileges (scripts/setup-mysql.sh)")
+	case errors.Is(err, backup.ErrSafety):
+		return fail(protocol.CodeOperationFailed, "the safety backup of the current state could not be taken, so nothing was restored")
 	}
 	return fail(protocol.CodeOperationFailed, "the backup operation failed")
 }
@@ -82,12 +84,43 @@ func (d *Deps) backupRestore(ctx context.Context, call Call) (any, *protocol.Err
 		return nil, perr
 	}
 	defer unlock()
-	db, files, err := d.Backups.Restore(ctx, a, p.BackupID)
+	r, err := d.Backups.SafeRestore(ctx, a, p.BackupID)
 	if err != nil {
+		if r.RolledBack {
+			_, _ = d.refreshApp(ctx, a)
+			return nil, fail(protocol.CodeOperationFailed, "the restore failed half way; the website was put back as it was before (safety backup "+r.Safety+")")
+		}
 		return nil, backupError(err)
 	}
 	if _, err := d.refreshApp(ctx, a); err != nil {
 		return nil, fail(protocol.CodeOperationFailed, "the backup was restored but the configuration cache could not be refreshed")
 	}
-	return map[string]any{"restored": true, "database": db, "files": files}, nil
+	return map[string]any{"restored": true, "database": r.Database, "files": r.Files, "safety_backup": r.Safety}, nil
+}
+
+// backupDelete removes one backup. The confirmation repeats the slug.
+func (d *Deps) backupDelete(_ context.Context, call Call) (any, *protocol.Error) {
+	var p struct {
+		Slug     string `json:"slug"`
+		BackupID string `json:"backup_id"`
+		Confirm  string `json:"confirm"`
+	}
+	if err := decode(call.Params, &p); err != nil {
+		return nil, err
+	}
+	if p.Confirm != p.Slug {
+		return nil, fail(protocol.CodeInvalidParams, "confirm must repeat the exact slug")
+	}
+	if _, perr := d.getApp(p.Slug); perr != nil {
+		return nil, perr
+	}
+	unlock, perr := d.lockApp(p.Slug)
+	if perr != nil {
+		return nil, perr
+	}
+	defer unlock()
+	if err := d.Backups.Delete(p.Slug, p.BackupID); err != nil {
+		return nil, backupError(err)
+	}
+	return map[string]any{"deleted": true, "backup_id": p.BackupID}, nil
 }

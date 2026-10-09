@@ -71,11 +71,28 @@ it('restores only with the typed name, through the queue', function () {
     $this->from('/applications/shop')->post('/applications/shop/backups/restore', ['backup_id' => '20261008T030000Z', 'confirm_restore' => 'shop'])
         ->assertSessionHas('status');
     $run = BackupRun::query()->sole();
-    $this->agent->answer('backup.restore', ['restored' => true, 'database' => true, 'files' => true]);
+    $this->agent->answer('backup.restore', ['restored' => true, 'database' => true, 'files' => true, 'safety_backup' => '20261009T040000Z']);
     (new RunBackupTask($run->id))->handle($this->agent);
 
     expect($this->agent->calls[0])->toBe(['op' => 'backup.restore', 'params' => ['slug' => 'shop', 'backup_id' => '20261008T030000Z', 'confirm' => 'shop']])
-        ->and($run->refresh()->status)->toBe('successful');
+        ->and($run->refresh()->status)->toBe('successful')
+        ->and($run->message)->toContain('saved first as backup 20261009T040000Z');
+});
+
+it('deletes a backup only with the typed name', function () {
+    $this->actingAs(User::factory()->create());
+    $this->from('/applications/shop/backups')->delete('/applications/shop/backups', ['backup_id' => '20261008T030000Z', 'confirm_delete' => 'nope'])
+        ->assertSessionHasErrors('confirm_delete');
+    $this->from('/applications/shop/backups')->delete('/applications/shop/backups', ['backup_id' => '../../etc', 'confirm_delete' => 'shop'])
+        ->assertSessionHasErrors('backup_id');
+    expect($this->agent->calls)->toBe([]);
+    $this->agent->answer('backup.delete', ['deleted' => true, 'backup_id' => '20261008T030000Z'])
+        ->answer('backup.delete', new AgentError('not_found', 'no such backup of this application'));
+    $this->from('/applications/shop/backups')->delete('/applications/shop/backups', ['backup_id' => '20261008T030000Z', 'confirm_delete' => 'shop'])
+        ->assertSessionHas('status', 'Backup 20261008T030000Z deleted.');
+    $this->from('/applications/shop/backups')->delete('/applications/shop/backups', ['backup_id' => '20261008T030000Z', 'confirm_delete' => 'shop'])
+        ->assertSessionHasErrors('backup');
+    expect($this->agent->calls[0])->toBe(['op' => 'backup.delete', 'params' => ['slug' => 'shop', 'backup_id' => '20261008T030000Z', 'confirm' => 'shop']]);
 });
 
 it('records a failed backup with the agent refusal and never runs a task twice', function () {

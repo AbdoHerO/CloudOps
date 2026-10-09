@@ -60,6 +60,7 @@ const SAMPLES = [
     'filesystem.archive' => ['slug' => 'shop', 'area' => 'source', 'paths' => ['app'], 'to' => 'backup.zip'],
     'filesystem.extract' => ['slug' => 'shop', 'area' => 'source', 'path' => 'site.zip', 'to' => 'site', 'overwrite' => false, 'strip_root' => true, 'parents' => true],
     'filesystem.detect' => ['slug' => 'shop', 'area' => 'source', 'path' => ''],
+    'backup.delete' => ['slug' => 'shop', 'backup_id' => '20261008T120000Z', 'confirm' => 'shop'],
 ];
 
 it('accepts an upload website without a repository and a Git website only with one', function () {

@@ -7,6 +7,7 @@ use App\Models\HostingJob;
 use App\Models\Server;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Tests\Support\RecordingAgent;
 
 uses(RefreshDatabase::class);
@@ -142,7 +143,7 @@ it('renders every page for visual review', function () {
         'params' => ['hostname' => 'www.myshop.example'], 'requested_by' => "user:{$user->id}", 'started_at' => now()->subMinutes(5), 'finished_at' => now()->subMinutes(5)->addSeconds(3)]);
 
     $importId = str_repeat('ab', 16);
-    \Illuminate\Support\Facades\Cache::put("import.{$importId}", ['user' => $user->id, 'name' => 'shop-main.zip', 'size' => 2457600, 'inspection' => [
+    Cache::put("import.{$importId}", ['user' => $user->id, 'name' => 'shop-main.zip', 'size' => 2457600, 'inspection' => [
         'type' => 'laravel', 'document_root' => 'public', 'root' => 'shop-main', 'php' => '^8.2', 'framework' => '^12.0', 'name' => 'shop',
         'composer' => true, 'package_json' => true, 'env_example' => true, 'database' => true, 'exposed_secrets' => ['.env'], 'entries' => 1342, 'bytes' => 9876543,
         'notes' => ['node_modules/ is included: it is rebuilt on the server anyway, a smaller ZIP without it uploads faster.'],
