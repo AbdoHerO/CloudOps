@@ -9,6 +9,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -295,15 +297,19 @@ func TestEveryRequestIsAudited(t *testing.T) {
 	if len(lines) != 3 {
 		t.Fatalf("want 3 audit lines, got %d:\n%s", len(lines), b)
 	}
-	want := []struct{ outcome, code string }{{"ok", ""}, {"error", "unknown_operation"}, {"error", "unauthorized"}}
-	for i, line := range lines {
+	// Each line is written once its request is answered, so lines of back-to-back connections
+	// may land in either order: compare them as a set.
+	got := make([]string, 0, len(lines))
+	for _, line := range lines {
 		var e audit.Entry
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			t.Fatal(err)
 		}
-		if e.Outcome != want[i].outcome || e.ErrorCode != want[i].code {
-			t.Errorf("line %d: %s/%s, want %s/%s", i, e.Outcome, e.ErrorCode, want[i].outcome, want[i].code)
-		}
+		got = append(got, e.Outcome+"/"+e.ErrorCode)
+	}
+	sort.Strings(got)
+	if want := []string{"error/unauthorized", "error/unknown_operation", "ok/"}; !slices.Equal(got, want) {
+		t.Errorf("audit outcomes %v, want %v", got, want)
 	}
 	fi, err := os.Stat(h.auditLog)
 	if err != nil || fi.Mode().Perm() != 0o600 {
