@@ -15,13 +15,16 @@ use Throwable;
  */
 final class Activity
 {
-    public static function log(string $action, string $summary, ?Application $application = null, string $outcome = 'ok'): void
+    /**
+     * @param  ?int  $account  the hosting account, for an action on no website (a managed domain)
+     */
+    public static function log(string $action, string $summary, ?Application $application = null, string $outcome = 'ok', ?int $account = null): void
     {
         try {
             $actor = Actor::current();
             ActivityEntry::query()->create([
                 'application_id' => $application?->id,
-                'hosting_account_id' => $application?->hosting_account_id,
+                'hosting_account_id' => $application->hosting_account_id ?? $account,
                 'website' => $application?->slug,
                 'user_id' => str_starts_with($actor, 'user:') ? (int) substr($actor, 5) : null,
                 'actor' => mb_substr($actor, 0, 128),

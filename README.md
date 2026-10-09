@@ -11,6 +11,12 @@ installation, Docker, Jenkins, Cloudflare zones) is CloudForge, the owner's exis
 > **V1 acceptance: 26 of 26 items pass ([docs/V1-ACCEPTANCE.md](docs/V1-ACCEPTANCE.md)); `https://abdocloud.com` is served by CloudOps.**
 > **The panel is online at https://panel.abdocloud.com behind Cloudflare Access, owner account created in the browser ([docs/PANEL-ACCESS.md](docs/PANEL-ACCESS.md)).**
 > **Hosting workflow (create → domains → deploy → rollback → delete): H1–H25, 123/123 ([docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md)); certificates: [docs/CERTIFICATES.md](docs/CERTIFICATES.md).**
+> **Hosting platform (master plan M4–M12, 2026-10-09).** In code and tested in CI:
+> - independent managed domains with zone-only Cloudflare DNS ([docs/MULTI-DOMAIN.md](docs/MULTI-DOMAIN.md));
+> - a browser File Manager ([docs/FILE-MANAGER.md](docs/FILE-MANAGER.md));
+> - websites from a ZIP, hosting jobs, the redesigned panel, a plain-language audit log, hosting
+>   accounts with roles, and safe restores ([docs/HOSTING-PLATFORM.md](docs/HOSTING-PLATFORM.md));
+> - the security model in [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
 > The agent (Go) and the panel (Laravel, sign-in with mandatory 2FA) provision applications,
 > deploy Laravel applications from Git with automatic rollback and signed webhooks, and manage
 > their MySQL databases, queue workers and scheduler, with logs, health checks and local backups
@@ -40,6 +46,10 @@ The documents below are the source of truth for the project.
 | [docs/CERTIFICATES.md](docs/CERTIFICATES.md) | **HTTPS**: managed domains, wildcard and per-hostname certificates, automatic HTTPS for new hostnames, automatic renewal, rollback on a refused certificate, logs and monitoring |
 | [docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md) | **How hosting works**: what happens when an application is created for a domain and deployed; domains, DNS, PHP-FPM, Nginx, MySQL, environment, deployment, rollback, workers, scheduler, logs, backups, capacity, deletion, security, HTTPS later, production checklist |
 | [docs/V1-ACCEPTANCE.md](docs/V1-ACCEPTANCE.md) | The V1 acceptance test (26 items) and its results on the server |
+| [docs/HOSTING-PLATFORM.md](docs/HOSTING-PLATFORM.md) | **The hosting platform (M4–M12)**: design system, hosting jobs, websites from a ZIP, audit log, hosting accounts, managed domains, backups |
+| [docs/FILE-MANAGER.md](docs/FILE-MANAGER.md) | The File Manager: areas, operations, the sandbox, limits, tests |
+| [docs/MULTI-DOMAIN.md](docs/MULTI-DOMAIN.md) | Independent managed domains: onboarding, states, Cloudflare DNS with one zone-only token per domain, addresses, isolation |
+| [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md) | **The security model**: root boundary, application, people and domain isolation, filesystem sandbox, archives, Cloudflare credentials, secrets |
 | [docs/HARDENING-CHECKLIST.md](docs/HARDENING-CHECKLIST.md) | Phase 13 checklist and the security properties, each with its evidence |
 | [docs/04-roadmap.md](docs/04-roadmap.md) | **The approved phase plan**: Phases 0–13, milestones M1–M3, exit criteria, what comes after V1, the CloudForge track |
 | [docs/05-cloudforge-integration.md](docs/05-cloudforge-integration.md) | What CloudForge does, the ownership boundary, interfaces, lifecycle, failure scenarios |

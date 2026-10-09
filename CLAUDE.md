@@ -69,6 +69,18 @@ Cloudflare Access (`docs/PANEL-ACCESS.md`). The owner authorised the hosting-pla
 worked autonomously on the CloudOps server, including the removal of test applications; the
 production server keeps no test fixture (suites run through `agent/test/run-server-suites.sh`).
 
+Master plan, end of 2026-10-09:
+
+- **Done in code, tested in CI:** M4–M12.
+- **Running on the server:** agent 0.12.0 and the panel up to M8/M11. Agent 0.13 and the panel
+  migrations for M9 (audit log), M10 (hosting accounts) and M4 (managed domains) are built but
+  not installed: production installs wait for the owner's go-ahead.
+- **Security model:** `docs/SECURITY-MODEL.md`. **Domains:** `docs/MULTI-DOMAIN.md`.
+  **Hosting features:** `docs/HOSTING-PLATFORM.md`, `docs/FILE-MANAGER.md`.
+- Every route about one website or domain goes through `AuthorizeWebsite`; a new route must be
+  added to its ability map (closed otherwise). Every new agent operation needs a catalogue entry,
+  schemas, an embedded-copy refresh and a sample in `panel/tests/Unit/ContractTest.php`.
+
 Earlier status (2026-10-08):
 
 Phases 0–7, 9 and 10 done, Phases 8, 11 and 13 partly, Phase 12 blocked (2026-10-08); V1

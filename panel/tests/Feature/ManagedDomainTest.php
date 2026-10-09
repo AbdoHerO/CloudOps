@@ -70,7 +70,8 @@ it('adds an independent domain to the hosting account, and refuses overlaps', fu
     $this->post('/domains', ['name' => 'myshop.com'])->assertRedirect('/domains/myshop.com');
     $domain = Domain::query()->where('name', 'myshop.com')->sole();
     expect($domain->hosting_account_id)->toBe($this->account->id)->and($domain->status)->toBe('pending');
-    expect(ActivityEntry::query()->where('action', 'domain.create')->value('summary'))->toBe('Added the managed domain myshop.com');
+    expect(ActivityEntry::query()->where('action', 'domain.create')->value('summary'))->toBe('Added the managed domain myshop.com')
+        ->and(ActivityEntry::query()->where('action', 'domain.create')->value('hosting_account_id'))->toBe($this->account->id); // the account's history
 
     $this->post('/domains', ['name' => 'myshop.com'])->assertSessionHasErrors(['name' => 'myshop.com is already managed on this server.']);
     $this->post('/domains', ['name' => 'shop.myshop.com'])->assertSessionHasErrors(['name' => 'shop.myshop.com is under myshop.com, already managed: add it as a hostname of myshop.com.']);

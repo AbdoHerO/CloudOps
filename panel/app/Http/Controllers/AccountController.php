@@ -36,8 +36,8 @@ final class AccountController
         /** @var array{name: string} $data */
         $data = $request->validate(['name' => ['required', 'string', 'max:100', 'unique:hosting_accounts,name']],
             ['name.unique' => 'An account already has this name.']);
-        HostingAccount::query()->create(['name' => trim($data['name'])]);
-        Activity::log('account.create', "Created the hosting account {$data['name']}");
+        $account = HostingAccount::query()->create(['name' => trim($data['name'])]);
+        Activity::log('account.create', "Created the hosting account {$data['name']}", account: $account->id);
 
         return back()->with('status', "Account {$data['name']} created. Add its members below.");
     }
@@ -55,7 +55,7 @@ final class AccountController
         }
         $account->users()->syncWithoutDetaching([$user->id => ['role' => $data['role']]]);
         $account->users()->updateExistingPivot($user->id, ['role' => $data['role']]);
-        Activity::log('account.member', "Gave {$user->email} the role ".HostingAccount::ROLES[$data['role']]." in {$account->name}");
+        Activity::log('account.member', "Gave {$user->email} the role ".HostingAccount::ROLES[$data['role']]." in {$account->name}", account: $account->id);
 
         return back()->with('status', "{$user->name} is now ".strtolower(HostingAccount::ROLES[$data['role']])." of {$account->name}.");
     }
@@ -63,7 +63,7 @@ final class AccountController
     public function removeMember(HostingAccount $account, User $user): RedirectResponse
     {
         $account->users()->detach($user->id);
-        Activity::log('account.member', "Removed {$user->email} from {$account->name}");
+        Activity::log('account.member', "Removed {$user->email} from {$account->name}", account: $account->id);
 
         return back()->with('status', "{$user->name} no longer belongs to {$account->name}.");
     }

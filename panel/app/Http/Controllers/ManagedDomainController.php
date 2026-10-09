@@ -72,7 +72,7 @@ final class ManagedDomainController
             return back()->withInput()->withErrors(['name' => "Websites of another hosting account already use addresses under {$name}."]);
         }
         $domain = Domain::query()->create(['hosting_account_id' => $account->id, 'name' => $name, 'status' => 'pending']);
-        Activity::log('domain.create', "Added the managed domain {$name}");
+        Activity::log('domain.create', "Added the managed domain {$name}", account: $domain->hosting_account_id);
 
         return redirect()->route('managed.show', $domain)->with('status', "{$name} added. Follow the steps below to put it online.");
     }
@@ -129,7 +129,7 @@ final class ManagedDomainController
             unset($token);
         }
         $domain->update(['dns_connected' => true]);
-        Activity::log('domain.dns', "Connected Cloudflare DNS for {$domain->name}");
+        Activity::log('domain.dns', "Connected Cloudflare DNS for {$domain->name}", account: $domain->hosting_account_id);
 
         return redirect()->route('managed.show', $domain)->with('status', "Cloudflare DNS connected: CloudOps can now create the records of {$domain->name}'s websites.");
     }
@@ -142,7 +142,7 @@ final class ManagedDomainController
             return back()->withErrors(['token' => $e->getMessage()]);
         }
         $domain->update(['dns_connected' => false]);
-        Activity::log('domain.dns', "Disconnected Cloudflare DNS for {$domain->name}");
+        Activity::log('domain.dns', "Disconnected Cloudflare DNS for {$domain->name}", account: $domain->hosting_account_id);
 
         return back()->with('status', "CloudOps no longer holds a Cloudflare token for {$domain->name}. Its records stay as they are.");
     }
@@ -167,7 +167,7 @@ final class ManagedDomainController
         } catch (AgentException $e) {
             return back()->withErrors(['record' => $e->getMessage()]);
         }
-        Activity::log('domain.dns', ucfirst($done['action'])." the DNS record of {$hostname}");
+        Activity::log('domain.dns', ucfirst($done['action'])." the DNS record of {$hostname}", account: $domain->hosting_account_id);
 
         return back()->with('status', $done['action'] === 'unchanged' ? "{$hostname} already points at this server." : "{$hostname} now points at this server (proxied by Cloudflare).");
     }
@@ -185,7 +185,7 @@ final class ManagedDomainController
         } catch (AgentException $e) {
             return back()->withErrors(['record' => $e->getMessage()]);
         }
-        Activity::log('domain.dns', "Deleted a DNS record CloudOps made in {$domain->name}");
+        Activity::log('domain.dns', "Deleted a DNS record CloudOps made in {$domain->name}", account: $domain->hosting_account_id);
 
         return back()->with('status', 'Record deleted.');
     }
@@ -259,7 +259,7 @@ final class ManagedDomainController
     public function suspend(Domain $domain): RedirectResponse
     {
         $domain->update(['suspended_at' => $domain->suspended_at === null ? now() : null]);
-        Activity::log('domain.suspend', ($domain->suspended_at !== null ? 'Suspended' : 'Resumed')." the managed domain {$domain->name}");
+        Activity::log('domain.suspend', ($domain->suspended_at !== null ? 'Suspended' : 'Resumed')." the managed domain {$domain->name}", account: $domain->hosting_account_id);
 
         return back()->with('status', $domain->suspended_at !== null ? "{$domain->name} is suspended: no hostname can be added under it." : "{$domain->name} is active again.");
     }
@@ -285,7 +285,7 @@ final class ManagedDomainController
             return back()->withErrors(['confirm' => $e->getMessage()]);
         }
         $domain->delete();
-        Activity::log('domain.delete', "Stopped managing the domain {$domain->name}");
+        Activity::log('domain.delete', "Stopped managing the domain {$domain->name}", account: $domain->hosting_account_id);
 
         return redirect()->route('managed.index')->with('status', "{$domain->name} is no longer managed. Its DNS records at Cloudflare stay as they are.");
     }

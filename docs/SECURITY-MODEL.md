@@ -1,0 +1,164 @@
+# CloudOps security model
+
+How CloudOps keeps websites, customers, credentials and the server apart, as implemented. Each
+property names where it is enforced and what tests it. Details: [FILE-MANAGER.md](FILE-MANAGER.md),
+[MULTI-DOMAIN.md](MULTI-DOMAIN.md), [HOSTING-PLATFORM.md](HOSTING-PLATFORM.md),
+[02-architecture.md](02-architecture.md), [PANEL-ACCESS.md](PANEL-ACCESS.md).
+
+```
+Browser ── Cloudflare (proxy, Access) ── Nginx ── panel (Laravel, user cloudops, never root)
+                                                    │  /run/cloudops/agent.sock (root:cloudops 0660)
+                                                    │  typed operations from a finite catalogue
+                                                    ▼
+                                    agent (Go, root, Unix socket only, never TCP)
+                                    ├─ files helper, run as the website's own Linux user
+                                    ├─ Nginx sites, PHP-FPM pools, MySQL, systemd units it owns
+                                    └─ Cloudflare API (Origin CA, zone-only DNS tokens)
+```
+
+## The root boundary
+
+- **One privileged process, a closed list of operations.** The Go agent is the only root
+  component. It serves exactly the operations in `contracts/catalogue.json` that it implements.
+  There is no generic command, shell, SQL or path operation, and a list of names is never
+  offered (`shell.*`, `exec`, `firewall.*`, `sql.*`, `nginx.conf.*`...). A test enforces both
+  directions.
+- **Validated both ways.** Every request is checked against the operation's JSON Schema before
+  the handler runs, and every result after: a result that breaks its contract is not sent.
+- **Unix socket only.** `/run/cloudops/agent.sock`, root:cloudops, 0660. The caller is
+  identified by `SO_PEERCRED`: the panel user gets the panel role, uid 0 the root role. The agent
+  never listens on TCP.
+- **Ownership contract.** The agent writes only inside CloudOps' namespace
+  (`contracts/ownership.json`: `/srv/cloudops`, `/etc/cloudops`, `/var/lib/cloudops`, its own
+  units and Nginx include). Paths are checked lexically and again after resolving symlinks in
+  the parent. It refuses CloudForge's paths, Docker, `/etc/nginx` sites it does not own, the
+  host firewall and packages.
+- **Audit.** Every agent call is recorded in `/var/log/cloudops/agent-audit.log` with its caller
+  and outcome. Secret parameters are masked.
+
+## Application isolation
+
+Each website has:
+
+- its own Linux user `co-<slug>`;
+- its own directory `/srv/cloudops/apps/<slug>`;
+- its own PHP-FPM pool and socket;
+- its own MySQL database and user (`co_<slug>`, privileges on that database only);
+- its own logs, releases and deployment state.
+
+Composer, npm, artisan and the File Manager run **as the website's user**, never as root. One
+website's processes cannot read another's files, socket or database. Deployments never run
+`chmod 777` and never regenerate `APP_KEY`; migrations are never rolled back automatically.
+
+## Filesystem sandbox (File Manager)
+
+- **Explicit operations only.** There are 15 `filesystem.*` operations, each run by
+  `cloudops-agent files-helper` as `co-<slug>` inside one area of one website: Website files,
+  Live release, Storage, or Logs (read-only).
+- **Path resolution.** `openat2(RESOLVE_BENEATH | NO_SYMLINKS | NO_MAGICLINKS | NO_XDEV)`. Under
+  systemd's `RestrictSUIDSGID`, it falls back to an equivalent component-by-component walk with
+  `O_NOFOLLOW` and a device check. `..`, absolute paths, symlinks (even the last component),
+  `/proc` magic links and other filesystems are refused.
+- **Symlinks** are shown and never followed.
+- **Protected files** are never read, written, downloaded, moved or deleted: `.env*` (except the
+  examples), private keys and credential files.
+- **Writes never truncate:** a temporary file is renamed over the target.
+- **Transfers.** Uploads and downloads pass through a 0700 transfer folder. A transfer file must
+  be a regular, caller-owned file with a single link, opened `O_NOFOLLOW`, and named by a random
+  32-hex id.
+- Tests: `agent/internal/files` (traversal, symlink escapes, hard links, protected files, limits),
+  server suite `files`, panel `FileManagerTest`.
+
+## Archive security
+
+- **The panel inspects a ZIP before anything is created** (`ZipInspector`). Unsafe names, `..`
+  and absolute members, and files that are not ZIPs are refused.
+- **The agent checks the whole archive before extracting:**
+  - zip-slip, absolute and duplicate members are refused;
+  - symlinks, devices, protected files and OS metadata are skipped (a `.env` in an upload never
+    lands);
+  - more than 20,000 entries, more than 2 GiB expanded, or a ratio over 1000× is refused;
+  - declared sizes are never trusted.
+- **All or nothing:** extraction goes through a staging folder.
+- Tests: `files_linux_test.go` (zip bombs, lying sizes, zip-slip), panel `ImportTest`, server
+  suite `import`.
+
+## Hosting accounts (people isolation)
+
+- **Ownership.** Websites and managed domains belong to hosting accounts. People are members with
+  a role: owner, developer or viewer. Platform administrators run the server.
+- **One fail-closed boundary.** The `AuthorizeWebsite` middleware sits on every route about a
+  website, domain, deployment or job:
+  - outside the user's accounts the answer is **404**;
+  - a role that does not allow the route gets **403**;
+  - a route missing from its ability map is refused.
+- **Scoped everywhere else:** lists, the activity feed, the audit log, the HTTPS page and the
+  running-jobs counter are scoped to the user's accounts. Uploads stay bound to the user and
+  website that started them.
+- Tests: `IsolationTest` sweeps every website and domain route:
+  - as a member of another account: 404, and the agent is never called;
+  - as a viewer: 403 on every change;
+  - as a developer: 403 on every deletion and on credentials.
+
+## Domain isolation
+
+- A managed domain belongs to one account. An address under it can only be given to a website of
+  that account, on every path:
+  - creating a website;
+  - importing one;
+  - the website's Domains tab;
+  - the domain page.
+- A hostname used by another website is refused without naming that website unless the user may
+  see it. Agent conflicts reach members as "already in use", so nobody learns what else the
+  server hosts.
+- A domain cannot be added over another account's domain or addresses.
+- Tests: `ManagedDomainTest`, `IsolationTest`.
+
+## Cloudflare credential separation
+
+- **CloudOps never uses CloudForge's credentials and never creates a token.**
+- **Origin CA token** (certificates): `/etc/cloudops/cloudflare-token`, root 0600, made by the
+  owner.
+- **DNS tokens, one per managed domain, restricted to that zone:**
+  `/etc/cloudops/dns/<domain>.token`, root 0600, in a 0700 folder.
+  - On connect the agent lists what the token reaches, and refuses it unless that is exactly
+    this domain. No credential on the server spans several customers' zones.
+- **Token files are checked before use:** regular, root-owned, 0600, not a symlink.
+- **DNS changes are limited to CloudOps' own records:** only records CloudOps created (comment
+  `cloudops`) are changed or deleted; anyone else's record is shown, never touched.
+
+## Secret protection
+
+- **Never shown or logged.** No secret is printed, logged, committed or sent to the browser. The
+  agent returns `.env` with secrets masked (`***`) and puts them back on save. Database passwords
+  are generated on the server and never displayed. Webhook secrets are encrypted at rest and
+  shown only on the server.
+- **Cloudflare tokens:**
+  - they travel once, from the form to the agent, as a secret parameter;
+  - the panel never stores them, never logs them (operation names only), never flashes them back
+    after an error (`dontFlash`), and keeps them out of job metadata;
+  - the agent never returns them and never passes Cloudflare's messages on.
+- **Logs stay plain:** the audit log keeps names only (a file path, a setting's key), never a
+  value. A test edits secrets and checks they never appear.
+- **Panel access:**
+  - Cloudflare Access in front, verified by the panel, which fails closed;
+  - password plus mandatory TOTP, rate limits, CSRF;
+  - a strict CSP with no inline script or style;
+  - `Secure`, `HttpOnly`, `SameSite=Strict` cookies.
+- **Repository:** `scripts/secret-scan.sh` runs before every commit and in CI.
+
+## Recovery
+
+- **Deployments** switch atomically and roll back automatically when the new release fails its
+  health check.
+- **Restores** verify checksums, take a safety backup first, and put it back if the restore
+  fails.
+- **Hostname and certificate changes** keep the previous Nginx site when `nginx -t` refuses the
+  new one.
+
+## Boundaries CloudOps keeps
+
+- **Host firewall and Nginx installation:** CloudForge's. CloudOps reads and writes neither.
+- **Cloudflare zones, registrars, the cloud security list:** the owner's.
+- **Off-server backups:** not configured yet (decision D-23). Backups live on the server, and the
+  panel says so.

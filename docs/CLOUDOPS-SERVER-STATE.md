@@ -765,3 +765,26 @@ database when it creates tables.
 
 Tests on the server: `import` 25/25, `files` 45/45, `m2` 60/60, `m3` 72/72, `db` 46/46,
 `backup` 56/56; the suites' websites and the fixture were removed afterwards (nothing left).
+
+## Built, not installed yet: M9, M10, M4 · agent 0.13.0, panel at `5557db9` or later (2026-10-09)
+
+The code is pushed and green in CI. The installs were not made: a production install needs the
+owner's go-ahead in this session. What installing changes, when it is done:
+
+| Change | Where |
+|---|---|
+| Agent 0.12.0 → 0.13.0: `dns.zone.connect`, `dns.zone.disconnect`, `dns.zone.status`, `dns.records.list`, `dns.record.set`, `dns.record.delete`, `tls.zone.remove` | `/usr/local/sbin/cloudops-agent` (`install-agent.sh --apply --binary --sha256`) |
+| Nothing new on disk until the owner connects a domain's DNS. Then the token goes to `/etc/cloudops/dns/<domain>.token` (root 0600, folder 0700) | `/etc/cloudops/dns` (CloudOps-owned) |
+| Panel migrations: `activity_log` (M9); `hosting_accounts`, `hosting_account_user`, `users.is_admin`, `applications.hosting_account_id`, `activity_log.hosting_account_id` (M10); `domains` (M4) | panel database (`install-panel.sh --apply --tarball --sha256`) |
+| Data: existing websites go to a hosting account named **Main**; the existing owner becomes its owner and an administrator; domains already secured appear under Domains & SSL, in Main | panel database |
+
+No firewall, no Nginx outside CloudOps' own sites, no CloudForge resource is touched.
+
+**Undo:** reinstall the previous panel release and agent 0.12.0. The new tables and columns are
+ignored by the older code. `/etc/cloudops/dns` can be removed.
+
+**After installing, run:**
+
+- the server suites, including the new DNS operations against Cloudflare, once a domain's token
+  is connected;
+- the domain steps of the acceptance test (add, verify, DNS, HTTPS) on a real domain.
