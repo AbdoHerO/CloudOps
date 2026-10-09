@@ -278,9 +278,9 @@ it("shows a member the account's history, deleted websites included, and their o
 });
 
 it('moves an existing server into a first account, its people becoming owners and administrators', function () {
-    // Managed domains first (they reference the accounts), then the accounts.
+    // Invitations and managed domains first (they reference the accounts), then the accounts.
     Domain::query()->delete();
-    foreach (['2026_10_09_000500_create_domains_table.php', '2026_10_09_000400_create_hosting_accounts.php'] as $migration) {
+    foreach (['2026_10_12_000100_create_invitations_table.php', '2026_10_09_000500_create_domains_table.php', '2026_10_09_000400_create_hosting_accounts.php'] as $migration) {
         $this->artisan('migrate:rollback', ['--path' => 'database/migrations/'.$migration])->assertSuccessful();
     }
     expect(Schema::hasTable('hosting_accounts'))->toBeFalse();
