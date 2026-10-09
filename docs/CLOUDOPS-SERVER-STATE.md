@@ -863,6 +863,26 @@ Object Read & Write on that bucket only), with the credentials managed in the pa
 - **The Settings page:** opened by the auth suite's administrator, with no credential on it
   (`auth` 57/57). `db` 46/46 and `backup` 56/56 are unchanged.
 
+**Every suite again on agent 0.14.2** (`run-server-suites.sh`, the fixture and deploy keys
+removed afterwards):
+
+| Suite | Result |
+|---|---|
+| m1 / m2 / panel / m3 | 40/40, 60/60, 13/13, 72/72 |
+| webhook / db / workers / backup | 29/29, 46/46, 40/40, 56/56 |
+| remote (credential-free part) / auth | 6/6, 57/57 |
+| tls / dns / files / import / hosting | 59/59, 25/25, 45/45, 25/25, 123/123 |
+| acceptance | 53/53 checks, **26 PASS, 0 BLOCKED** (12:56 UTC) |
+
+The first acceptance run on 0.14.2 reported items 12–13 BLOCKED ("the public route does not
+answer"). The record was created and deleted correctly (12:46:10 and 12:46:15), but the suite
+had asked public resolvers about the name before it existed. One of them remembered the name as
+missing, so a later check failed.
+
+The suite now asks the zone's own Cloudflare nameserver (from `dns.zone.status`) and reaches the
+edge with `curl --resolve`. It evaluates each route only once. The re-run passed: the record was
+created at 12:56:41 and deleted at 12:56:47. The zone keeps its three original records only.
+
 **Waiting on the owner:** entering the R2 settings in Settings → Backup storage
 ([BACKUPS-OFF-SERVER.md](BACKUPS-OFF-SERVER.md), "Setting up"). Then `run-server-suites.sh remote`
 runs the live check:

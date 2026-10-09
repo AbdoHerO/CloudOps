@@ -77,9 +77,12 @@ item 11 "Nginx (CloudOps site, /up 200 through Nginx)" test "$(page "$HOST" /up)
 # through Cloudflare. Port 443 at the firewall is CloudForge's: until it is open, BLOCKED.
 PUBLIC=$(call tls.status | jget "[h['hostname'] for h in d['result']['hostnames'] if h['status']=='https'][0]")
 local_https() { [[ $(curl -sk -o /dev/null --max-time 15 -w '%{http_code}' --resolve "$PUBLIC:443:127.0.0.1" "https://$PUBLIC/up") == 200 ]]; }
-# The public route: through Cloudflare's edge, as found by this server's resolver, or by 1.1.1.1
-# while the resolver still remembers the name as missing (negative caching).
-edge() { dig +short @1.1.1.1 "$PUBLIC" A 2>/dev/null | grep -E '^[0-9.]+$' | head -n 1; }
+# The public route: through Cloudflare's edge, as found by this server's resolver, or by the
+# zone's own Cloudflare nameserver while a resolver still remembers the name as missing. (Never a
+# public recursive resolver before the record exists: it would cache the name as missing.)
+ZONE_NS=""
+[[ -n $ZONE ]] && ZONE_NS=$(call dns.zone.status "{\"zones\":[\"$ZONE\"]}" | jget '(d["result"]["zones"][0]["name_servers"] or [""])[0]')
+edge() { [[ -n $ZONE_NS ]] && dig +short +time=3 +tries=1 @"$ZONE_NS" "$PUBLIC" A 2>/dev/null | grep -E '^[0-9.]+$' | head -n 1; }
 public_https() {
   local via=()
   getent hosts "$PUBLIC" >/dev/null || { local e; e=$(edge); [[ -n $e ]] && via=(--resolve "$PUBLIC:443:$e"); }
@@ -105,13 +108,18 @@ if [[ -n $PUBLIC && -n $ZONE ]] && local_https && ! resolves &&
   resolvectl flush-caches 2>/dev/null || true
   wait_for 180 resolves && wait_for 90 public_https
 fi
-if [[ -n $PUBLIC ]] && local_https && public_https; then
+# Each route checked once, so that a flapping answer cannot pass one test and fail the next.
+LOCAL_OK=0 PUBLIC_OK=0 RESOLVES=0
+[[ -n $PUBLIC ]] && local_https && LOCAL_OK=1
+((LOCAL_OK)) && public_https && PUBLIC_OK=1
+resolves && RESOLVES=1
+if ((LOCAL_OK && PUBLIC_OK)); then
   item 12 "Domain: $PUBLIC (a real public domain) reaches its application through Cloudflare$VIA" true
   item 13 "HTTPS: $PUBLIC end to end (Cloudflare edge, Origin CA certificate on this server, renewed automatically)" true
-elif [[ -n $PUBLIC ]] && local_https && ! resolves; then
+elif ((LOCAL_OK && ! RESOLVES)); then
   blocked 12 "Domain: $PUBLIC is attached and answers here; the public route needs a DNS record for it (CloudOps DNS management, M4)"
   blocked 13 "HTTPS: served here for $PUBLIC (zone certificate, managed renewal); the public route needs a DNS record for it"
-elif [[ -n $PUBLIC ]] && local_https; then
+elif ((LOCAL_OK)); then
   blocked 12 "Domain: $PUBLIC is attached and answers here; its public route does not answer (DNS proxied? port 443 at the firewall?)"
   blocked 13 "HTTPS: served here for $PUBLIC (Origin CA certificate, managed renewal); the public route does not answer"
 else

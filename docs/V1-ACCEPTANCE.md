@@ -8,6 +8,10 @@ CloudForge (v0.4.2, Firewall → VPS firewall): **26 PASS**. Re-run on **2026-10
 with agent 0.13.0 and panel release `20261009T082906Z` (master plan M4–M12): **26 PASS** again.
 Items 12–13 now use a fresh hostname, `v1-accept-test.abdocloud.com`. CloudOps itself created its
 DNS record through the owner's zone-only Cloudflare token (M4), then deleted it after the check.
+Re-run on **2026-10-09 at 12:56 UTC** with agent 0.14.2 and panel release `20261009T121843Z`
+(off-server backups): **26 PASS**, 53 checks, 0 blocked. The record was created at 12:56:41 and
+deleted at 12:56:47. Items 12–13 now find the new name through the zone's own Cloudflare
+nameserver, never a public resolver, which could cache it as missing, and check each route once.
 The hosting workflow beyond these 26 items (domains, masked environment, capacity, delete
 cascade, isolation, leaks) is tested by `integration-hosting.sh`, H1–H25 (`docs/HOSTING-WORKFLOW.md`).
 
@@ -18,7 +22,8 @@ fixture that fails after the switch. Part C checks the security boundary. An ite
 owner is **BLOCKED**, never passed.
 
 **Result (latest run): 26 PASS, 0 BLOCKED, 0 FAIL.** Every V1 acceptance item passes. Not part of
-these 26 items and still open: off-server backups (D-23: backups are local only), Cloudflare
+these 26 items and still open: the live check of off-server backups (D-23: built and installed,
+waiting for the owner's R2 settings in the panel, `docs/BACKUPS-OFF-SERVER.md`), Cloudflare
 Access for a public panel hostname, and the first real application (Phase 12).
 
 | # | Item | Result | What was shown |
