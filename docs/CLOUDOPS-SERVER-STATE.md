@@ -746,3 +746,22 @@ disposable fixture was created and removed by run-server-suites.sh; nothing left
 
 Not changed: `/etc/nginx` outside the CloudOps bridge, the firewall, certificates, the managed
 domain, CloudForge resources.
+
+---
+
+## Hosting platform M6, M11 · agent 0.12.0, panel release 20261009T033828Z (2026-10-09)
+
+| Change | Where |
+|---|---|
+| Agent 0.11.0 → 0.11.1 → 0.12.0 (SHA-256 `bc81a22412db1bc6a2958afa283a13cfeda1cf7ee6d82fcb2f1bc27fa6ac641a`): upload websites (`source`), `publish` during deployment, `filesystem.detect`, static websites, safety backup before restore, `backup.delete` | `/usr/local/sbin/cloudops-agent` (install-agent.sh, verified) |
+| The CloudOps site template serves `index.php index.html` (static websites); applied to each application site when it is next written | `/etc/cloudops/nginx/sites/<slug>.conf` (CloudOps-owned) |
+| Panel: migration `applications.source`; import pages; backup deletion | panel releases (install-panel.sh, verified) |
+
+Found and fixed on the server: an extraction that skipped nothing answered "internal error"
+(`skipped: null` broke the result schema; the files were extracted) — fixed in 0.11.1, and the
+ops tests now validate every `filesystem.*` result against its contract; a fresh Laravel
+`.env` uses SQLite, whose PHP driver this server does not have — the import requires a MySQL
+database when it creates tables.
+
+Tests on the server: `import` 25/25, `files` 45/45, `m2` 60/60, `m3` 72/72, `db` 46/46,
+`backup` 56/56; the suites' websites and the fixture were removed afterwards (nothing left).

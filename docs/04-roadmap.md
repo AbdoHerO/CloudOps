@@ -262,12 +262,12 @@ allowlisted, schema-validated operations; per-application isolation; CloudForge 
 |---|---|---|
 | M4 Multi-Domain | Independent managed domains: add, verify, DNS view and safe edits, hostnames ↔ applications, per-domain certificates, parked pages | in progress (parked page done) |
 | M5 File Manager | Browser file management confined to one application, as its Linux user | **done** (2026-10-09): 14 `filesystem.*` operations run by a helper as the website user, `openat2`/walk confinement, transfer folder, chunked uploads, editor, jobs; server suite `files` 45/45 ([FILE-MANAGER.md](FILE-MANAGER.md)) |
-| M6 Application Import | Create a website from a ZIP or Git with a guided wizard; detection; deploy from uploaded files | planned |
+| M6 Application Import | Create a website from a ZIP or Git with a guided wizard; detection; deploy from uploaded files | **done** (2026-10-09): `source: upload`, ZIP inspection and review, `application.import` job, deployment from Website files, static websites; server suite `import` 25/25 |
 | M7 Hosting Jobs | Long operations as jobs with progress | **done** (2026-10-09): `hosting_jobs`, live job page, Activity (jobs, deployments, backups), plain-language failures ([HOSTING-PLATFORM.md](HOSTING-PLATFORM.md)) |
 | M8 Hosting UX | Redesigned panel (design system), simplified dashboard, human error messages | **done** for the redesign (2026-10-09): Tailwind design system on every page, sidebar, dashboard, website wizard, light/dark, CSP-strict, UI snapshot checks; new screens follow it |
 | M9 Audit | Activity log in the panel | planned |
 | M10 Isolation | Hosting-account ownership of domains and applications; cross-app/domain tests | planned |
-| M11 Backup Integration | Delete backups, safety backup before restore | planned |
+| M11 Backup Integration | Delete backups, safety backup before restore | **done** (2026-10-09): safety backup before every restore with automatic recovery, retention guard, `backup.delete`; backup suite 56/56 (off-server destination still D-23) |
 | M12 Full Hosting Acceptance | The non-technical user test of the master plan, section 52, end to end | planned |
 
 Each milestone ships with its contracts, tests (unit, contract, security, server end-to-end),

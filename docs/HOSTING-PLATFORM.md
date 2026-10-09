@@ -71,3 +71,66 @@ and, with M5 and M6, extracting an archive or importing a website.
 
 Deployments and backups keep their own records and pipelines (`deployments`, `backup_runs`).
 They were already queued with per-step results, and Activity shows them next to the hosting jobs.
+
+## Websites from a ZIP (M6)
+
+A website's code comes from a **Git repository** (`source: git`) or from **uploaded files**
+(`source: upload`, no repository). An upload website deploys from its *Website files*
+(`/srv/cloudops/apps/<slug>/source`), which the File Manager manages.
+
+**Import flow** (*Upload a ZIP* in the website wizard, on the Websites page, or at
+`/applications/import`):
+
+1. **Upload.** The ZIP is uploaded in chunks to the panel's transfer folder.
+2. **Inspection** (`App\Files\ZipInspector`). The panel reads only the archive's directory and two
+   small files (`composer.json`, `.env.example`); nothing is extracted. It recognises:
+   - **Laravel**: `artisan`, `composer.json` requiring `laravel/framework`, `public/index.php`;
+   - **PHP**: `public/index.php` or `index.php`;
+   - **static**: `public/index.html` or `index.html`.
+
+   It also finds the public folder, the PHP constraint, whether MySQL is used, and a `.env` or
+   `auth.json` inside the archive (never used). A single top folder (`project-main/`) is treated
+   as a wrapper and stripped. A lone `public/` folder is kept, since it is the document root.
+   An unsafe member (an absolute path or `..`) refuses the archive.
+3. **Review** ("Laravel application detected"). Name, address, how to run it, public folder,
+   database, tables (`migrate`), workers, scheduler, extra settings. Creating the tables needs a
+   database: this server has no SQLite driver, the default of a fresh Laravel `.env`.
+4. **Create and publish.** The website is created with `source: upload`, then the
+   `application.import` hosting job runs:
+   - the archive goes into `source/`;
+   - the agent checks and extracts it there as the website's user (`filesystem.extract`, top folder
+     stripped), recognises it again (`filesystem.detect`), and removes the archive;
+   - the first deployment is queued, and the job page links to it.
+
+**Deployment of an upload website.** The agent's fetch step publishes `source/` into the new
+release through the files helper, as the website user. It uses the internal operation `publish`,
+which is never offered in the catalogue: symlinks, special and protected files are left out.
+Everything after it is the unchanged pipeline: shared `.env` and storage, Composer, npm,
+migrations, the health check before the switch, the atomic switch, and rollback. A static website
+deploys as a PHP website: no FastCGI check before the switch, and Nginx serves `index.html`.
+
+**After the first deployment:**
+
+- Website files shows **Publish changes**.
+- The settings have no repository fields, and Git pushes are ignored.
+- Giving the website a repository (`app.update`) makes it a Git website.
+
+**Tests.** `tests/Feature/ImportTest.php` (panel), and `agent/test/integration-import.sh` (suite
+`import`, 25 checks on the server): PHP, static and `laravel/laravel` websites from ZIPs, with
+publish, Composer as the website user, migrations, `/up` 200, an edit, a republish and a rollback.
+
+## Backups (M11)
+
+- **Restore with a way back.** `backup.restore`:
+  1. verifies every part;
+  2. takes a **safety backup** of the current state (label `safety`, shown as "Before a restore");
+  3. replaces the database and `shared/`.
+
+  If the restore fails half way, the safety backup is put back at once and the error says so.
+  Retention (the 7 newest) never removes the backup being restored while the restore runs.
+- **Delete.** `backup.delete` removes one backup. The slug is the confirmation, typed in the
+  panel's dialog.
+- Unchanged: checksums on every part, `tar` running as the website user, and the atomic swap of
+  `shared/`.
+- Still open (D-23): no off-server destination. Backups live on the server only, and the panel
+  says so.
