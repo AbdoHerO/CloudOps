@@ -141,6 +141,9 @@ func (d *Deps) RefreshApplications(ctx context.Context) []string {
 			}
 		}
 	}
+	if msg := d.reconcileParked(ctx); msg != "" {
+		report = append(report, msg)
+	}
 	return report
 }
 

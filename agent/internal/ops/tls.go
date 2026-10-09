@@ -509,6 +509,7 @@ func (d *Deps) tlsZoneAdd(ctx context.Context, call Call) (any, *protocol.Error)
 	}
 	run := d.recordTLS(callerName(call), append([]tlsResult{first}, results...), true)
 	d.writeManifest()
+	d.reconcileParked(ctx)
 	return map[string]any{"zone": p.Zone, "run": run}, nil
 }
 
@@ -539,6 +540,7 @@ func (d *Deps) tlsRenew(ctx context.Context, call Call) (any, *protocol.Error) {
 	}
 	run := d.recordTLS(callerName(call), results, true)
 	d.writeManifest()
+	d.reconcileParked(ctx)
 	if run.Failed > 0 {
 		b, _ := json.Marshal(run)
 		var details map[string]any

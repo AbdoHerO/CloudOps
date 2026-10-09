@@ -115,6 +115,7 @@ func (d *Deps) appHostnamesSet(ctx context.Context, call Call) (any, *protocol.E
 		}
 	}
 	d.writeManifest()
+	d.reconcileParked(ctx)
 	return map[string]any{"application": next}, nil
 }
 

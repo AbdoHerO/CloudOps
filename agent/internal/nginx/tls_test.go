@@ -99,3 +99,31 @@ func TestHTTPSDefaultRefusesUnknownNames(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderParked(t *testing.T) {
+	b, err := RenderParked([]ParkedGroup{{Hostnames: []string{"example.com", "www.example.com"}, Cert: "zone-example.com"}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, want := range []string{
+		"server_name example.com www.example.com;\n    server_tokens off;\n    location / {\n        return 301 https://$host$request_uri;",
+		"ssl_certificate /etc/cloudops/certs/zone-example.com/live/cert.pem;", "root /etc/cloudops/parked;", "try_files /index.html =404;",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(s, "fastcgi") {
+		t.Error("the parked site never runs PHP")
+	}
+	for _, bad := range [][]ParkedGroup{nil, {{Hostnames: []string{"x.com"}, Cert: "../etc"}}, {{Hostnames: []string{"Bad Host"}, Cert: "zone-x.com"}}} {
+		if _, err := RenderParked(bad, ""); err == nil {
+			t.Errorf("rendered %+v", bad)
+		}
+	}
+	if ParkedName <= "zzzzzzzzzzzzzzzzzzzzzzzzzz" || ParkedName <= "_panel-public" {
+		// The parked file must sort after every application site (slugs are [a-z][a-z0-9-]*).
+		t.Errorf("%q does not sort after application sites", ParkedName)
+	}
+}

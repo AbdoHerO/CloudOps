@@ -139,8 +139,8 @@ func (d *Deps) checkHostnames(ctx context.Context, hostnames []string, self stri
 	}
 	for _, h := range hostnames {
 		for _, e := range entries {
-			if !nginx.Matches(e.Hostname, h) {
-				continue
+			if !nginx.Matches(e.Hostname, h) || e.File == d.parkedSite() {
+				continue // the parked page gives a managed domain's name up to any application
 			}
 			if e.Owner == nginx.OwnerCloudOps && self != "" && e.Slug == self {
 				continue // the application's own site
@@ -309,6 +309,7 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, rollback("registry", err)
 	}
 	d.writeManifest()
+	d.reconcileParked(ctx)
 	return map[string]any{"application": record, "deploy_key": key}, nil
 }
 
@@ -465,6 +466,7 @@ func (d *Deps) appDelete(ctx context.Context, call Call) (any, *protocol.Error) 
 		removed = append(removed, "certificate "+r.Certificate)
 	}
 	d.writeManifest()
+	d.reconcileParked(ctx)
 	return map[string]any{"deleted": true, "removed": removed}, nil
 }
 
