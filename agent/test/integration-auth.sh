@@ -89,14 +89,25 @@ check "the session from before sign-in is not signed in (no fixation)" bash -c "
 
 echo "== The UI against the real agent =="
 check "applications page lists $SLUG" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/apps' -w '%{http_code}' $PANEL/applications) == 200 ]] && grep -q '$SLUG' '$WORK/apps'"
-check "$SLUG overview shows its deploy key and the actions" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/show' -w '%{http_code}' $PANEL/applications/$SLUG) == 200 ]] && grep -q 'ssh-ed25519' '$WORK/show' && grep -q 'Deploy now' '$WORK/show' && grep -q 'Edit environment' '$WORK/show'"
-check "$SLUG deployments page lists the retained releases with rollback" bash -c "curl -s -b '$JAR' $PANEL/applications/$SLUG/deployments | grep -q 'Roll back to this release'"
+check "$SLUG overview shows its deploy key and the actions" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/show' -w '%{http_code}' $PANEL/applications/$SLUG) == 200 ]] && grep -q 'ssh-ed25519' '$WORK/show' && grep -q 'Deploy now' '$WORK/show' && grep -q 'Connection details' '$WORK/show'"
+# Older releases exist once a suite has deployed twice (m3 runs first in a full run).
+if (($(find /srv/cloudops/apps/$SLUG/releases -mindepth 1 -maxdepth 1 -type d -name '2*' | wc -l) > 1)); then
+  check "$SLUG deployments page lists the retained releases with rollback" bash -c "curl -s -b '$JAR' $PANEL/applications/$SLUG/deployments | grep -q 'Roll back to this release'"
+else
+  check "$SLUG deployments page answers (no older release to roll back to yet)" bash -c "[[ \$(curl -s -b '$JAR' -o /dev/null -w '%{http_code}' $PANEL/applications/$SLUG/deployments) == 200 ]]"
+fi
 check "$SLUG domains page gives the A record for this server" bash -c "curl -s -b '$JAR' $PANEL/applications/$SLUG/domains | grep -q '51.170.131.166'"
-check "$SLUG environment page is masked (no APP_KEY or DB password value)" bash -c "curl -s -b '$JAR' $PANEL/applications/$SLUG/environment >'$WORK/env' && grep -q 'APP_KEY=\*\*\*' '$WORK/env' && ! grep -qF -- \"\$(sed -n 's/^APP_KEY=//p' /srv/cloudops/apps/$SLUG/shared/.env)\" '$WORK/env' && ! grep -qF -- \"\$(sed -n 's/^DB_PASSWORD=//p' /srv/cloudops/apps/$SLUG/shared/.env)\" '$WORK/env'"
+# A secret that is not set yet (no deployment, no database) is simply not checked: an empty
+# value would match any page.
+absent() { local v; v=$(sed -n "s/^$1=//p" "/srv/cloudops/apps/$SLUG/shared/.env" 2>/dev/null); [[ -z $v ]] || ! grep -qF -- "$v" "$WORK/env"; }
+curl -s -b "$JAR" "$PANEL/applications/$SLUG/environment" >"$WORK/env"
+masked=no
+if { [[ ! -f /srv/cloudops/apps/$SLUG/shared/.env ]] || grep -q 'APP_KEY=\*\*\*' "$WORK/env"; } && absent APP_KEY && absent DB_PASSWORD; then masked=yes; fi
+check "$SLUG environment page is masked (no APP_KEY or DB password value)" test "$masked" = yes
 for tab in database workers logs backups settings; do
   check "$SLUG $tab page answers" bash -c "[[ \$(curl -s -b '$JAR' -o /dev/null -w '%{http_code}' $PANEL/applications/$SLUG/$tab) == 200 ]]"
 done
-check "the dashboard shows the server's capacity" bash -c "curl -s -b '$JAR' $PANEL/ | grep -q 'Capacity'"
+check "the dashboard shows the server's capacity" bash -c "curl -s -b '$JAR' $PANEL/ | grep -q 'Server resources'"
 check "the webhook secret is not on the page" bash -c "! grep -qF -- \"\$(cd /srv/cloudops/panel/current && setpriv --reuid=cloudops --regid=cloudops --init-groups env -i PATH=/usr/bin:/bin HOME=/srv/cloudops/panel /usr/bin/php8.3 artisan cloudops:app:webhook $SLUG | sed -n 's/^Secret: //p')\" '$WORK/show'"
 get "/applications/$SLUG" >/dev/null
 check "Deploy now -> queued (302 to the deployment)" test "$(post "/applications/$SLUG/deployments")" = 302
@@ -107,14 +118,14 @@ for _ in $(seq 1 150); do
   sleep 2
 done
 check "the deployment from the UI succeeded" test "$(sql "SELECT status FROM deployments WHERE id=${DID:-0}")" = successful
-check "its page shows the steps and the masked log" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/dep' -w '%{http_code}' $PANEL/deployments/$DID) == 200 ]] && grep -q 'post_switch_health' '$WORK/dep' && grep -q 'masked by the agent' '$WORK/dep'"
+check "its page shows the steps and the masked log" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/dep' -w '%{http_code}' $PANEL/deployments/$DID) == 200 ]] && grep -q 'Check the live website' '$WORK/dep' && grep -q 'are masked' '$WORK/dep'"
 get "/applications/$SLUG" >/dev/null
 post "/applications/$SLUG" "_method=DELETE" "confirm=wrong-name" >/dev/null
 check "deleting with a wrong name is refused" test "$(location)" = "$PANEL/applications/$SLUG"
 check "  ... and deletes nothing" test -d "/srv/cloudops/apps/$SLUG"
 
 echo "== Logs, backups and health (Phase 11) =="
-check "the logs page shows the Nginx access log, masked by the agent" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/logs' -w '%{http_code}' '$PANEL/applications/$SLUG/logs?source=nginx-access') == 200 ]] && grep -q 'masked by the agent' '$WORK/logs' && grep -q 'GET /' '$WORK/logs'"
+check "the logs page shows the Nginx access log, masked by the agent" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/logs' -w '%{http_code}' '$PANEL/applications/$SLUG/logs?source=nginx-access') == 200 ]] && grep -q 'are hidden' '$WORK/logs' && grep -q 'GET /' '$WORK/logs'"
 get "/applications/$SLUG" >/dev/null
 RUNS0=$(sql "SELECT COUNT(*) FROM backup_runs")
 check "Back up now -> queued" test "$(post "/applications/$SLUG/backups")" = 302
@@ -135,7 +146,7 @@ for _ in $(seq 1 75); do
 done
 check "the scheduler ran the health checks by itself (within 6 minutes)" test "$(sql "SELECT COUNT(*) FROM health_checks")" -gt "$HC0"
 check "  ... and $SLUG is healthy" test "$(sql "SELECT h.healthy FROM health_checks h JOIN applications a ON a.id=h.application_id WHERE a.slug='$SLUG' ORDER BY h.id DESC LIMIT 1")" = 1
-check "the dashboard shows the health" bash -c "curl -s -b '$JAR' '$PANEL/' | grep -q 'healthy'"
+check "the dashboard shows the health" bash -c "curl -s -b '$JAR' '$PANEL/' | grep -q 'Healthy'"
 
 echo "== Sign-out and replay =="
 get / >/dev/null

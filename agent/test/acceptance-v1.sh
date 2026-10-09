@@ -42,7 +42,12 @@ snapshot() { find /etc/nginx -xdev -type f ! -path /etc/nginx/conf.d/zz-cloudops
 BEFORE=$(snapshot)
 
 echo "== A. A new application, from creation to removal =="
-artisan cloudops:app:create "$SLUG" "$HOST" --repo=https://github.com/laravel/laravel.git --branch=13.x >/dev/null 2>&1
+# A second hostname under the managed domain (if there is one) proves HTTPS here: the zone's
+# wildcard certificate covers it, so nothing is issued and Cloudflare is not called.
+ZONE=$(call tls.status | jget "(d['result']['zones'] or [''])[0]")
+HOSTS=("$HOST")
+[[ -n $ZONE ]] && HOSTS+=("v1-accept-test.$ZONE")
+artisan cloudops:app:create "$SLUG" "${HOSTS[@]}" --repo=https://github.com/laravel/laravel.git --branch=13.x >/dev/null 2>&1
 created() { [[ -d $APP && $(call app.read "{\"slug\":\"$SLUG\"}" | jget 'd["ok"]') == True ]] && artisan cloudops:app:list 2>/dev/null | grep -q "$SLUG"; }
 item 1 "Application creation (panel -> agent: user, directories, deploy key, pool, site, panel record)" created
 isolated() {
@@ -76,9 +81,12 @@ public_https() { [[ $(curl -s -o /dev/null --max-time 20 -w '%{http_code}' "http
 if [[ -n $PUBLIC ]] && local_https && public_https; then
   item 12 "Domain: $PUBLIC (a real public domain) reaches its application through Cloudflare" true
   item 13 "HTTPS: $PUBLIC end to end (Cloudflare edge, Origin CA certificate on this server, renewed automatically)" true
+elif [[ -n $PUBLIC ]] && local_https && ! getent hosts "$PUBLIC" >/dev/null; then
+  blocked 12 "Domain: $PUBLIC is attached and answers here; the public route needs a DNS record for it (CloudOps DNS management, M4)"
+  blocked 13 "HTTPS: served here for $PUBLIC (zone certificate, managed renewal); the public route needs a DNS record for it"
 elif [[ -n $PUBLIC ]] && local_https; then
-  blocked 12 "Domain: $PUBLIC is attached and answers here; the public route waits on port 443 at the firewall (CloudForge)"
-  blocked 13 "HTTPS: served here for $PUBLIC (Origin CA certificate, managed renewal); the public route waits on port 443 at the firewall (CloudForge)"
+  blocked 12 "Domain: $PUBLIC is attached and answers here; its public route does not answer (DNS proxied? port 443 at the firewall?)"
+  blocked 13 "HTTPS: served here for $PUBLIC (Origin CA certificate, managed renewal); the public route does not answer"
 else
   blocked 12 "Domain: no hostname of a managed domain is served over HTTPS yet (tls.zone.add)"
   blocked 13 "HTTPS: no managed domain yet (tls.zone.add, owner's Cloudflare token)"
