@@ -1,0 +1,481 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Support;
+
+use App\Agent\Agent;
+use App\Agent\Exceptions\AgentError;
+use RuntimeException;
+use ZipArchive;
+
+/**
+ * A whole CloudOps server in memory, for the hosting acceptance test (M12): websites, their
+ * files, releases, deployments, databases, settings, backups, managed domains, certificates and
+ * Cloudflare DNS records. Every request the panel sends must match its contract (params) and every
+ * answer given back matches the agent's result contract, so the panel is exercised against the
+ * agent's real interface, end to end, without a server.
+ */
+final class SimulatedServer extends Agent
+{
+    /** @var list<array{op: string, params: array<string, mixed>}> */
+    public array $calls = [];
+
+    /** @var array<string, array<string, mixed>> slug => application record */
+    public array $apps = [];
+
+    /** @var array<string, array<string, array<string, string>>> slug => area => path => content ("/" suffix: folder) */
+    public array $files = [];
+
+    /** @var array<string, string> slug => .env */
+    public array $env = [];
+
+    /** @var array<string, list<array<string, mixed>>> slug => deployments, oldest first */
+    public array $deployments = [];
+
+    /** @var array<string, list<array<string, mixed>>> slug => backups, oldest first */
+    public array $backups = [];
+
+    /** @var list<string> managed domains with a certificate */
+    public array $zones = [];
+
+    /** @var array<string, bool> zone => DNS token connected */
+    public array $dnsTokens = [];
+
+    /** @var array<string, list<array<string, mixed>>> zone => records */
+    public array $records = [];
+
+    private int $seq = 0;
+
+    public function __construct(private readonly string $transferDir) {}
+
+    protected function run(string $operation, array $params = []): array
+    {
+        if (! Contracts::params($operation, $params === [] ? new \stdClass : $params)) {
+            throw new RuntimeException("the panel sent {$operation} parameters that break its contract: ".json_encode($params));
+        }
+        $this->calls[] = ['op' => $operation, 'params' => $params];
+        $method = 'op'.str_replace(' ', '', ucwords(str_replace(['.', '_'], ' ', $operation)));
+        if (! method_exists($this, $method)) {
+            throw new RuntimeException("the simulated server does not serve {$operation}");
+        }
+        /** @var array<string, mixed> $result */
+        $result = $this->{$method}($params);
+        if (! Contracts::valid($result, Contracts::BASE.'operations.schema.json#/$defs/'.$operation.'.result')) {
+            throw new RuntimeException("the simulated answer of {$operation} breaks its contract: ".json_encode($result));
+        }
+
+        return $result;
+    }
+
+    /** @return list<string> */
+    public function ops(): array
+    {
+        return array_column($this->calls, 'op');
+    }
+
+    private function simNow(): string
+    {
+        return '2026-10-09T10:'.sprintf('%02d:%02d', intdiv($this->seq, 60) % 60, $this->seq % 60).'Z';
+    }
+
+    private function simId(): string
+    {
+        $this->seq++;
+
+        return sprintf('20261009T10%04dZ', $this->seq);
+    }
+
+    private function simApp(string $slug): array
+    {
+        return $this->apps[$slug] ?? throw new AgentError('not_found', "no application {$slug}");
+    }
+
+    // --- server ------------------------------------------------------------------------------
+
+    private function opSystemCapacityRead(array $p): array
+    {
+        return RecordingAgent::capacitySample(count($this->apps));
+    }
+
+    private function opTlsStatus(array $p): array
+    {
+        $hostnames = [];
+        foreach ($this->apps as $slug => $a) {
+            foreach ($a['hostnames'] as $h) {
+                $zone = null;
+                foreach ($this->zones as $z) {
+                    if (($h === $z || str_ends_with($h, ".{$z}")) && strlen($z) > strlen((string) $zone)) {
+                        $zone = $z;
+                    }
+                }
+                $covered = $zone !== null && ($h === $zone || substr_count(substr($h, 0, -strlen($zone) - 1), '.') === 0);
+                $hostnames[] = ['hostname' => $h, 'slug' => $slug, 'zone' => $zone, 'certificate' => $covered ? "zone-{$zone}" : null, 'status' => $covered ? 'https' : 'http'];
+            }
+        }
+
+        return ['zones' => $this->zones, 'token' => 'ok', 'validity_days' => 365, 'renew_before_days' => 30,
+            'certificates' => array_map(fn (string $z): array => ['name' => "zone-{$z}", 'names' => [$z, "*.{$z}"], 'not_before' => '2026-10-09T00:00:00Z',
+                'not_after' => '2027-10-09T00:00:00Z', 'days_left' => 365, 'status' => 'valid', 'in_use' => true], $this->zones),
+            'hostnames' => $hostnames, 'last_run' => null];
+    }
+
+    private function opTlsZoneAdd(array $p): array
+    {
+        if (! in_array($p['zone'], $this->zones, true)) {
+            $this->zones[] = $p['zone'];
+        }
+
+        return ['zone' => $p['zone'], 'run' => ['at' => $this->simNow(), 'trigger' => 'panel', 'failed' => 0,
+            'results' => [['certificate' => "zone-{$p['zone']}", 'action' => 'issued', 'detail' => 'valid until 2027-10-09']]]];
+    }
+
+    // --- Cloudflare DNS ------------------------------------------------------------------------
+
+    private function simZoneEntry(string $zone): array
+    {
+        $on = $this->dnsTokens[$zone] ?? false;
+
+        return ['zone' => $zone, 'connected' => $on, 'token' => $on ? 'ok' : 'missing', 'zone_id' => $on ? md5($zone) : null,
+            'status' => $on ? 'active' : null, 'name_servers' => $on ? ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com'] : []];
+    }
+
+    private function opDnsZoneConnect(array $p): array
+    {
+        $this->dnsTokens[$p['zone']] = true; // the token itself is not kept here either
+
+        return ['zone' => $p['zone'], 'zone_id' => md5($p['zone']), 'status' => 'active', 'name_servers' => ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com']];
+    }
+
+    private function opDnsZoneStatus(array $p): array
+    {
+        return ['zones' => array_map(fn (string $z): array => $this->simZoneEntry($z), $p['zones'] ?? array_keys(array_filter($this->dnsTokens)))];
+    }
+
+    private function opDnsRecordsList(array $p): array
+    {
+        if (! ($this->dnsTokens[$p['zone']] ?? false)) {
+            throw new AgentError('precondition_failed', 'Cloudflare DNS is not connected for this domain');
+        }
+
+        return ['zone' => $p['zone'], 'records' => $this->records[$p['zone']] ?? []];
+    }
+
+    private function opDnsRecordSet(array $p): array
+    {
+        foreach ($this->records[$p['zone']] ?? [] as $i => $r) {
+            if ($r['name'] === $p['name'] && $r['type'] === $p['type']) {
+                $this->records[$p['zone']][$i]['content'] = $p['content'];
+
+                return ['action' => 'updated', 'record' => $this->records[$p['zone']][$i]];
+            }
+        }
+        $record = ['id' => md5($p['name'].$p['type']), 'type' => $p['type'], 'name' => $p['name'], 'content' => $p['content'], 'proxied' => $p['proxied'], 'ttl' => 1, 'managed' => true];
+        $this->records[$p['zone']][] = $record;
+
+        return ['action' => 'created', 'record' => $record];
+    }
+
+    // --- websites ------------------------------------------------------------------------------
+
+    private function opAppCreate(array $p): array
+    {
+        $slug = $p['slug'];
+        $this->apps[$slug] = [
+            'slug' => $slug, 'type' => $p['type'], 'php_version' => $p['php_version'], 'node_version' => null, 'hostnames' => $p['hostnames'],
+            'document_root' => $p['document_root'] ?? 'public', 'health_path' => $p['health_path'] ?? '/', 'source' => $p['source'] ?? 'git',
+            'repository' => $p['repository'] ?? null, 'linux_user' => "co-{$slug}", 'created_at' => $this->simNow(), 'current_release' => null,
+            'database' => null, 'workers' => ['count' => 0, 'queues' => []], 'scheduler' => false,
+        ];
+        $this->files[$slug] = ['source' => [], 'live' => [], 'storage' => [], 'logs' => []];
+        $this->env[$slug] = "APP_NAME=Laravel\nAPP_ENV=production\nAPP_KEY=base64:c2VjcmV0LWFwcC1rZXktdmFsdWUtMTIzNDU2Nzg5MDEy\nAPP_URL=https://{$p['hostnames'][0]}\n";
+        $this->deployments[$slug] = [];
+        $this->backups[$slug] = [];
+
+        return ['application' => $this->apps[$slug], 'deploy_key' => ['public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl co-'.$slug,
+            'fingerprint' => 'SHA256:Hq3x9m0sQe2b4Jt7Yw1uP6vR8kLzN5cD0aF3gH7jK2a']];
+    }
+
+    private function opAppRead(array $p): array
+    {
+        $record = $this->simApp($p['slug']);
+        // Hostnames served over HTTPS, as the agent records them once a certificate serves them.
+        foreach ($this->opTlsStatus([])['hostnames'] as $h) {
+            if ($h['slug'] === $p['slug'] && $h['status'] === 'https') {
+                $record['tls'][$h['hostname']] = ['method' => 'origin_ca', 'not_after' => '2027-10-09T00:00:00Z', 'certificate' => $h['certificate']];
+            }
+        }
+
+        return ['application' => $record];
+    }
+
+    private function opAppHostnamesSet(array $p): array
+    {
+        $this->simApp($p['slug']);
+        $this->apps[$p['slug']]['hostnames'] = $p['hostnames'];
+
+        return ['application' => $this->apps[$p['slug']]];
+    }
+
+    private function opAppDeploykeyRead(array $p): array
+    {
+        return ['public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl co-'.$p['slug'], 'fingerprint' => 'SHA256:Hq3x9m0sQe2b4Jt7Yw1uP6vR8kLzN5cD0aF3gH7jK2a'];
+    }
+
+    private function opDbCreate(array $p): array
+    {
+        $name = 'co_'.str_replace('-', '_', $p['slug']);
+        $this->apps[$p['slug']]['database'] = ['name' => $name, 'user' => $name];
+        $this->env[$p['slug']] .= "DB_CONNECTION=mysql\nDB_DATABASE={$name}\nDB_USERNAME={$name}\nDB_PASSWORD=Gen3rated-Db-Passw0rd\n";
+
+        return ['database' => $name, 'user' => $name, 'env_updated' => true];
+    }
+
+    private function opDbStatus(array $p): array
+    {
+        $db = $this->simApp($p['slug'])['database'];
+
+        return ['exists' => $db !== null, 'database' => $db['name'] ?? null, 'user' => $db['user'] ?? null, 'tables' => $db !== null ? 12 : 0, 'size_bytes' => $db !== null ? 196608 : 0];
+    }
+
+    private function opAppEnvRead(array $p): array
+    {
+        $masked = [];
+        $content = (string) preg_replace_callback('/^(APP_KEY|DB_PASSWORD)=.*$/m', function (array $m) use (&$masked): string {
+            $masked[] = $m[1];
+
+            return "{$m[1]}=***";
+        }, $this->env[$p['slug']] ?? '');
+
+        return ['exists' => true, 'content' => $content, 'masked_keys' => $masked];
+    }
+
+    private function opAppEnvWrite(array $p): array
+    {
+        $old = $this->env[$p['slug']];
+        $content = (string) preg_replace_callback('/^(APP_KEY|DB_PASSWORD)=\*\*\*$/m', function (array $m) use ($old): string {
+            preg_match('/^'.$m[1].'=.*$/m', $old, $kept);
+
+            return $kept[0] ?? $m[0];
+        }, $p['content']);
+        $this->env[$p['slug']] = $content;
+
+        return ['bytes' => strlen($content), 'refreshed' => (bool) ($p['refresh'] ?? false)];
+    }
+
+    // --- files --------------------------------------------------------------------------------
+
+    private function &simArea(array $p): array
+    {
+        $this->simApp($p['slug']);
+
+        return $this->files[$p['slug']][$p['area']];
+    }
+
+    private function opFilesystemUpload(array $p): array
+    {
+        $content = (string) file_get_contents($this->transferDir.'/'.$p['transfer']);
+        $files = &$this->simArea($p);
+        $replaced = isset($files[$p['path']]);
+        $files[$p['path']] = $content;
+
+        return ['path' => $p['path'], 'size' => strlen($content), 'sha256' => hash('sha256', $content), 'replaced' => $replaced];
+    }
+
+    private function opFilesystemWrite(array $p): array
+    {
+        return $this->opFilesystemUpload($p);
+    }
+
+    private function opFilesystemExtract(array $p): array
+    {
+        $files = &$this->simArea($p);
+        $tmp = tempnam(sys_get_temp_dir(), 'sim');
+        file_put_contents($tmp, $files[$p['path']]);
+        $zip = new ZipArchive;
+        $zip->open($tmp);
+        $count = 0;
+        $bytes = 0;
+        $skipped = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = (string) $zip->getNameIndex($i);
+            $relative = ($p['strip_root'] ?? false) ? (string) preg_replace('#^[^/]+/#', '', $name) : $name;
+            if ($relative === '' || str_ends_with($relative, '/')) {
+                continue;
+            }
+            if (preg_match('#(^|/)\.env$#', $relative) === 1) {
+                $skipped[] = "{$relative} (protected: .env)";
+
+                continue;
+            }
+            $content = (string) $zip->getFromIndex($i);
+            $files[ltrim(($p['to'] ?? '').'/'.$relative, '/')] = $content;
+            $count++;
+            $bytes += strlen($content);
+        }
+        $zip->close();
+        @unlink($tmp);
+
+        return ['to' => (string) ($p['to'] ?? ''), 'files' => $count, 'folders' => 0, 'bytes' => $bytes, 'skipped' => $skipped];
+    }
+
+    private function opFilesystemDelete(array $p): array
+    {
+        $files = &$this->simArea($p);
+        foreach ($p['paths'] as $path) {
+            foreach (array_keys($files) as $f) {
+                if ($f === $path || $f === $path.'/' || str_starts_with($f, $path.'/')) {
+                    unset($files[$f]);
+                }
+            }
+        }
+
+        return ['deleted' => $p['paths']];
+    }
+
+    private function opFilesystemMkdir(array $p): array
+    {
+        $files = &$this->simArea($p);
+        $files[$p['path'].'/'] = '';
+
+        return ['path' => $p['path']];
+    }
+
+    private function opFilesystemDetect(array $p): array
+    {
+        $files = $this->simArea($p);
+        $laravel = isset($files['artisan'], $files['public/index.php']) && str_contains($files['composer.json'] ?? '', 'laravel/framework');
+
+        return ['type' => $laravel ? 'laravel' : (isset($files['index.php']) ? 'php' : 'unknown'), 'document_root' => $laravel ? 'public' : '.', 'root' => '',
+            'php' => '^8.2', 'framework' => $laravel ? '^12.0' : '', 'composer' => isset($files['composer.json']), 'package_json' => isset($files['package.json']),
+            'env_example' => isset($files['.env.example']), 'database' => $laravel, 'exposed_secrets' => [], 'notes' => []];
+    }
+
+    private function opFilesystemList(array $p): array
+    {
+        $files = $this->simArea($p);
+        $dir = trim((string) ($p['path'] ?? ''), '/');
+        $entries = [];
+        foreach ($files as $path => $content) {
+            $isDir = str_ends_with($path, '/');
+            $path = rtrim($path, '/');
+            $parent = str_contains($path, '/') ? substr($path, 0, (int) strrpos($path, '/')) : '';
+            // every folder on the way is listed too
+            $rest = $dir === '' ? $path : (str_starts_with($path, $dir.'/') ? substr($path, strlen($dir) + 1) : null);
+            if ($rest === null || $rest === '') {
+                continue;
+            }
+            $name = explode('/', $rest)[0];
+            $folder = $isDir || str_contains($rest, '/');
+            $entries[$name] ??= ['name' => $name, 'path' => ltrim("{$dir}/{$name}", '/'), 'type' => $folder ? 'dir' : 'file',
+                'size' => $folder ? 0 : strlen($content), 'modified' => '2026-10-09T10:00:00Z', 'mode' => $folder ? '0755' : '0644'];
+            unset($parent);
+        }
+        ksort($entries);
+
+        return ['area' => $p['area'], 'path' => $dir, 'exists' => true, 'entries' => array_values($entries), 'total' => count($entries), 'truncated' => false];
+    }
+
+    private function opFilesystemRead(array $p): array
+    {
+        $files = $this->simArea($p);
+        $content = $files[$p['path']] ?? throw new AgentError('not_found', 'no such file');
+
+        return ['path' => $p['path'], 'size' => strlen($content), 'modified' => '2026-10-09T10:00:00Z', 'sha256' => hash('sha256', $content), 'content' => $content];
+    }
+
+    // --- deployments ----------------------------------------------------------------------------
+
+    private function simDeployment(string $slug, string $trigger, ?string $release, ?string $previous): array
+    {
+        return ['id' => $this->simId(), 'slug' => $slug, 'status' => 'successful', 'trigger' => $trigger, 'ref' => $this->apps[$slug]['source'] === 'upload' ? 'upload' : 'main',
+            'commit' => null, 'release' => $release, 'previous_release' => $previous, 'started_at' => $this->simNow(), 'finished_at' => $this->simNow(),
+            'steps' => array_map(fn (string $s): array => ['name' => $s, 'status' => 'ok', 'duration_ms' => 1200], ['publish', 'composer', 'migrate', 'switch', 'health']), 'error' => null];
+    }
+
+    private function opDeployRun(array $p): array
+    {
+        $slug = $p['slug'];
+        $previous = $this->simApp($slug)['current_release'];
+        $d = $this->simDeployment($slug, $p['trigger'], null, $previous);
+        $d['release'] = $d['id'];
+        $this->deployments[$slug][] = $d;
+        $this->apps[$slug]['current_release'] = $d['id'];
+        $this->files[$slug]['live'] = $this->files[$slug]['source']; // the published release
+
+        return ['deployment' => $d];
+    }
+
+    private function opDeployList(array $p): array
+    {
+        $slug = $p['slug'];
+
+        return ['current_release' => $this->simApp($slug)['current_release'], 'releases' => array_values(array_filter(array_column($this->deployments[$slug], 'release'))),
+            'deployments' => array_reverse($this->deployments[$slug])];
+    }
+
+    private function opDeployRead(array $p): array
+    {
+        foreach ($this->deployments[$p['slug']] ?? [] as $d) {
+            if ($d['id'] === $p['id']) {
+                return ['deployment' => $d, 'log' => ['10:00:00 == publish', '10:00:02 == composer', '10:00:20 == switch', "10:00:21 live: {$d['id']}"]];
+            }
+        }
+        throw new AgentError('not_found', 'no such deployment');
+    }
+
+    private function opDeployRevert(array $p): array
+    {
+        $slug = $p['slug'];
+        $current = $this->simApp($slug)['current_release'];
+        $releases = array_values(array_filter(array_column($this->deployments[$slug], 'release')));
+        $target = $p['release'] ?? null;
+        if ($target === null) {
+            $before = array_values(array_filter($releases, fn (string $r): bool => $r < (string) $current));
+            $target = end($before) ?: throw new AgentError('precondition_failed', 'no previous release');
+        }
+        $d = $this->simDeployment($slug, 'revert', $target, $current);
+        $this->deployments[$slug][] = $d;
+        $this->apps[$slug]['current_release'] = $target;
+
+        return ['deployment' => $d];
+    }
+
+    private function opLogsRead(array $p): array
+    {
+        return ['lines' => ['[2026-10-09 10:00:21] production.INFO: Shop started', '[2026-10-09 10:05:02] production.INFO: Order 1001 paid'], 'truncated' => false];
+    }
+
+    private function opWorkerStatus(array $p): array
+    {
+        return ['workers' => [], 'scheduler' => false];
+    }
+
+    // --- backups ---------------------------------------------------------------------------------
+
+    private function opBackupRun(array $p): array
+    {
+        $b = ['id' => $this->simId(), 'slug' => $p['slug'], 'created_at' => $this->simNow(), 'database' => $this->simApp($p['slug'])['database'] !== null, 'files' => true,
+            'size_bytes' => 482133, 'sha256' => hash('sha256', 'backup'.$this->seq), 'location' => 'local'];
+        $this->backups[$p['slug']][] = $b;
+
+        return ['backup' => $b];
+    }
+
+    private function opBackupList(array $p): array
+    {
+        return ['backups' => array_reverse($this->backups[$p['slug']] ?? []), 'destination' => ['kind' => 'local', 'off_server' => false]];
+    }
+
+    private function opBackupRestore(array $p): array
+    {
+        $found = array_filter($this->backups[$p['slug']] ?? [], fn (array $b): bool => $b['id'] === $p['backup_id']);
+        if ($found === []) {
+            throw new AgentError('not_found', 'no such backup');
+        }
+        $safety = $this->opBackupRun(['slug' => $p['slug']])['backup'];
+        $this->backups[$p['slug']][count($this->backups[$p['slug']]) - 1]['label'] = 'safety';
+
+        return ['restored' => true, 'database' => true, 'files' => true, 'safety_backup' => $safety['id']];
+    }
+}
