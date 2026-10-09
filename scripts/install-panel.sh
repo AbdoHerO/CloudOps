@@ -181,8 +181,8 @@ pm = ondemand
 pm.max_children = 4
 pm.process_idle_timeout = 30s
 pm.max_requests = 500
-# File Manager transfers (an upload handed to the agent, a download streamed back) can take
-# minutes; ordinary pages answer in milliseconds.
+; File Manager transfers (an upload handed to the agent, a download streamed back) can take
+; minutes; ordinary pages answer in milliseconds.
 request_terminate_timeout = 600s
 catch_workers_output = yes
 decorate_workers_output = no
@@ -198,7 +198,7 @@ php_admin_value[sys_temp_dir] = $ROOT/shared/tmp
 php_admin_value[session.save_path] = $ROOT/shared/tmp
 php_admin_value[memory_limit] = 256M
 php_admin_value[max_execution_time] = 60
-# File Manager uploads arrive in chunks of 8 MiB (raw request bodies).
+; File Manager uploads arrive in chunks of 8 MiB (raw request bodies).
 php_admin_value[post_max_size] = 12M
 php_admin_value[upload_max_filesize] = 12M
 EOF
