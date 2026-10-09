@@ -6,6 +6,7 @@ namespace App\Http\Middleware;
 
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Models\Domain;
 use App\Models\HostingJob;
 use App\Models\User;
 use Closure;
@@ -16,10 +17,11 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * The account boundary for every route about one website (M10). A website, deployment or job
- * outside the user's accounts answers 404, as if it did not exist; inside them, the user's role
- * must allow the route's ability (ApplicationPolicy), otherwise 403. A route about a website
- * that is missing from ABILITIES is refused: new routes are closed until they are listed.
+ * The account boundary for every route about one website or managed domain (M10, M4). A website,
+ * domain, deployment or job outside the user's accounts answers 404, as if it did not exist;
+ * inside them, the user's role must allow the route's ability (ApplicationPolicy, DomainPolicy),
+ * otherwise 403. A route about a website or domain that is missing from ABILITIES is refused:
+ * new routes are closed until they are listed.
  */
 final class AuthorizeWebsite
 {
@@ -48,6 +50,15 @@ final class AuthorizeWebsite
         'jobs.show' => 'view',
         'jobs.status' => 'view',
         'jobs.cancel' => 'operate',
+        // Managed domains (M4): DomainPolicy.
+        'managed.show' => 'view',
+        'managed.check' => 'view',
+        'managed.secure' => 'operate',
+        'managed.records.*' => 'operate',
+        'managed.hostnames.*' => 'operate',
+        'managed.dns.*' => 'delete',
+        'managed.destroy' => 'delete',
+        'managed.suspend' => 'admin',
     ];
 
     public function handle(Request $request, Closure $next): Response
@@ -56,13 +67,23 @@ final class AuthorizeWebsite
         if (! $route instanceof Route) {
             return $next($request);
         }
-        $about = array_intersect(array_keys($route->parameters()), ['application', 'deployment', 'job']);
+        $about = array_intersect(array_keys($route->parameters()), ['application', 'deployment', 'job', 'domain']);
         if ($about === []) {
             return $next($request);
         }
         $user = $request->user();
         $ability = self::ability((string) $route->getName());
         abort_unless($user instanceof User && $ability !== null, 403);
+
+        $domain = $route->parameter('domain');
+        if ($domain !== null) {
+            abort_unless($domain instanceof Domain, 403);
+            $gate = Gate::forUser($user);
+            abort_unless($gate->allows('view', $domain), 404);
+            abort_unless($gate->allows($ability, $domain), 403, 'Your role in this hosting account does not allow this.');
+
+            return $next($request);
+        }
 
         $application = $route->parameter('application');
         $deployment = $route->parameter('deployment');

@@ -1,10 +1,13 @@
 <?php
 
 use App\Agent\Agent;
+use App\Domains\DnsCheck;
+use App\Domains\DomainChecker;
 use App\Http\Middleware\AuthorizeWebsite;
 use App\Models\ActivityEntry;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Models\Domain;
 use App\Models\HostingAccount;
 use App\Models\HostingJob;
 use App\Models\Server;
@@ -58,6 +61,9 @@ beforeEach(function () {
 
     $this->deployment = Deployment::query()->create(['application_id' => $this->shop->id, 'status' => 'successful', 'trigger' => 'manual', 'ref' => 'main', 'requested_by' => "user:{$this->alice->id}"]);
     $this->job = HostingJob::query()->create(['application_id' => $this->shop->id, 'type' => 'file.copy', 'status' => 'queued', 'resource' => 'shop', 'stage' => 'Waiting to start', 'requested_by' => "user:{$this->alice->id}"]);
+    $this->domain = Domain::query()->create(['hosting_account_id' => $this->shopCo->id, 'name' => 'shopco.test']);
+    app()->instance(DnsCheck::class, new DnsCheck(fn (): array => []));
+    app()->bind(DomainChecker::class, fn ($app) => new DomainChecker($app->make(Agent::class), new DnsCheck(fn (): array => []), fn (): array => []));
     $this->serverJob = HostingJob::query()->create(['type' => 'certificates.renew', 'status' => 'queued', 'resource' => 'all certificates', 'stage' => 'Waiting to start', 'requested_by' => "user:{$this->admin->id}"]);
 });
 
@@ -72,12 +78,12 @@ function websiteRoutes(object $test): array
     foreach (Route::getRoutes()->getRoutes() as $route) {
         /** @var RouteDefinition $route */
         $params = $route->parameterNames();
-        if (array_intersect($params, ['application', 'deployment', 'job']) === []) {
+        if (array_intersect($params, ['application', 'deployment', 'job', 'domain']) === []) {
             continue;
         }
         $url = '/'.ltrim(strtr($route->uri(), [
             '{application}' => 'shop', '{upload}' => str_repeat('ab', 16), '{operation}' => 'copy',
-            '{deployment}' => (string) $test->deployment->id, '{job}' => (string) $test->job->id,
+            '{deployment}' => (string) $test->deployment->id, '{job}' => (string) $test->job->id, '{domain}' => 'shopco.test',
         ]), '/');
         foreach (array_diff($route->methods(), ['HEAD']) as $method) {
             $routes[] = [$method, $url, (string) $route->getName()];
@@ -124,8 +130,8 @@ it('lets a developer change but not delete, and an owner delete', function () {
     $this->actingAs($this->dave);
     foreach (websiteRoutes($this) as [$method, $url, $name]) {
         $status = $this->call($method, $url)->status();
-        if (AuthorizeWebsite::ability($name) === 'delete') {
-            expect($status)->toBe(403, "{$method} {$url} ({$name}) let a developer delete");
+        if (in_array(AuthorizeWebsite::ability($name), ['delete', 'admin'], true)) {
+            expect($status)->toBe(403, "{$method} {$url} ({$name}) let a developer delete or administer");
         } else {
             // (a 404 here comes from the page itself: these requests carry no file, path or upload)
             expect($status)->not->toBe(403, "{$method} {$url} ({$name}) refused a developer");
@@ -266,7 +272,8 @@ it("shows a member the account's history, deleted websites included, and their o
 });
 
 it('moves an existing server into a first account, its people becoming owners and administrators', function () {
-    $this->artisan('migrate:rollback', ['--step' => 1])->assertSuccessful();
+    Domain::query()->delete(); // domains belong to accounts: none while the accounts are rebuilt
+    $this->artisan('migrate:rollback', ['--path' => 'database/migrations/2026_10_09_000400_create_hosting_accounts.php'])->assertSuccessful();
     $owner = DB::table('users')->insertGetId(['name' => 'Owner', 'email' => 'owner@example.com', 'password' => 'x', 'created_at' => now(), 'updated_at' => now()]);
     $this->artisan('migrate')->assertSuccessful();
 

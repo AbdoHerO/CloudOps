@@ -1,9 +1,12 @@
 <?php
 
 use App\Agent\Agent;
+use App\Domains\DnsCheck;
+use App\Domains\DomainChecker;
 use App\Models\ActivityEntry;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Models\Domain;
 use App\Models\HostingAccount;
 use App\Models\HostingJob;
 use App\Models\Server;
@@ -50,6 +53,16 @@ function previewAnswer(string $operation, array $params): array
             ['hostname' => 'blog.abdocloud.com', 'owner' => 'cloudops', 'file' => '/etc/cloudops/nginx/sites/blog.conf', 'slug' => 'blog'],
         ]],
         'system.capacity.read' => RecordingAgent::capacitySample(3),
+        'dns.zone.status' => ['zones' => array_map(fn (string $z): array => $z === 'abdocloud.com'
+            ? ['zone' => $z, 'connected' => true, 'token' => 'ok', 'zone_id' => str_repeat('a', 32), 'status' => 'active', 'name_servers' => ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com']]
+            : ['zone' => $z, 'connected' => false, 'token' => 'missing', 'zone_id' => null, 'status' => null, 'name_servers' => []], (array) ($params['zones'] ?? []))],
+        'dns.records.list' => ['zone' => 'abdocloud.com', 'records' => [
+            ['id' => str_repeat('1', 32), 'type' => 'A', 'name' => 'abdocloud.com', 'content' => '51.170.131.166', 'proxied' => true, 'ttl' => 1, 'managed' => false],
+            ['id' => str_repeat('2', 32), 'type' => 'A', 'name' => 'blog.abdocloud.com', 'content' => '51.170.131.166', 'proxied' => true, 'ttl' => 1, 'managed' => true],
+            ['id' => str_repeat('3', 32), 'type' => 'MX', 'name' => 'abdocloud.com', 'content' => 'route1.mx.cloudflare.net', 'proxied' => false, 'ttl' => 1, 'managed' => false],
+            ['id' => str_repeat('4', 32), 'type' => 'A', 'name' => 'shop.abdocloud.com', 'content' => '51.170.131.166', 'proxied' => true, 'ttl' => 1, 'managed' => true],
+            ['id' => str_repeat('5', 32), 'type' => 'TXT', 'name' => 'abdocloud.com', 'content' => 'v=spf1 include:_spf.mx.cloudflare.net ~all', 'proxied' => false, 'ttl' => 1, 'managed' => false],
+        ]],
         'tls.status' => RecordingAgent::tlsStatusSample([
             ['hostname' => 'shop.abdocloud.com', 'slug' => 'shop', 'zone' => 'abdocloud.com', 'certificate' => 'zone-abdocloud.com', 'status' => 'https'],
             ['hostname' => 'blog.abdocloud.com', 'slug' => 'blog', 'zone' => 'abdocloud.com', 'certificate' => 'zone-abdocloud.com', 'status' => 'https'],
@@ -166,6 +179,12 @@ it('renders every page for visual review', function () {
             'action' => $action, 'summary' => $summary, 'outcome' => $outcome, 'ip' => '203.0.113.7']);
     }
     ActivityEntry::query()->create(['actor' => "user:{$user->id}", 'user_id' => $user->id, 'action' => 'auth.signin', 'summary' => 'Signed in', 'ip' => '203.0.113.7']);
+    config(['cloudops.server.public_ip' => '51.170.131.166']);
+    app()->bind(DomainChecker::class, fn ($app) => new DomainChecker($app->make(Agent::class), new DnsCheck(fn (): array => []),
+        fn (string $d): array => $d === 'abdocloud.com' ? ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com'] : ['ns1.registrar.example', 'ns2.registrar.example']));
+    Domain::query()->create(['hosting_account_id' => $main->id, 'name' => 'abdocloud.com', 'dns_connected' => true]);
+    Domain::query()->create(['hosting_account_id' => $client->id, 'name' => 'myshop.example', 'status' => 'cloudflare_error',
+        'message' => 'The domain uses other nameservers (ns1.registrar.example, ns2.registrar.example).', 'checked_at' => now()->subMinutes(12)]);
     $save = function (string $name, string $html) use ($out) {
         file_put_contents("{$out}/{$name}.html", $html);
     };
@@ -181,6 +200,7 @@ it('renders every page for visual review', function () {
         'files' => '/applications/shop/files?area=source&path=app', 'files-empty' => '/applications/blog/files',
         'editor' => '/applications/shop/files/edit?area=source&path=app/Http/Kernel.php',
         'import' => '/applications/import', 'import-review' => '/applications/import/'.$importId, 'audit' => '/activity/log', 'accounts' => '/accounts',
+        'domains-list' => '/domains', 'domain' => '/domains/abdocloud.com', 'domain-new' => '/domains/myshop.example',
     ] as $name => $url) {
         $save($name, $this->get($url)->assertOk()->getContent());
     }

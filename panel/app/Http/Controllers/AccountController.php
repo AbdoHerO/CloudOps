@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Models\Application;
+use App\Models\Domain;
 use App\Models\HostingAccount;
 use App\Models\User;
 use App\Support\Activity;
@@ -86,6 +87,9 @@ final class AccountController
     {
         if ($account->applications()->exists()) {
             return back()->withErrors(['account' => "{$account->name} still has websites: move or delete them first."]);
+        }
+        if (Domain::query()->where('hosting_account_id', $account->id)->exists()) {
+            return back()->withErrors(['account' => "{$account->name} still manages domains: stop managing them first."]);
         }
         $account->delete();
         Activity::log('account.delete', "Deleted the hosting account {$account->name}");

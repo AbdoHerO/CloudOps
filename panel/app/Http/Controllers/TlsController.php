@@ -8,6 +8,8 @@ use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Jobs\Hosting\HostingJobs;
+use App\Models\Domain;
+use App\Models\HostingAccount;
 use App\Support\Access;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -48,6 +50,8 @@ final class TlsController
         $data = $request->validate([
             'zone' => ['required', 'string', 'max:253', 'regex:'.ApplicationController::HOSTNAME],
         ], ['zone.regex' => 'Enter the domain in lower case, such as example.com.']);
+        // A managed domain of the first hosting account (administrators only reach this form).
+        Domain::query()->firstOrCreate(['name' => $data['zone']], ['hosting_account_id' => HostingAccount::main()->id, 'status' => 'verifying']);
         $job = $jobs->start('domain.secure', $data['zone'], ['zone' => $data['zone']]);
 
         return redirect()->route('jobs.show', $job);

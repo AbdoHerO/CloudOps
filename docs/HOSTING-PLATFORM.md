@@ -119,6 +119,12 @@ deploys as a PHP website: no FastCGI check before the switch, and Nginx serves `
 `import`, 25 checks on the server): PHP, static and `laravel/laravel` websites from ZIPs, with
 publish, Composer as the website user, migrations, `/up` 200, an edit, a republish and a rollback.
 
+## Managed domains (M4)
+
+Independent domains (`myshop.com`, `client.ma`...), each owned by a hosting account, each with
+its own Cloudflare setup, certificate, optional zone-only DNS token, and addresses attached to
+websites. The details are in [MULTI-DOMAIN.md](MULTI-DOMAIN.md).
+
 ## Hosting accounts and isolation (M10)
 
 Websites belong to a **hosting account**; people are **members** of accounts with a role. Being

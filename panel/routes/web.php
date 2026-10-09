@@ -16,6 +16,7 @@ use App\Http\Controllers\FileController;
 use App\Http\Controllers\ImportController;
 use App\Http\Controllers\JobController;
 use App\Http\Controllers\LogController;
+use App\Http\Controllers\ManagedDomainController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TlsController;
 use App\Http\Controllers\WorkerController;
@@ -42,6 +43,24 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
     Route::get('/setup/done', [SetupController::class, 'done'])->name('setup.done');
     Route::get('/', DashboardController::class)->name('dashboard');
+
+    // Managed domains (M4): AuthorizeWebsite checks the domain's hosting account on every {domain} route.
+    Route::prefix('/domains')->name('managed.')->group(function (): void {
+        Route::get('/', [ManagedDomainController::class, 'index'])->name('index');
+        Route::post('/', [ManagedDomainController::class, 'store'])->name('store')->middleware('can:create-website');
+        Route::get('/{domain}', [ManagedDomainController::class, 'show'])->name('show');
+        Route::post('/{domain}/check', [ManagedDomainController::class, 'check'])->name('check');
+        Route::post('/{domain}/secure', [ManagedDomainController::class, 'secure'])->name('secure');
+        Route::post('/{domain}/dns', [ManagedDomainController::class, 'connect'])->name('dns.connect');
+        Route::delete('/{domain}/dns', [ManagedDomainController::class, 'disconnect'])->name('dns.disconnect');
+        Route::post('/{domain}/records', [ManagedDomainController::class, 'setRecord'])->name('records.set');
+        Route::delete('/{domain}/records', [ManagedDomainController::class, 'deleteRecord'])->name('records.delete');
+        Route::post('/{domain}/hostnames', [ManagedDomainController::class, 'addHostname'])->name('hostnames.add');
+        Route::post('/{domain}/hostnames/move', [ManagedDomainController::class, 'moveHostname'])->name('hostnames.move');
+        Route::delete('/{domain}/hostnames', [ManagedDomainController::class, 'removeHostname'])->name('hostnames.remove');
+        Route::post('/{domain}/suspend', [ManagedDomainController::class, 'suspend'])->name('suspend');
+        Route::delete('/{domain}', [ManagedDomainController::class, 'destroy'])->name('destroy');
+    });
 
     Route::get('/https', [TlsController::class, 'index'])->name('https.index');
     Route::post('/https/domains', [TlsController::class, 'storeZone'])->name('https.zones.store')->middleware('can:admin');

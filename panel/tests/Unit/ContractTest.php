@@ -61,6 +61,13 @@ const SAMPLES = [
     'filesystem.extract' => ['slug' => 'shop', 'area' => 'source', 'path' => 'site.zip', 'to' => 'site', 'overwrite' => false, 'strip_root' => true, 'parents' => true],
     'filesystem.detect' => ['slug' => 'shop', 'area' => 'source', 'path' => ''],
     'backup.delete' => ['slug' => 'shop', 'backup_id' => '20261008T120000Z', 'confirm' => 'shop'],
+    'tls.zone.remove' => ['zone' => 'myshop.com', 'confirm' => 'myshop.com'],
+    'dns.zone.connect' => ['zone' => 'myshop.com', 'token' => 'Zt0kenForMyshopOnly_abcdefghijkl'],
+    'dns.zone.disconnect' => ['zone' => 'myshop.com'],
+    'dns.zone.status' => ['zones' => ['myshop.com']],
+    'dns.records.list' => ['zone' => 'myshop.com'],
+    'dns.record.set' => ['zone' => 'myshop.com', 'name' => 'www.myshop.com', 'type' => 'A', 'content' => '51.170.131.166', 'proxied' => true],
+    'dns.record.delete' => ['zone' => 'myshop.com', 'id' => '0123456789abcdef0123456789abcdef'],
 ];
 
 it('accepts an upload website without a repository and a Git website only with one', function () {

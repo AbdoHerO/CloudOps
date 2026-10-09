@@ -146,7 +146,7 @@ final class ImportController
         if ($account === null) {
             return back()->withInput()->withErrors(['account' => 'Choose one of your hosting accounts.']);
         }
-        if (($taken = Access::hostnameTaken($hostnames)) !== null) {
+        if (($taken = Access::hostnameTaken($hostnames) ?? Access::domainRefusal($hostnames, $account->id)) !== null) {
             return back()->withInput()->withErrors(['primary_domain' => $taken]);
         }
         $laravel = $data['type'] === 'laravel';

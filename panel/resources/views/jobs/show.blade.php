@@ -5,8 +5,10 @@
 @endsection
 @section('content')
 @php
+    $managed = $job->type === 'domain.secure' ? \App\Models\Domain::query()->where('name', $job->resource)->first() : null;
     $back = match (true) {
-        in_array($job->type, ['domain.secure', 'certificates.renew'], true) => [route('https.index'), 'Back to Domains & SSL'],
+        $managed !== null => [route('managed.show', $managed), 'Back to '.$managed->name],
+        in_array($job->type, ['domain.secure', 'certificates.renew'], true) => [route('managed.index'), 'Back to Domains & SSL'],
         $job->application !== null && str_starts_with($job->type, 'certificate') => [route('domains.index', $job->application), 'Back to the domains of '.$job->application->label()],
         $job->application !== null && str_starts_with($job->type, 'file.') => [route('files.index', ['application' => $job->application, 'area' => $job->params['area'] ?? null, 'path' => $job->params['dir'] ?? null]), 'Back to the files'],
         $job->application !== null => [route('applications.show', $job->application), 'Back to '.$job->application->label()],

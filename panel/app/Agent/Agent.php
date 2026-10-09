@@ -402,6 +402,69 @@ class Agent
         return $this->run('tls.renew', $force ? ['force' => true] : []);
     }
 
+    /**
+     * tls.zone.remove: stop managing a domain (refused while a website serves a hostname under it).
+     */
+    public function removeManagedDomain(string $zone): bool
+    {
+        return (bool) $this->run('tls.zone.remove', ['zone' => $zone, 'confirm' => $zone])['removed'];
+    }
+
+    /**
+     * dns.zone.connect: verify a Cloudflare token made for this domain only and keep it on the
+     * server (root-only). The token is a secret parameter: the agent masks it in its audit log,
+     * and it is never returned. Nothing here logs it either.
+     *
+     * @return array{zone: string, zone_id: string, status: string, name_servers: list<string>}
+     */
+    public function connectDns(string $zone, #[\SensitiveParameter] string $token): array
+    {
+        /** @var array{zone: string, zone_id: string, status: string, name_servers: list<string>} */
+        return $this->run('dns.zone.connect', ['zone' => $zone, 'token' => $token]);
+    }
+
+    public function disconnectDns(string $zone): bool
+    {
+        return (bool) $this->run('dns.zone.disconnect', ['zone' => $zone])['removed'];
+    }
+
+    /**
+     * dns.zone.status: for each domain, whether its DNS token works and what Cloudflare says.
+     *
+     * @param  list<string>  $zones  none: every connected domain
+     * @return list<array{zone: string, connected: bool, token: string, zone_id: ?string, status: ?string, name_servers: list<string>}>
+     */
+    public function dnsStatus(array $zones = []): array
+    {
+        /** @var list<array{zone: string, connected: bool, token: string, zone_id: ?string, status: ?string, name_servers: list<string>}> */
+        return $this->run('dns.zone.status', $zones === [] ? [] : ['zones' => $zones])['zones'];
+    }
+
+    /**
+     * @return list<array{id: string, type: string, name: string, content: string, proxied: bool, ttl: int, managed: bool}>
+     */
+    public function dnsRecords(string $zone): array
+    {
+        /** @var list<array{id: string, type: string, name: string, content: string, proxied: bool, ttl: int, managed: bool}> */
+        return $this->run('dns.records.list', ['zone' => $zone])['records'];
+    }
+
+    /**
+     * dns.record.set: create or update an address record CloudOps owns (never anyone else's).
+     *
+     * @return array{action: string, record: array{id: string, type: string, name: string, content: string, proxied: bool, ttl: int, managed: bool}}
+     */
+    public function setDnsRecord(string $zone, string $name, string $type, string $content, bool $proxied = true): array
+    {
+        /** @var array{action: string, record: array{id: string, type: string, name: string, content: string, proxied: bool, ttl: int, managed: bool}} */
+        return $this->run('dns.record.set', ['zone' => $zone, 'name' => $name, 'type' => $type, 'content' => $content, 'proxied' => $proxied]);
+    }
+
+    public function deleteDnsRecord(string $zone, string $id): void
+    {
+        $this->run('dns.record.delete', ['zone' => $zone, 'id' => $id]);
+    }
+
     /** The File Manager operations (filesystem.*), run by the agent as the website's own user. */
     public const FILE_OPS = ['list', 'stat', 'read', 'write', 'upload', 'download', 'mkdir', 'rename', 'move', 'copy', 'delete', 'search', 'archive', 'extract', 'detect'];
 

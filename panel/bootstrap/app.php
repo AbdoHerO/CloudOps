@@ -32,6 +32,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trimStrings(except: ['content']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Never put a secret back into the session after a refused form (a Cloudflare token).
+        $exceptions->dontFlash(['current_password', 'password', 'password_confirmation', 'token']);
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*', 'hooks/*') || $request->expectsJson(),
         );

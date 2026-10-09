@@ -6,6 +6,7 @@ namespace App\Support;
 
 use App\Agent\Exceptions\AgentError;
 use App\Models\Application;
+use App\Models\Domain;
 use App\Models\HostingAccount;
 use App\Models\Hostname;
 use App\Models\User;
@@ -71,6 +72,31 @@ final class Access
         return $other !== null && Gate::forUser(self::user())->allows('view', $other)
             ? "{$taken->hostname} is already a domain of the website {$other->label()}: remove it there first."
             : "{$taken->hostname} is already used by another website on this server.";
+    }
+
+    /**
+     * Why one of $hostnames cannot go to a website of the hosting account $account: it is under
+     * a managed domain of another account, or under a suspended domain (M4). A hostname under no
+     * managed domain is free.
+     *
+     * @param  list<string>  $hostnames
+     */
+    public static function domainRefusal(array $hostnames, ?int $account): ?string
+    {
+        foreach ($hostnames as $hostname) {
+            $domain = Domain::covering($hostname);
+            if ($domain === null) {
+                continue;
+            }
+            if ($domain->hosting_account_id !== $account) {
+                return "{$hostname} is under a domain that another hosting account manages on this server.";
+            }
+            if ($domain->suspended_at !== null) {
+                return "{$hostname} is under {$domain->name}, which is suspended.";
+            }
+        }
+
+        return null;
     }
 
     /**
