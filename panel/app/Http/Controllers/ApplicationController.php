@@ -9,8 +9,10 @@ use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Applications\EnvFile;
 use App\Applications\Provisioner;
+use App\Models\ActivityEntry;
 use App\Models\Application;
 use App\Models\AuditEvent;
+use App\Support\Activity;
 use App\Support\Actor;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -110,6 +112,7 @@ final class ApplicationController
             return back()->withInput()->withErrors(['slug' => $e->getMessage()]);
         }
 
+        Activity::log('website.create', "Created the website {$data['slug']} (".implode(', ', $hostnames).', from Git)', $created['application']);
         $redirect = redirect()->route('applications.show', $created['application'])
             ->with('status', "Application {$data['slug']} created. Add the deploy key below to the repository (read-only), point the domain at this server, then deploy.");
 
@@ -149,6 +152,7 @@ final class ApplicationController
             'previousRelease' => $previous,
             'deployKey' => $deployKey,
             'lastDeployment' => $application->deployments()->latest('id')->first(),
+            'activity' => ActivityEntry::query()->with('user')->where('application_id', $application->id)->latest('id')->limit(6)->get(),
             'health' => $application->healthChecks()->latest('checked_at')->first(),
             'agentError' => $agentError,
             'webhookBase' => rtrim((string) config('app.url'), '/'),
@@ -170,6 +174,8 @@ final class ApplicationController
             return back()->withErrors(['confirm' => $e->getMessage()]);
         }
         AuditEvent::record(Actor::current(), 'panel.application.delete', 'ok');
+        Activity::log('website.delete', "Deleted the website {$application->slug}".($request->boolean('drop_database') ? ', its database' : '')
+            .($request->boolean('delete_backups') ? ' and its backups' : ''), $application);
 
         return redirect()->route('applications.index')
             ->with('status', "Application {$application->slug} deleted (".count($removed).' item(s) removed'.($request->boolean('delete_backups') ? ', backups included' : ', backups kept').').');

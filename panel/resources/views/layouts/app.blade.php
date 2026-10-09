@@ -16,7 +16,7 @@
         ['Dashboard', 'layout-dashboard', route('dashboard'), request()->routeIs('dashboard')],
         ['Websites', 'layers', route('applications.index'), request()->routeIs('applications.*', 'deployments.*', 'domains.index', 'environment.*', 'databases.*', 'workers.*', 'logs.*', 'backups.*', 'settings.*', 'files.*')],
         ['Domains & SSL', 'shield-check', route('https.index'), request()->routeIs('https.*')],
-        ['Activity', 'activity', route('jobs.index'), request()->routeIs('jobs.*')],
+        ['Activity', 'activity', route('jobs.index'), request()->routeIs('jobs.*', 'audit.*')],
     ];
     $busy = \App\Models\HostingJob::query()->active()->count()
         + \App\Models\Deployment::query()->whereNotIn('status', \App\Models\Deployment::FINISHED)->count()

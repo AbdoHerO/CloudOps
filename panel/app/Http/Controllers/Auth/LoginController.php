@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Auth;
 use App\Auth\TwoFactor;
 use App\Models\AuditEvent;
 use App\Models\User;
+use App\Support\Activity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -94,6 +95,7 @@ final class LoginController
         if ($kind === null) {
             RateLimiter::hit($key, 900);
             AuditEvent::record('user:'.$user->id, 'panel.login', 'invalid_2fa');
+            Activity::log('auth.failed', "A wrong authenticator code for {$user->email}", null, 'failed');
 
             return $this->refuse('code', 'That code is not valid.');
         }
@@ -103,6 +105,7 @@ final class LoginController
         Auth::login($user);
         $request->session()->regenerate();
         AuditEvent::record('user:'.$user->id, 'panel.login', $kind === 'recovery' ? 'ok_recovery_code' : 'ok');
+        Activity::log('auth.signin', $kind === 'recovery' ? 'Signed in with a recovery code' : 'Signed in');
 
         return redirect()->intended(route('dashboard'));
     }
@@ -110,6 +113,7 @@ final class LoginController
     public function logout(Request $request): RedirectResponse
     {
         $id = Auth::id();
+        Activity::log('auth.signout', 'Signed out');
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

@@ -8,6 +8,7 @@ use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Models\Application;
+use App\Support\Activity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -69,6 +70,8 @@ final class SettingsController
             'health_path' => $data['health_path'],
             'migrate_on_deploy' => $request->boolean('migrate_on_deploy'),
         ]);
+
+        Activity::log('website.settings', 'Changed the website settings'.($source ? ' (new source: '.$data['repository_url'].' '.$data['branch'].')' : ''), $application);
 
         return redirect()->route('settings.edit', $application)->with('status', 'Settings saved'.($source ? '; the next deployment uses the new source.' : '.'));
     }

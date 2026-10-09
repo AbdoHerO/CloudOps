@@ -1,6 +1,7 @@
 <?php
 
 use App\Agent\Agent;
+use App\Models\ActivityEntry;
 use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\HostingJob;
@@ -148,6 +149,14 @@ it('renders every page for visual review', function () {
         'composer' => true, 'package_json' => true, 'env_example' => true, 'database' => true, 'exposed_secrets' => ['.env'], 'entries' => 1342, 'bytes' => 9876543,
         'notes' => ['node_modules/ is included: it is rebuilt on the server anyway, a smaller ZIP without it uploads faster.'],
     ]]);
+    foreach ([['website.create', 'Created the website shop (shop.abdocloud.com, www.myshop.example, from Git)', 'ok'], ['database.create', 'Created the database co_shop', 'ok'],
+        ['deploy.start', 'Started deployment #4', 'ok'], ['deploy.finish', 'Deployment #4 is online', 'ok'], ['files.upload', 'Uploaded public/img/logo.png (47 KB)', 'ok'],
+        ['env.set', 'Set the setting MAIL_HOST', 'ok'], ['files.edit', 'Edited app/Http/Kernel.php (Website files)', 'ok'],
+        ['job.certificate.issue', 'HTTPS could not be enabled for www.myshop.example. It cannot be done in the current state.', 'failed']] as [$action, $summary, $outcome]) {
+        ActivityEntry::query()->create(['application_id' => $shop->id, 'website' => 'shop', 'user_id' => $user->id, 'actor' => "user:{$user->id}",
+            'action' => $action, 'summary' => $summary, 'outcome' => $outcome, 'ip' => '203.0.113.7']);
+    }
+    ActivityEntry::query()->create(['actor' => "user:{$user->id}", 'user_id' => $user->id, 'action' => 'auth.signin', 'summary' => 'Signed in', 'ip' => '203.0.113.7']);
     $save = function (string $name, string $html) use ($out) {
         file_put_contents("{$out}/{$name}.html", $html);
     };
@@ -162,7 +171,7 @@ it('renders every page for visual review', function () {
         'job-running' => "/jobs/{$running->id}", 'job-failed' => "/jobs/{$failed->id}",
         'files' => '/applications/shop/files?area=source&path=app', 'files-empty' => '/applications/blog/files',
         'editor' => '/applications/shop/files/edit?area=source&path=app/Http/Kernel.php',
-        'import' => '/applications/import', 'import-review' => '/applications/import/'.$importId,
+        'import' => '/applications/import', 'import-review' => '/applications/import/'.$importId, 'audit' => '/activity/log',
     ] as $name => $url) {
         $save($name, $this->get($url)->assertOk()->getContent());
     }

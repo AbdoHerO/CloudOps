@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ApplicationController;
+use App\Http\Controllers\AuditController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\SetupController;
 use App\Http\Controllers\BackupController;
@@ -47,6 +48,7 @@ Route::middleware('auth')->group(function (): void {
 
     Route::get('/activity', [JobController::class, 'index'])->name('jobs.index');
     Route::get('/activity/active', [JobController::class, 'active'])->name('jobs.active');
+    Route::get('/activity/log', [AuditController::class, 'index'])->name('audit.index');
     Route::get('/jobs/{job}', [JobController::class, 'show'])->name('jobs.show');
     Route::get('/jobs/{job}/status', [JobController::class, 'status'])->name('jobs.status');
     Route::post('/jobs/{job}/cancel', [JobController::class, 'cancel'])->name('jobs.cancel');

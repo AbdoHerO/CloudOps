@@ -156,6 +156,20 @@
     </div>
 </div>
 
+@if ($activity->isNotEmpty())
+<div class="section card">
+    <div class="card-head"><h2>Recent activity</h2><a class="text-[13px]" href="{{ route('audit.index', ['website' => $application->slug]) }}">All activity <x-icon name="arrow-right" :size="13" class="inline" /></a></div>
+    <div class="divide">
+        @foreach ($activity as $entry)
+            <div class="flex items-start justify-between gap-4 px-[22px] py-3 text-[13px]">
+                <span class="min-w-0">@if ($entry->outcome !== 'ok')<x-badge tone="bad" class="mr-1.5">Failed</x-badge>@endif{{ $entry->summary }}</span>
+                <span class="flex-none text-right text-xs muted">{{ $entry->who() }}<br>{{ $entry->created_at?->diffForHumans() }}</span>
+            </div>
+        @endforeach
+    </div>
+</div>
+@endif
+
 <details class="section card">
     <summary class="card-head cursor-pointer list-none"><h2>Connection details</h2><span class="flex items-center gap-2 text-xs muted">Deploy key, webhook, system user <x-icon name="chevron-down" :size="15" /></span></summary>
     <dl class="kv card-pad">

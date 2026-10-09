@@ -9,6 +9,7 @@ use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Applications\EnvFile;
 use App\Models\Application;
+use App\Support\Activity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -58,6 +59,9 @@ final class EnvironmentController
             return back()->withErrors(['content' => $e->getMessage()]);
         }
 
+        $changed = self::changedKeys($current['content'], $content);
+        Activity::log('env.file', $changed === '' ? 'Saved the settings file (no change)' : "Saved the settings file: {$changed}", $application);
+
         return redirect()->route('environment.edit', $application)->with('status', 'Environment saved'
             .($written['refreshed'] ? '; the live release\'s configuration cache was rebuilt.' : '; it applies from the next deployment.'));
     }
@@ -81,7 +85,7 @@ final class EnvironmentController
         }
 
         return $this->apply($application, $agent, fn (string $content): string => EnvFile::set($content, [$data['key'] => EnvFile::quote($value)]),
-            "{$data['key']} saved");
+            "{$data['key']} saved", ['env.set', "Set the setting {$data['key']}"]);
     }
 
     public function unset(Request $request, Application $application, Agent $agent): RedirectResponse
@@ -93,7 +97,7 @@ final class EnvironmentController
         }
 
         return $this->apply($application, $agent, fn (string $content): string => EnvFile::remove($content, $data['key']),
-            "{$data['key']} removed");
+            "{$data['key']} removed", ['env.unset', "Removed the setting {$data['key']}"]);
     }
 
     /**
@@ -101,7 +105,29 @@ final class EnvironmentController
      *
      * @param  callable(string): string  $change
      */
-    private function apply(Application $application, Agent $agent, callable $change, string $done): RedirectResponse
+    /**
+     * The names of the settings a file edit changed (never their values): added, removed, or with
+     * a new value (a hidden value kept as *** is unchanged).
+     */
+    private static function changedKeys(string $before, string $after): string
+    {
+        $old = array_column(EnvFile::variables($before), 'value', 'key');
+        $new = array_column(EnvFile::variables($after), 'value', 'key');
+        $changed = [];
+        foreach ($new as $key => $value) {
+            if (! array_key_exists($key, $old) || ($value !== EnvFile::MASKED && $value !== $old[$key])) {
+                $changed[] = (string) $key;
+            }
+        }
+        $removed = array_map('strval', array_keys(array_diff_key($old, $new)));
+
+        return implode('; ', array_filter([$changed === [] ? '' : 'changed '.implode(', ', $changed), $removed === [] ? '' : 'removed '.implode(', ', $removed)]));
+    }
+
+    /**
+     * @param  array{0: string, 1: string}  $log  the audit log action and summary (names only, never a value)
+     */
+    private function apply(Application $application, Agent $agent, callable $change, string $done, array $log): RedirectResponse
     {
         try {
             $current = $agent->readEnvironment($application->slug);
@@ -116,6 +142,7 @@ final class EnvironmentController
         } catch (AgentException $e) {
             return back()->withErrors(['key' => $e->getMessage()]);
         }
+        Activity::log($log[0], $log[1], $application);
 
         return redirect()->route('environment.edit', $application)->with('status', $done
             .($written['refreshed'] ? '. The website uses it now.' : '. It applies from the next deployment.'));

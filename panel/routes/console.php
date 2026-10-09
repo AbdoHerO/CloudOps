@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\ActivityEntry;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -15,3 +16,6 @@ Schedule::command('cloudops:backup --all')->dailyAt('03:30')->withoutOverlapping
 
 // Abandoned File Manager uploads and downloads never fetched.
 Schedule::command('cloudops:files-clean')->hourly()->withoutOverlapping();
+
+// The audit log keeps a year of history.
+Schedule::command('model:prune', ['--model' => [ActivityEntry::class]])->daily();

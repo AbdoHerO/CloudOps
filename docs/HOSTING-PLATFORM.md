@@ -119,6 +119,31 @@ deploys as a PHP website: no FastCGI check before the switch, and Nginx serves `
 `import`, 25 checks on the server): PHP, static and `laravel/laravel` websites from ZIPs, with
 publish, Composer as the website user, migrations, `/up` 200, an edit, a republish and a rollback.
 
+## Audit log (M9)
+
+**Activity → Audit log** (`/activity/log`) answers *who did what, on which website, and when*,
+in plain words: "Uploaded public/img/logo.png (47 KB)", "Set the setting MAIL_HOST",
+"Deployment #4 is online", "Signed in".
+
+- **What is recorded.** Websites (create, import, settings, delete), deployments (start, finish,
+  rollback), files (upload, edit, download, folder, rename, move, new file), settings (one
+  setting, or the names of the settings a file edit changed), databases, domains, workers,
+  backups (start, finished, restore, delete), sign-ins (signed in, signed out, failed, setup) and
+  every hosting job's result.
+- **Never a value.** An entry holds names only: a file path, a setting's key, a domain. Never a
+  setting's value, a password, an authenticator code or file contents. A refused action (bad
+  input caught before the agent) is not recorded.
+- **Who.** The signed-in user, "GitHub push" for a webhook, "Command line" or "Schedule".
+  Queued work (jobs, backups, deployments) is recorded under the person who asked for it.
+- **Where from.** The client IP for actions in the browser; none for queued work.
+- **Kept a year**, then removed by the daily `model:prune`. Deleting a website keeps its entries,
+  by name.
+- Filters: website, kind, free text. Each website's overview shows its six latest entries.
+- Logging never breaks the action it records: a write failure is reported, not raised.
+
+The agent's technical record (`/var/log/cloudops/agent-audit.log`, every operation with its
+caller and outcome) is unchanged and separate; the panel's `audit_events` table also stays.
+
 ## Backups (M11)
 
 - **Restore with a way back.** `backup.restore`:

@@ -5,6 +5,11 @@
     @if ($running > 0)<x-badge tone="brand" live>{{ $running }} running</x-badge>@endif
 </x-page-head>
 
+<nav class="segmented mb-4" aria-label="Activity">
+    <a href="{{ route('jobs.index') }}" aria-current="page"><x-icon name="workflow" :size="14" /> Operations</a>
+    <a href="{{ route('audit.index') }}"><x-icon name="list-checks" :size="14" /> Audit log</a>
+</nav>
+
 <div class="card">
     @if ($items->isEmpty())
         <x-empty icon="activity" title="Nothing yet">Deployments, backups, certificates and file operations appear here as they run.</x-empty>

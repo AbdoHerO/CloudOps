@@ -13,6 +13,7 @@ use App\Files\Transfers;
 use App\Files\ZipInspector;
 use App\Http\Controllers\Concerns\ReceivesChunks;
 use App\Jobs\Hosting\HostingJobs;
+use App\Support\Activity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -154,6 +155,7 @@ final class ImportController
             return back()->withInput()->withErrors(['slug' => $e->getMessage()]);
         }
         Cache::forget("import.{$upload}"); // the transfer file now belongs to the import job
+        Activity::log('website.import', "Created the website {$data['slug']} (".implode(', ', $hostnames).") from {$meta['name']}", $created['application']);
         $job = $jobs->start('application.import', $created['application']->slug, ['transfer' => $upload, 'archive' => $meta['name'],
             'migrate' => $laravel && $request->boolean('migrate')], $created['application']);
 

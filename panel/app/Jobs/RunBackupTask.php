@@ -8,6 +8,8 @@ use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Models\BackupRun;
+use App\Support\Activity;
+use App\Support\Actor;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Throwable;
@@ -56,6 +58,10 @@ final class RunBackupTask implements ShouldQueue
         } catch (AgentException $e) {
             $run->update(['status' => 'failed', 'finished_at' => now(), 'message' => mb_substr($e->getMessage(), 0, 500)]);
         }
+        $run->refresh();
+        Actor::actingAs($run->requested_by, fn () => Activity::log($run->kind === 'restore' ? 'backup.restored' : 'backup.done',
+            ($run->kind === 'restore' ? "Restore of {$run->backup_id}: " : 'Backup: ').$run->status.($run->message ? " ({$run->message})" : ''),
+            $run->application, $run->status === 'successful' ? 'ok' : 'failed'));
     }
 
     public function failed(?Throwable $e): void

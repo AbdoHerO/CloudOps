@@ -10,6 +10,7 @@ use App\Agent\Exceptions\AgentException;
 use App\Deployments\Deployer;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Support\Activity;
 use App\Support\Actor;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -44,6 +45,8 @@ final class DeploymentController
     {
         $deployment = $deployer->queue($application, 'manual', Actor::current(), null,
             $request->boolean('migrate') ? true : null, ! $request->boolean('skip_assets'));
+
+        Activity::log('deploy.start', "Started deployment #{$deployment->id}", $application);
 
         return redirect()->route('deployments.show', $deployment)->with('status', 'Deployment queued.');
     }
@@ -83,6 +86,8 @@ final class DeploymentController
         } catch (AgentException $e) {
             return back()->withErrors(['release' => $e->getMessage()]);
         }
+
+        Activity::log('deploy.rollback', 'Rolled back to the version of '.($deployment->release ?? $release ?? 'before'), $application);
 
         return redirect()->route('deployments.show', $deployment)->with('status', 'Rolled back to release '.($deployment->release ?? $release ?? 'the previous one').'.');
     }

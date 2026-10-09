@@ -7,6 +7,8 @@ namespace App\Http\Controllers;
 use App\Deployments\Deployer;
 use App\Models\Application;
 use App\Models\WebhookDelivery;
+use App\Support\Activity;
+use App\Support\Actor;
 use App\Webhooks\Signature;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -82,6 +84,7 @@ final class WebhookController
 
         $deployment = $deployer->queue($app, 'webhook', 'webhook:'.$provider);
         $delivery->update(['outcome' => 'queued', 'deployment_id' => $deployment->id]);
+        Actor::actingAs('webhook:'.$provider, fn () => Activity::log('deploy.start', "A {$provider} push started deployment #{$deployment->id}", $app));
 
         return response()->json(['message' => 'deployment queued', 'deployment' => $deployment->id], 202);
     }

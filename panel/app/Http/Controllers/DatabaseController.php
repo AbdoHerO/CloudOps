@@ -8,6 +8,7 @@ use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Models\Application;
+use App\Support\Activity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -38,13 +39,13 @@ final class DatabaseController
     public function store(Application $application, Agent $agent): RedirectResponse
     {
         return $this->attempt(fn () => $agent->createDatabase($application->slug),
-            "Database co_{$application->slug} created; its credentials are in the application's .env.");
+            "Database co_{$application->slug} created; its credentials are in the application's .env.", $application, ['database.create', "Created the database co_{$application->slug}"]);
     }
 
     public function rotate(Application $application, Agent $agent): RedirectResponse
     {
         return $this->attempt(fn () => $agent->rotateDatabasePassword($application->slug),
-            'New database password generated and written to the application\'s .env.');
+            'New database password generated and written to the application\'s .env.', $application, ['database.rotate', 'Reset the database password']);
     }
 
     public function destroy(Request $request, Application $application, Agent $agent): RedirectResponse
@@ -56,10 +57,13 @@ final class DatabaseController
         }
 
         return $this->attempt(fn () => $agent->deleteDatabase($application->slug, $data['confirm_database']),
-            'The database and its MySQL user were dropped.');
+            'The database and its MySQL user were dropped.', $application, ['database.delete', "Deleted the database co_{$application->slug}"]);
     }
 
-    private function attempt(callable $call, string $done): RedirectResponse
+    /**
+     * @param  array{0: string, 1: string}  $log  the audit log action and summary
+     */
+    private function attempt(callable $call, string $done, Application $application, array $log): RedirectResponse
     {
         try {
             $call();
@@ -68,6 +72,7 @@ final class DatabaseController
         } catch (AgentException $e) {
             return back()->withErrors(['database' => $e->getMessage()]);
         }
+        Activity::log($log[0], $log[1], $application);
 
         return back()->with('status', $done);
     }

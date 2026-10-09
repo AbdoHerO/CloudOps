@@ -11,6 +11,7 @@ use App\Auth\Totp;
 use App\Http\Middleware\VerifyCloudflareAccess;
 use App\Models\AuditEvent;
 use App\Models\User;
+use App\Support\Activity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -126,6 +127,7 @@ final class SetupController
         $request->session()->regenerate();
         $request->session()->put(self::CODES, $plain);
         AuditEvent::record('access:'.$user->email, 'panel.owner.setup', 'ok');
+        Activity::log('auth.setup', "Created the owner account {$user->email}");
 
         return redirect()->route('setup.done');
     }

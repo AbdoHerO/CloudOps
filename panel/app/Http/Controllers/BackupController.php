@@ -9,6 +9,7 @@ use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Jobs\RunBackupTask;
 use App\Models\Application;
+use App\Support\Activity;
 use App\Support\Actor;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -45,6 +46,8 @@ final class BackupController
         $run = $application->backupRuns()->create(['kind' => 'backup', 'status' => 'pending', 'requested_by' => Actor::current()]);
         RunBackupTask::dispatch($run->id);
 
+        Activity::log('backup.start', 'Started a backup', $application);
+
         return back()->with('status', 'Backup queued.');
     }
 
@@ -62,6 +65,8 @@ final class BackupController
             'kind' => 'restore', 'backup_id' => $data['backup_id'], 'status' => 'pending', 'requested_by' => Actor::current(),
         ]);
         RunBackupTask::dispatch($run->id);
+
+        Activity::log('backup.restore', "Asked to restore the backup {$data['backup_id']}", $application);
 
         return back()->with('status', "Restore of {$data['backup_id']} queued: a safety backup of the current state is taken first.");
     }
@@ -83,6 +88,8 @@ final class BackupController
         } catch (AgentException $e) {
             return back()->withErrors(['backup' => $e->getMessage()]);
         }
+
+        Activity::log('backup.delete', "Deleted the backup {$data['backup_id']}", $application);
 
         return back()->with('status', "Backup {$data['backup_id']} deleted.");
     }

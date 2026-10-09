@@ -9,6 +9,7 @@ use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Domains\DnsCheck;
 use App\Models\Application;
+use App\Support\Activity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -71,7 +72,8 @@ final class DomainController
             return back()->withErrors(['hostname' => 'An application has at most 10 domains.']);
         }
 
-        return $this->apply($application, $agent, [...$hostnames, $data['hostname']], "{$data['hostname']} added. Point its DNS at this server.");
+        return $this->apply($application, $agent, [...$hostnames, $data['hostname']], "{$data['hostname']} added. Point its DNS at this server.",
+            ['domain.add', "Added the domain {$data['hostname']}"]);
     }
 
     public function destroy(Request $request, Application $application, Agent $agent): RedirectResponse
@@ -85,7 +87,8 @@ final class DomainController
             return back()->withErrors(['hostname' => 'The primary domain cannot be removed: make another domain primary first.']);
         }
 
-        return $this->apply($application, $agent, array_values(array_diff($hostnames, [$hostname])), "{$hostname} removed; Nginx no longer serves it for this application.");
+        return $this->apply($application, $agent, array_values(array_diff($hostnames, [$hostname])), "{$hostname} removed; Nginx no longer serves it for this application.",
+            ['domain.remove', "Removed the domain {$hostname}"]);
     }
 
     public function primary(Request $request, Application $application, Agent $agent): RedirectResponse
@@ -97,7 +100,7 @@ final class DomainController
         }
 
         return $this->apply($application, $agent, [$hostname, ...array_values(array_diff($hostnames, [$hostname]))],
-            "{$hostname} is now the primary domain (APP_URL follows when it named the previous primary).");
+            "{$hostname} is now the primary domain (APP_URL follows when it named the previous primary).", ['domain.primary', "Made {$hostname} the main domain"]);
     }
 
     /**
@@ -110,8 +113,9 @@ final class DomainController
 
     /**
      * @param  list<string>  $hostnames
+     * @param  array{0: string, 1: string}  $log  the audit log action and summary
      */
-    private function apply(Application $application, Agent $agent, array $hostnames, string $done): RedirectResponse
+    private function apply(Application $application, Agent $agent, array $hostnames, string $done, array $log): RedirectResponse
     {
         try {
             $record = $agent->setHostnames($application->slug, $hostnames);
@@ -128,6 +132,8 @@ final class DomainController
                 $application->hostnames()->updateOrCreate(['hostname' => $hostname], ['is_primary' => $i === 0]);
             }
         });
+
+        Activity::log($log[0], $log[1], $application);
 
         return redirect()->route('domains.index', $application)->with('status', $done);
     }

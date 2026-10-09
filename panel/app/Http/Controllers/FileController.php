@@ -12,6 +12,7 @@ use App\Files\Transfers;
 use App\Http\Controllers\Concerns\ReceivesChunks;
 use App\Jobs\Hosting\HostingJobs;
 use App\Models\Application;
+use App\Support\Activity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -99,6 +100,8 @@ final class FileController
             $this->transfers->delete($id);
         }
 
+        Activity::log('files.edit', "Edited {$path} (".Areas::ALL[$area][0].')', $application);
+
         return $request->wantsJson()
             ? response()->json(['sha256' => $written['sha256'], 'size' => $written['size'], 'message' => 'Saved.'])
             : redirect()->route('files.edit', ['application' => $application, 'area' => $area, 'path' => $path])->with('status', 'Saved.');
@@ -121,6 +124,7 @@ final class FileController
 
             return $this->back($application, $area, Areas::parent($path))->withErrors(['files' => $this->message($e)]);
         }
+        Activity::log('files.download', 'Downloaded '.($path === '' ? 'all of ' : '').($path === '' ? Areas::ALL[$area][0] : $path), $application);
         $name = $path === '' ? $application->slug.'-'.$area : basename($path);
         if (($stat['type'] ?? '') === 'dir') {
             $name .= '.zip';
@@ -137,7 +141,8 @@ final class FileController
         $dir = Areas::path((string) $request->input('dir', ''), 'dir');
         $name = Areas::name((string) $request->input('name'));
 
-        return $this->attempt($application, $area, $dir, fn () => $this->agent->files('mkdir', $application->slug, $area, ['path' => Areas::join($dir, $name)]), "Folder {$name} created.");
+        return $this->attempt($application, $area, $dir, fn () => $this->agent->files('mkdir', $application->slug, $area, ['path' => Areas::join($dir, $name)]), "Folder {$name} created.",
+            ['files.mkdir', 'Created the folder '.Areas::join($dir, $name)]);
     }
 
     public function createFile(Request $request, Application $application): RedirectResponse
@@ -154,6 +159,8 @@ final class FileController
             $this->transfers->delete($id);
         }
 
+        Activity::log('files.create', 'Created the file '.Areas::join($dir, $name), $application);
+
         return redirect()->route('files.edit', ['application' => $application, 'area' => $area, 'path' => Areas::join($dir, $name)])->with('status', "{$name} created.");
     }
 
@@ -162,7 +169,8 @@ final class FileController
         [$area, $path] = $this->target($request);
         $name = Areas::name((string) $request->input('name'));
 
-        return $this->attempt($application, $area, Areas::parent($path), fn () => $this->agent->files('rename', $application->slug, $area, ['path' => $path, 'name' => $name]), "Renamed to {$name}.");
+        return $this->attempt($application, $area, Areas::parent($path), fn () => $this->agent->files('rename', $application->slug, $area, ['path' => $path, 'name' => $name]), "Renamed to {$name}.",
+            ['files.rename', "Renamed {$path} to {$name}"]);
     }
 
     public function move(Request $request, Application $application): RedirectResponse
@@ -171,7 +179,8 @@ final class FileController
         $paths = $this->selection($request);
         $to = Areas::path((string) $request->input('to', ''), 'to');
 
-        return $this->attempt($application, $area, $to, fn () => $this->agent->files('move', $application->slug, $area, ['paths' => $paths, 'to' => $to]), count($paths).' item(s) moved.');
+        return $this->attempt($application, $area, $to, fn () => $this->agent->files('move', $application->slug, $area, ['paths' => $paths, 'to' => $to]), count($paths).' item(s) moved.',
+            ['files.move', 'Moved '.implode(', ', array_slice($paths, 0, 5)).(count($paths) > 5 ? ' and '.(count($paths) - 5).' more' : '')." to /{$to}"]);
     }
 
     /**
@@ -261,6 +270,8 @@ final class FileController
             Cache::forget("files.upload.{$upload}");
         }
 
+        Activity::log('files.upload', ($r['replaced'] ? 'Replaced ' : 'Uploaded ').$r['path'].' ('.number_format($r['size'] / 1024, 0).' KB)', $application);
+
         return response()->json(['path' => $r['path'], 'size' => $r['size'], 'replaced' => $r['replaced']]);
     }
 
@@ -290,6 +301,7 @@ final class FileController
             $file->move(dirname($this->transfers->path($id)), $id);
             try {
                 $this->agent->files('upload', $application->slug, $area, ['path' => Areas::join($dir, $name), 'transfer' => $id, 'overwrite' => $request->boolean('overwrite')]);
+                Activity::log('files.upload', 'Uploaded '.Areas::join($dir, $name), $application);
                 $done++;
             } catch (AgentException $e) {
                 return $this->back($application, $area, $dir)->withErrors(['files' => $name.': '.$this->message($e)]);
@@ -354,13 +366,17 @@ final class FileController
         return redirect()->route('files.index', array_filter(['application' => $application, 'area' => $area, 'path' => $dir], fn ($v) => $v !== ''));
     }
 
-    private function attempt(Application $application, string $area, string $dir, callable $call, string $done): RedirectResponse
+    /**
+     * @param  array{0: string, 1: string}  $log  the audit log action and summary
+     */
+    private function attempt(Application $application, string $area, string $dir, callable $call, string $done, array $log): RedirectResponse
     {
         try {
             $call();
         } catch (AgentException $e) {
             return $this->back($application, $area, $dir)->withErrors(['files' => $this->message($e)]);
         }
+        Activity::log($log[0], $log[1], $application);
 
         return $this->back($application, $area, $dir)->with('status', $done);
     }

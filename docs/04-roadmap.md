@@ -265,7 +265,7 @@ allowlisted, schema-validated operations; per-application isolation; CloudForge 
 | M6 Application Import | Create a website from a ZIP or Git with a guided wizard; detection; deploy from uploaded files | **done** (2026-10-09): `source: upload`, ZIP inspection and review, `application.import` job, deployment from Website files, static websites; server suite `import` 25/25 |
 | M7 Hosting Jobs | Long operations as jobs with progress | **done** (2026-10-09): `hosting_jobs`, live job page, Activity (jobs, deployments, backups), plain-language failures ([HOSTING-PLATFORM.md](HOSTING-PLATFORM.md)) |
 | M8 Hosting UX | Redesigned panel (design system), simplified dashboard, human error messages | **done** for the redesign (2026-10-09): Tailwind design system on every page, sidebar, dashboard, website wizard, light/dark, CSP-strict, UI snapshot checks; new screens follow it |
-| M9 Audit | Activity log in the panel | planned |
+| M9 Audit | Activity log in the panel | **done** (2026-10-09): plain-language audit log (who, what, which website, from where; names never values), filters, website overview card, one-year retention ([HOSTING-PLATFORM.md](HOSTING-PLATFORM.md)) |
 | M10 Isolation | Hosting-account ownership of domains and applications; cross-app/domain tests | planned |
 | M11 Backup Integration | Delete backups, safety backup before restore | **done** (2026-10-09): safety backup before every restore with automatic recovery, retention guard, `backup.delete`; backup suite 56/56 (off-server destination still D-23) |
 | M12 Full Hosting Acceptance | The non-technical user test of the master plan, section 52, end to end | planned |

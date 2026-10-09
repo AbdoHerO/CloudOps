@@ -10,6 +10,8 @@ use App\Agent\Exceptions\AgentException;
 use App\Jobs\RunDeployment;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Support\Activity;
+use App\Support\Actor;
 use Illuminate\Support\Carbon;
 
 /**
@@ -77,8 +79,22 @@ final class Deployer
             $app->update(['current_release' => $deployment->release, 'status' => 'deployed']);
             $this->startInitialProcesses($app);
         }
+        $this->logOutcome($deployment, $app);
 
         return $deployment;
+    }
+
+    /**
+     * The audit log line of a finished deployment, under the person (or push) that asked for it.
+     */
+    private function logOutcome(Deployment $deployment, Application $app): void
+    {
+        $what = match ($deployment->status) {
+            'successful' => "Deployment #{$deployment->id} is online",
+            'rolled_back' => "Deployment #{$deployment->id} failed after the switch; the previous version was put back",
+            default => "Deployment #{$deployment->id} failed".($deployment->error_step ? ' at '.Deployment::stepLabel($deployment->error_step) : '').'; the website kept its previous version',
+        };
+        Actor::actingAs($deployment->requested_by, fn () => Activity::log('deploy.finish', $what, $app, $deployment->status === 'successful' ? 'ok' : 'failed'));
     }
 
     /**
@@ -145,6 +161,9 @@ final class Deployer
         $deployment->update([
             'status' => 'failed', 'error_step' => 'agent', 'error_message' => mb_substr($message, 0, 500), 'finished_at' => now(),
         ]);
+        if ($deployment->application !== null) {
+            $this->logOutcome($deployment, $deployment->application);
+        }
 
         return $deployment;
     }
