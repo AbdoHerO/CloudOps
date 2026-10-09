@@ -830,3 +830,52 @@ asks the zone's own Cloudflare nameserver (`lovisa.ns.cloudflare.com`), and pass
 - Reinstall the previous panel release and agent 0.12.0. The new tables and columns are ignored
   by the older code.
 - `/etc/cloudops/dns` can be removed once a token was connected.
+
+## Off-server backups to Cloudflare R2 (D-23) · agent 0.14.2, panel release 20261009T121843Z (2026-10-09)
+
+The owner chose Cloudflare R2 (bucket `cloudops-backups`, private, with an R2 API token for
+Object Read & Write on that bucket only), with the credentials managed in the panel.
+
+| Change | Where |
+|---|---|
+| Agent 0.13.0 → 0.14.0 → 0.14.2 (0.14.2 SHA-256 `ca44863d1bc5345c00ac7989388c3035bc92a6561d36fa86123be4d7746ba5aa`): `backup.remote.key`, `.test`, `.upload`, `.list`, `.verify`, `.fetch`, `.delete` (minio-go for S3, age for encryption) | `/usr/local/sbin/cloudops-agent` (install-agent.sh, verified) |
+| Panel release `20261009T121843Z` (SHA-256 `938f1323c29922966845702042143d765a415ba098320c1002b3d8fb3d3022ec`): Settings → Backup storage, off-server copies after each backup, the Backups page's R2 actions | `/srv/cloudops/panel` (install-panel.sh, verified) |
+| Migration `backup_storage` (the R2 settings, the credentials and the recovery key encrypted with `APP_KEY`) and the `remote_*` columns of `backup_runs` | panel database |
+
+**Nothing else changed:**
+
+- no file outside CloudOps' namespace;
+- no firewall or Nginx change, no new listener;
+- the agent opens outbound HTTPS to `<account>.r2.cloudflarestorage.com` only when the panel asks
+  for an off-server operation;
+- the agent writes encrypted temporary files under `/var/lib/cloudops/backups/.remote-tmp`
+  (root 0700) and removes each one after its upload.
+
+**Verified on the server:**
+
+- **Before any credential was saved:**
+  - the backup key operations;
+  - an unknown R2 account refused by Cloudflare at TLS, reported as "check the Account ID", with
+    the made-up credentials masked in the agent audit log;
+  - an endpoint that is not R2's refused before anything is sent.
+
+  `remote` 6/6.
+- **The Settings page:** opened by the auth suite's administrator, with no credential on it
+  (`auth` 57/57). `db` 46/46 and `backup` 56/56 are unchanged.
+
+**Waiting on the owner:** entering the R2 settings in Settings → Backup storage
+([BACKUPS-OFF-SERVER.md](BACKUPS-OFF-SERVER.md), "Setting up"). Then `run-server-suites.sh remote`
+runs the live check:
+
+1. the connection test;
+2. a wrong secret refused;
+3. a real backup of the test website uploaded, verified, brought back and restored, then deleted
+   from R2;
+4. the secret and the recovery key searched for in every log, the journal, the database and the
+   panel's files.
+
+**Undo:**
+
+- Turn off-server copies off, or disconnect, in the panel; nothing in R2 is deleted.
+- Or reinstall agent 0.13.0 and the previous panel release. The `backup_storage` table is ignored
+  by the older code.
