@@ -720,3 +720,29 @@ user, `co_` database or user, pool, application site, worker unit, cron entry, d
 or backup remains; `nginx -t` passes; the panel answers. The CloudOps PHP-FPM master is stopped
 while no application exists and starts with the next one.
 
+
+---
+
+## Hosting platform M5, M7, M8 · agent 0.10.1, panel release 20261009T023239Z (2026-10-09)
+
+Owner's authorisation of 2026-10-09 (master plan). Identity checked before each change
+(hostname `always-free-arm`, machine-id `806b55f5d924`).
+
+| Change | Where |
+|---|---|
+| Agent 0.10.1 (SHA-256 `bb1bc3a0c535b5461de7a81a33e7c3e5f70843dc7d839e83b105c961379079c2`): the fourteen `filesystem.*` File Manager operations, run by `cloudops-agent files-helper` as the website's user | `/usr/local/sbin/cloudops-agent` (install-agent.sh, verified); `/etc/cloudops/agent.json` unchanged (defaults: `transfer_dir` `/srv/cloudops/panel/shared/transfer`, uploads 1 GiB, extraction 2 GiB) |
+| Panel: new design system, hosting jobs (`hosting_jobs` table), Activity, File Manager, editor; assets built into the release by `scripts/package-panel.sh` | `/srv/cloudops/panel/releases/…` (install-panel.sh, verified) |
+| Transfer folder for File Manager uploads and downloads | `/srv/cloudops/panel/shared/transfer`, `cloudops` 0700 |
+| The panel's own PHP pool: `request_terminate_timeout` 600 s, `post_max_size`/`upload_max_filesize` 12M; its two sites: `client_max_body_size 12m`, `fastcgi_read_timeout 600s` (8 MiB upload chunks, long transfers) | `/etc/cloudops/panel/php-fpm.conf`, `/etc/cloudops/nginx/sites/_panel.conf`, `_panel-public.conf` (CloudOps-owned; `php-fpm --test` and `nginx -t` passed) |
+
+Found on the server and fixed: the agent's systemd unit (`RestrictSUIDSGID=yes`) blocks
+`openat2` with ENOSYS and the helper inherits that filter; agent 0.10.0 failed every file
+operation. Agent 0.10.1 falls back to an equivalent component-by-component resolution; the
+hardening is unchanged. A first pool file with `#` comments was refused by `php-fpm --test` and
+the previous configuration stayed in place (installer gate working as designed).
+
+Tests on the server: `files` 45/45, `m1` 40/40, `m2` 60/60, `panel` 13/13, `tls` 59/59 (the
+disposable fixture was created and removed by run-server-suites.sh; nothing left).
+
+Not changed: `/etc/nginx` outside the CloudOps bridge, the firewall, certificates, the managed
+domain, CloudForge resources.
