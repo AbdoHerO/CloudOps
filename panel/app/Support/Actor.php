@@ -11,15 +11,42 @@ use Illuminate\Support\Facades\Auth;
  */
 final class Actor
 {
+    private static ?string $override = null;
+
     public static function current(): string
     {
+        if (self::$override !== null) {
+            return self::$override;
+        }
+        $id = Auth::id();
+        if ($id !== null) {
+            return 'user:'.$id;
+        }
         if (app()->runningInConsole()) {
             $user = function_exists('posix_getpwuid') ? (posix_getpwuid(posix_geteuid())['name'] ?? null) : null;
 
             return 'cli:'.($user ?? 'unknown');
         }
-        $id = Auth::id();
 
-        return $id === null ? 'anonymous' : 'user:'.$id;
+        return 'anonymous';
+    }
+
+    /**
+     * Run $fn on behalf of $actor (a queued job acting for the person who asked for it).
+     *
+     * @template T
+     *
+     * @param  callable(): T  $fn
+     * @return T
+     */
+    public static function actingAs(string $actor, callable $fn): mixed
+    {
+        $previous = self::$override;
+        self::$override = $actor;
+        try {
+            return $fn();
+        } finally {
+            self::$override = $previous;
+        }
     }
 }

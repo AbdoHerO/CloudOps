@@ -196,6 +196,54 @@ $$('[data-fill]').forEach((button) => {
     });
 });
 
+// A running job's page follows it live: stage and progress from /jobs/{id}/status, then a reload
+// once it has finished (the page then shows the result and its details).
+const jobBox = $('[data-job-status-url]');
+if (jobBox) {
+    const stage = $('[data-job-stage]');
+    const bar = $('[data-job-progress]');
+    const poll = async () => {
+        try {
+            const res = await fetch(jobBox.dataset.jobStatusUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            if (res.ok) {
+                const job = await res.json();
+                if (job.finished) {
+                    window.location.reload();
+                    return;
+                }
+                if (stage && job.stage) stage.textContent = job.stage;
+                if (bar && job.progress !== null) bar.value = job.progress;
+            }
+        } catch {
+            /* a missed poll is retried */
+        }
+        setTimeout(poll, 1500);
+    };
+    setTimeout(poll, 1000);
+}
+
+// The "running" indicator in the top bar stays current while operations run. It polls only
+// while something runs, so an idle page never keeps the session alive by itself.
+const busy = $('[data-busy]');
+if (busy && !busy.hidden) {
+    const count = $('[data-busy-count]', busy);
+    const refreshBusy = async () => {
+        try {
+            const res = await fetch(busy.dataset.busyUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            if (res.ok) {
+                const data = await res.json();
+                count.textContent = data.count;
+                busy.hidden = data.count === 0;
+                if (busy.hidden) return;
+            }
+        } catch {
+            /* ignored: the next refresh tries again */
+        }
+        setTimeout(refreshBusy, 5000);
+    };
+    setTimeout(refreshBusy, 5000);
+}
+
 // Status messages fade after a while.
 $$('[data-dismiss-after]').forEach((el) => {
     setTimeout(() => el.remove(), Number(el.dataset.dismissAfter) * 1000);

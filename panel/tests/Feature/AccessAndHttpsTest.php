@@ -7,6 +7,7 @@ use App\Auth\RecoveryCodes;
 use App\Auth\Totp;
 use App\Models\Application;
 use App\Models\AuditEvent;
+use App\Models\HostingJob;
 use App\Models\Server;
 use App\Models\User;
 use App\Monitoring\Monitor;
@@ -175,10 +176,15 @@ it('issues a certificate for one of the application hostnames', function () {
         ->answer('cert.issue', new AgentError('precondition_failed', 'no Cloudflare token'));
 
     $this->from('/applications/shop')->post('/applications/shop/certificates', ['hostname' => 'other.example.com'])->assertSessionHasErrors('certificate');
-    $this->from('/applications/shop')->post('/applications/shop/certificates', ['hostname' => 'shop.example.com'])->assertSessionHas('status');
-    $this->from('/applications/shop')->post('/applications/shop/certificates', ['hostname' => 'shop.example.com'])->assertSessionHasErrors('certificate');
+    expect(HostingJob::query()->count())->toBe(0);
+    $this->post('/applications/shop/certificates', ['hostname' => 'shop.example.com'])->assertRedirect();
+    $this->post('/applications/shop/certificates', ['hostname' => 'shop.example.com'])->assertRedirect();
 
-    expect($this->agent->calls[0]['params'])->toBe(['slug' => 'shop', 'hostname' => 'shop.example.com', 'method' => 'origin_ca']);
+    [$ok, $failed] = HostingJob::query()->orderBy('id')->get()->all();
+    expect($this->agent->calls[0]['params'])->toBe(['slug' => 'shop', 'hostname' => 'shop.example.com', 'method' => 'origin_ca'])
+        ->and($ok->status)->toBe('successful')->and($ok->application_id)->toBe($shop->id)
+        ->and($ok->stage)->toBe('shop.example.com is served over HTTPS (certificate valid until 2041-10-08).')
+        ->and($failed->status)->toBe('failed')->and($failed->error)->toBe('HTTPS could not be enabled for shop.example.com. It cannot be done in the current state.');
 });
 
 it('checks an HTTPS hostname through its HTTPS server', function () {

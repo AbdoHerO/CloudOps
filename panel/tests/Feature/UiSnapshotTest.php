@@ -3,6 +3,7 @@
 use App\Agent\Agent;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Models\HostingJob;
 use App\Models\Server;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -116,6 +117,11 @@ it('renders every page for visual review', function () {
     }
     $latest = Deployment::query()->latest('id')->firstOrFail();
     $shop->backupRuns()->create(['kind' => 'backup', 'status' => 'successful', 'backup_id' => '20261009T033000Z', 'requested_by' => 'scheduler', 'message' => 'database and files, 9.0 MiB']);
+    $running = HostingJob::query()->create(['type' => 'domain.secure', 'status' => 'running', 'resource' => 'example.org', 'stage' => 'Issuing the certificate for example.org and *.example.org',
+        'progress' => 40, 'params' => ['zone' => 'example.org'], 'requested_by' => "user:{$user->id}", 'started_at' => now()->subSeconds(12)]);
+    $failed = HostingJob::query()->create(['type' => 'certificate.issue', 'application_id' => $shop->id, 'status' => 'failed', 'resource' => 'www.myshop.example',
+        'error' => 'HTTPS could not be enabled for www.myshop.example. It cannot be done in the current state.', 'error_detail' => 'precondition_failed: www.myshop.example is not under a managed domain',
+        'params' => ['hostname' => 'www.myshop.example'], 'requested_by' => "user:{$user->id}", 'started_at' => now()->subMinutes(5), 'finished_at' => now()->subMinutes(5)->addSeconds(3)]);
 
     $save = function (string $name, string $html) use ($out) {
         file_put_contents("{$out}/{$name}.html", $html);
@@ -127,7 +133,8 @@ it('renders every page for visual review', function () {
         'overview-new' => '/applications/blog', 'deployments' => '/applications/shop/deployments', 'deployment' => "/deployments/{$latest->id}",
         'domains' => '/applications/shop/domains', 'environment' => '/applications/shop/environment', 'database' => '/applications/shop/database',
         'workers' => '/applications/shop/workers', 'logs' => '/applications/shop/logs', 'backups' => '/applications/shop/backups',
-        'settings' => '/applications/shop/settings', 'https' => '/https',
+        'settings' => '/applications/shop/settings', 'https' => '/https', 'activity' => '/activity',
+        'job-running' => "/jobs/{$running->id}", 'job-failed' => "/jobs/{$failed->id}",
     ] as $name => $url) {
         $save($name, $this->get($url)->assertOk()->getContent());
     }

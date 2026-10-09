@@ -10,6 +10,7 @@ use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DomainController;
 use App\Http\Controllers\EnvironmentController;
+use App\Http\Controllers\JobController;
 use App\Http\Controllers\LogController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TlsController;
@@ -41,6 +42,12 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/https', [TlsController::class, 'index'])->name('https.index');
     Route::post('/https/domains', [TlsController::class, 'storeZone'])->name('https.zones.store');
     Route::post('/https/renew', [TlsController::class, 'renew'])->name('https.renew');
+
+    Route::get('/activity', [JobController::class, 'index'])->name('jobs.index');
+    Route::get('/activity/active', [JobController::class, 'active'])->name('jobs.active');
+    Route::get('/jobs/{job}', [JobController::class, 'show'])->name('jobs.show');
+    Route::get('/jobs/{job}/status', [JobController::class, 'status'])->name('jobs.status');
+    Route::post('/jobs/{job}/cancel', [JobController::class, 'cancel'])->name('jobs.cancel');
 
     Route::get('/applications', [ApplicationController::class, 'index'])->name('applications.index');
     Route::get('/applications/create', [ApplicationController::class, 'create'])->name('applications.create');

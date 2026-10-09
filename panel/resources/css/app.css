@@ -736,6 +736,32 @@
         background: var(--bar);
         border-radius: 999px;
     }
+    /* no value yet: a moving band says "working" without inventing a percentage */
+    progress.progress:indeterminate {
+        background: linear-gradient(90deg, var(--surface-3) 0 25%, var(--brand) 50%, var(--surface-3) 75% 100%);
+        background-size: 200% 100%;
+        animation: indeterminate 1.3s linear infinite;
+    }
+    progress.progress:indeterminate::-webkit-progress-bar {
+        background: transparent;
+    }
+    progress.progress:indeterminate::-moz-progress-bar {
+        background: transparent;
+    }
+    @keyframes indeterminate {
+        from {
+            background-position: 100% 0;
+        }
+        to {
+            background-position: -100% 0;
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        progress.progress:indeterminate,
+        .spinner {
+            animation-duration: 4s;
+        }
+    }
     .kv {
         display: grid;
         grid-template-columns: minmax(130px, max-content) 1fr;

@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
+use App\Jobs\Hosting\HostingJobs;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -34,34 +35,25 @@ final class TlsController
         return view('https.index', ['status' => $status, 'agentError' => $agentError]);
     }
 
-    public function storeZone(Request $request, Agent $agent): RedirectResponse
+    /**
+     * Securing a domain asks Cloudflare for a certificate: it runs as a hosting job.
+     */
+    public function storeZone(Request $request, HostingJobs $jobs): RedirectResponse
     {
         /** @var array{zone: string} $data */
         $data = $request->validate([
             'zone' => ['required', 'string', 'max:253', 'regex:'.ApplicationController::HOSTNAME],
         ], ['zone.regex' => 'Enter the domain in lower case, such as example.com.']);
-        try {
-            $run = $agent->addManagedDomain($data['zone']);
-        } catch (AgentError $e) {
-            return back()->withInput()->withErrors(['zone' => "The agent refused: {$e->errorCode}: {$e->getMessage()}"]);
-        } catch (AgentException $e) {
-            return back()->withInput()->withErrors(['zone' => $e->getMessage()]);
-        }
+        $job = $jobs->start('domain.secure', $data['zone'], ['zone' => $data['zone']]);
 
-        return redirect()->route('https.index')->with('status', "{$data['zone']} is a managed domain: ".self::summary($run));
+        return redirect()->route('jobs.show', $job);
     }
 
-    public function renew(Agent $agent): RedirectResponse
+    public function renew(HostingJobs $jobs): RedirectResponse
     {
-        try {
-            $run = $agent->renewCertificates();
-        } catch (AgentError $e) {
-            return redirect()->route('https.index')->withErrors(['renew' => "{$e->errorCode}: {$e->getMessage()}"]);
-        } catch (AgentException $e) {
-            return redirect()->route('https.index')->withErrors(['renew' => $e->getMessage()]);
-        }
+        $job = $jobs->start('certificates.renew', 'all certificates');
 
-        return redirect()->route('https.index')->with('status', 'Certificates checked: '.self::summary($run));
+        return redirect()->route('jobs.show', $job);
     }
 
     /**

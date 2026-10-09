@@ -89,6 +89,14 @@ class Application extends Model
     }
 
     /**
+     * @return HasMany<HostingJob, $this>
+     */
+    public function hostingJobs(): HasMany
+    {
+        return $this->hasMany(HostingJob::class);
+    }
+
+    /**
      * @return HasMany<HealthCheck, $this>
      */
     public function healthChecks(): HasMany

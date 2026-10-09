@@ -15,7 +15,11 @@
         ['Dashboard', 'layout-dashboard', route('dashboard'), request()->routeIs('dashboard')],
         ['Websites', 'layers', route('applications.index'), request()->routeIs('applications.*', 'deployments.*', 'domains.index', 'environment.*', 'databases.*', 'workers.*', 'logs.*', 'backups.*', 'settings.*')],
         ['Domains & SSL', 'shield-check', route('https.index'), request()->routeIs('https.*')],
+        ['Activity', 'activity', route('jobs.index'), request()->routeIs('jobs.*')],
     ];
+    $busy = \App\Models\HostingJob::query()->active()->count()
+        + \App\Models\Deployment::query()->whereNotIn('status', \App\Models\Deployment::FINISHED)->count()
+        + \App\Models\BackupRun::query()->whereIn('status', ['pending', 'running'])->count();
 @endphp
 <div class="shell" data-shell>
     <aside class="sidebar" id="sidebar">
@@ -49,6 +53,7 @@
             <button type="button" class="btn btn-ghost btn-icon menu-toggle" data-nav-toggle aria-controls="sidebar" aria-expanded="false" aria-label="Menu"><x-icon name="menu" /></button>
             <div class="min-w-0 flex-1 truncate text-[13px] soft">@yield('crumbs')</div>
             @yield('topbar-actions')
+            <a href="{{ route('jobs.index') }}" class="badge badge-brand badge-live" data-busy data-busy-url="{{ route('jobs.active') }}" @if ($busy === 0) hidden @endif><span data-busy-count>{{ $busy }}</span>&nbsp;running</a>
         </header>
         <main class="content">
             @if (session('status'))

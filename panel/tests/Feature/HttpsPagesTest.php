@@ -2,6 +2,8 @@
 
 use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
+use App\Models\AuditEvent;
+use App\Models\HostingJob;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\RecordingAgent;
@@ -43,25 +45,41 @@ it('warns when the CloudOps Cloudflare token is missing', function () {
     $this->get('/https')->assertOk()->assertSee('not on the server');
 });
 
-it('adds a managed domain through the agent', function () {
+it('secures a managed domain as a hosting job', function () {
     $this->agent->answer('tls.zone.add', ['zone' => 'abdocloud.com', 'run' => tlsRun([
         ['certificate' => 'zone-abdocloud.com', 'action' => 'issued'], ['application' => 'shop', 'action' => 'site_updated'],
     ])]);
-    $this->post('/https/domains', ['zone' => 'abdocloud.com'])->assertRedirect('/https')
-        ->assertSessionHas('status', 'abdocloud.com is a managed domain: 1 issued, 1 site(s) updated.');
-    expect($this->agent->calls[0])->toBe(['op' => 'tls.zone.add', 'params' => ['zone' => 'abdocloud.com']]);
+    $response = $this->post('/https/domains', ['zone' => 'abdocloud.com']);
+    $job = HostingJob::query()->sole();
+    $response->assertRedirect("/jobs/{$job->id}");
+    expect($this->agent->calls[0])->toBe(['op' => 'tls.zone.add', 'params' => ['zone' => 'abdocloud.com']])
+        ->and($job->type)->toBe('domain.secure')->and($job->status)->toBe('successful')->and($job->progress)->toBe(100)
+        ->and($job->stage)->toBe('abdocloud.com is a managed domain: 1 issued, 1 site(s) updated.')
+        ->and($job->requested_by)->toBe('user:'.auth()->id());
+    // audited under the person who asked for the job, not the queue worker
+    expect(AuditEvent::query()->where('operation', 'job.domain.secure')->value('actor'))->toBe('user:'.auth()->id());
+    $this->get("/jobs/{$job->id}")->assertOk()->assertSee('abdocloud.com is a managed domain')->assertDontSee('data-job-status-url', false);
 });
 
-it('refuses an invalid domain before calling the agent and shows agent refusals', function () {
+it('refuses an invalid domain before starting anything and explains a failure plainly', function () {
     $this->post('/https/domains', ['zone' => 'Example.COM/../x'])->assertSessionHasErrors('zone');
-    expect($this->agent->calls)->toBe([]);
+    expect($this->agent->calls)->toBe([])->and(HostingJob::query()->count())->toBe(0);
     $this->agent->answer('tls.zone.add', new AgentError('operation_failed', 'the domain was not added: Cloudflare refused the certificate'));
-    $this->from('/https')->post('/https/domains', ['zone' => 'other.org'])->assertSessionHasErrors('zone');
+    $this->post('/https/domains', ['zone' => 'other.org']);
+    $job = HostingJob::query()->sole();
+    expect($job->status)->toBe('failed')
+        ->and($job->error)->toBe('other.org could not be secured. The server could not complete the operation.')
+        ->and($job->error_detail)->toBe('operation_failed: the domain was not added: Cloudflare refused the certificate');
+    $this->get("/jobs/{$job->id}")->assertOk()->assertSee('other.org could not be secured')->assertSee('Technical details')
+        ->assertSee('Cloudflare refused the certificate');
 });
 
-it('checks and renews the certificates now', function () {
+it('checks and renews the certificates now as a job', function () {
     $this->agent->answer('tls.renew', tlsRun([['certificate' => 'zone-abdocloud.com', 'action' => 'valid', 'detail' => '364 days left']]))
         ->answer('tls.renew', new AgentError('operation_failed', '1 certificate or site change(s) failed; the certificates in use are unchanged'));
-    $this->post('/https/renew')->assertRedirect('/https')->assertSessionHas('status', 'Certificates checked: 1 valid.');
-    $this->post('/https/renew')->assertRedirect('/https')->assertSessionHasErrors('renew');
+    $this->post('/https/renew')->assertRedirect();
+    $this->post('/https/renew')->assertRedirect();
+    [$ok, $failed] = HostingJob::query()->orderBy('id')->get()->all();
+    expect($ok->status)->toBe('successful')->and($ok->stage)->toBe('Certificates checked: 1 valid.')
+        ->and($failed->status)->toBe('failed')->and($failed->error)->toStartWith('The certificates could not be checked.');
 });
