@@ -170,25 +170,95 @@
             <div class="card-head"><h2>Recovery key</h2></div>
             <div class="card-pad grid gap-3 text-[13px] soft">
                 @if ($storage->hasKey())
-                    <p>Backups are encrypted with a key whose private half is your <strong class="text-ink">recovery key</strong>, made {{ $storage->key_created_at?->diffForHumans() }}.
+                    <p>Backups are encrypted with a key whose private half is your <strong class="text-ink">recovery key</strong> <span class="mono">{{ \App\Models\BackupKey::fingerprint($storage->recipient) }}</span>, made {{ $storage->key_created_at?->diffForHumans() }}.
                         @if ($storage->key_confirmed_at) You confirmed it is saved. @else <span class="text-bad">Not confirmed as saved yet: off-server copies wait for it.</span>@endif</p>
                     <p>Without it, the copies in R2 cannot be read, not even by CloudOps on a new server. Keep it in a password manager, away from this server.</p>
+                    @if ($storage->current_key_copies !== null)
+                        <p class="text-xs muted">{{ $storage->current_key_copies }} {{ $storage->current_key_copies === 1 ? 'copy' : 'copies' }} in R2 open with it{{ $storage->usage_checked_at ? ' (counted '.$storage->usage_checked_at->diffForHumans().')' : '' }}.@if ($storage->unknown_key_copies) <span class="text-bad">{{ $storage->unknown_key_copies }} {{ $storage->unknown_key_copies === 1 ? 'copy needs' : 'copies need' }} a key CloudOps does not have: add it below.</span>@endif</p>
+                    @endif
+                    @if ($storage->hasPendingKey())
+                        <x-alert tone="warn" title="A new recovery key waits.">
+                            <p class="inline">Key <span class="mono">{{ \App\Models\BackupKey::fingerprint($storage->pending_recipient) }}</span>, made {{ $storage->pending_created_at?->diffForHumans() }}. It is not in use: copies are still encrypted to the current key.</p>
+                            <p class="mt-1">It was shown once. If you stored it, confirm it here; if not, discard it and make another.</p>
+                            <div class="mt-2 flex flex-wrap gap-2">
+                                <form method="POST" action="{{ route('storage.key.activate') }}" class="flex flex-wrap items-center gap-2">
+                                    @csrf
+                                    <label class="check"><input type="checkbox" name="saved" value="1" required> <span>I stored the new key</span></label>
+                                    <button type="submit" class="btn btn-primary btn-sm" data-loading="Proving the key…"><x-icon name="shield-check" :size="14" /> Prove it and put it in use</button>
+                                </form>
+                                <form method="POST" action="{{ route('storage.key.discard') }}">
+                                    @csrf
+                                    <button type="submit" class="btn btn-secondary btn-sm">Discard it</button>
+                                </form>
+                            </div>
+                        </x-alert>
+                    @endif
                     <form method="POST" action="{{ route('storage.key.reveal') }}" class="grid gap-2">
                         @csrf
                         <label class="label" for="reveal-password">Your password, to show it</label>
                         <input class="input" id="reveal-password" name="password" type="password" required autocomplete="current-password">
                         <button type="submit" class="btn btn-secondary btn-sm w-fit"><x-icon name="eye" :size="14" /> Show the recovery key</button>
                     </form>
+                    <details @if ($errors->has('password_new')) open @endif>
+                        <summary class="cursor-pointer text-brand">Make a new recovery key</summary>
+                        <form method="POST" action="{{ route('storage.key.new') }}" class="mt-2 grid gap-2" autocomplete="off">
+                            @csrf
+                            <p>For when the current key may have been seen by someone else. The new key is shown once; it is put in use only after you confirm you stored it and CloudOps has proven it through your bucket. Until then, nothing changes.</p>
+                            <p>The copies already in R2 are not changed: they keep opening with the current key, which CloudOps keeps (encrypted) until the retention removes them. Keep your copy of it until then too.</p>
+                            <label class="label" for="new-key-password">Your password</label>
+                            <input class="input" id="new-key-password" name="password" type="password" required autocomplete="current-password">
+                            <button type="submit" class="btn btn-secondary btn-sm w-fit"><x-icon name="key-round" :size="14" /> Make a new recovery key</button>
+                        </form>
+                    </details>
                 @else
                     <p>Made when the bucket is first connected, and shown to you once to keep.</p>
                 @endif
-                <details>
-                    <summary class="cursor-pointer text-brand">Use a recovery key from before (a new server)</summary>
+
+                @if ($keptKeys->isNotEmpty())
+                    <div class="grid gap-2 border-t border-line pt-3">
+                        <h3 class="text-[13px] font-semibold text-ink">Previous keys kept</h3>
+                        <p class="text-xs muted">Copies made with an earlier key open only with that key. CloudOps keeps each one, encrypted, until no copy in R2 needs it.</p>
+                        @foreach ($keptKeys as $kept)
+                            <div class="rounded-lg border border-line p-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <span class="mono text-ink">{{ \App\Models\BackupKey::fingerprint($kept->recipient) }}</span>
+                                        <span class="text-xs muted">{{ $kept->origin === 'replaced' ? 'replaced '.($kept->retired_at?->diffForHumans() ?? '') : 'taken back '.$kept->created_at?->diffForHumans() }}</span>
+                                    </div>
+                                    @if ($kept->copies === null)
+                                        <x-badge tone="plain">not counted yet</x-badge>
+                                    @elseif ($kept->copies > 0)
+                                        <x-badge tone="info">{{ $kept->copies }} {{ $kept->copies === 1 ? 'copy needs' : 'copies need' }} it</x-badge>
+                                    @else
+                                        <x-badge tone="ok">no copy needs it</x-badge>
+                                    @endif
+                                </div>
+                                @if ($kept->copies === 0)
+                                    <form method="POST" action="{{ route('storage.key.forget', $kept) }}" class="mt-2 flex flex-wrap items-end gap-2" data-confirm="CloudOps forgets this key for good. It checks first that no copy in R2 needs it." data-confirm-title="Forget this previous key?" data-confirm-label="Forget" data-confirm-danger>
+                                        @csrf
+                                        @method('DELETE')
+                                        <div class="grid gap-1">
+                                            <label class="label" for="forget-{{ $kept->id }}">Your password</label>
+                                            <input class="input" id="forget-{{ $kept->id }}" name="password" type="password" required autocomplete="current-password">
+                                        </div>
+                                        <button type="submit" class="btn btn-ghost btn-sm">Forget it</button>
+                                    </form>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
+                <details @if ($errors->has('identity')) open @endif>
+                    <summary class="cursor-pointer text-brand">Use a recovery key from before (a new server, or an older key)</summary>
                     <form method="POST" action="{{ route('storage.key.import') }}" class="mt-2 grid gap-2" autocomplete="off">
                         @csrf
                         <label class="label" for="identity">Recovery key</label>
                         <textarea class="input mono min-h-[70px]" id="identity" name="identity" required spellcheck="false" placeholder="AGE-SECRET-KEY-1…"></textarea>
-                        @if ($storage->hasKey())<label class="check"><input type="checkbox" name="replace" value="1"> <span>Replace the current key</span></label>@endif
+                        @if ($storage->hasKey())
+                            <label class="check"><input type="radio" name="use" value="older" checked> <span>Keep it to read the copies made with it (new copies still use the current key)</span></label>
+                            <label class="check"><input type="radio" name="use" value="current"> <span>Use it for new copies too (the current key is kept for the copies made with it)</span></label>
+                        @endif
                         <button type="submit" class="btn btn-secondary btn-sm w-fit">Use this key</button>
                     </form>
                 </details>

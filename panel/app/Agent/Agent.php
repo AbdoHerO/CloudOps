@@ -491,6 +491,20 @@ class Agent
     }
 
     /**
+     * The connection test with a backup encryption key as well: the test object is encrypted to
+     * $recipient and, once read back, decrypted with $identity (a new recovery key, proven before
+     * it replaces the current one).
+     *
+     * @param  array{endpoint: string, bucket: string, region: string, prefix: string, access_key_id: string, secret_access_key: string}  $remote
+     * @return array{steps: list<array{name: string, ok: bool, duration_ms: int}>, bytes: int, duration_ms: int}
+     */
+    public function remoteTestKey(#[\SensitiveParameter] array $remote, string $recipient, #[\SensitiveParameter] string $identity): array
+    {
+        /** @var array{steps: list<array{name: string, ok: bool, duration_ms: int}>, bytes: int, duration_ms: int} */
+        return $this->run('backup.remote.test', $remote + ['recipient' => $recipient, 'identity' => $identity]);
+    }
+
+    /**
      * @param  array{endpoint: string, bucket: string, region: string, prefix: string, access_key_id: string, secret_access_key: string}  $remote
      * @return array<string, mixed> the remote object
      */

@@ -129,7 +129,7 @@
     <div class="card-head"><div><h2>Off-server copies</h2><p class="mt-1 text-[13px] soft">In Cloudflare R2, encrypted. Check one (download, decrypt and compare every checksum, changing nothing), or bring it back to this server to restore it.</p></div></div>
     <div class="table-wrap">
         <table class="table">
-            <thead><tr><th>Backup</th><th>Contents</th><th>Size</th><th>Copied</th><th class="text-right"></th></tr></thead>
+            <thead><tr><th>Backup</th><th>Contents</th><th>Size</th><th>Copied</th><th>Opens with</th><th class="text-right"></th></tr></thead>
             <tbody>
             @foreach ($copies->sortByDesc('id') as $c)
                 <tr>
@@ -142,6 +142,7 @@
                     <td class="soft">{{ $c['database'] ? 'Database and files' : 'Files' }}</td>
                     <td class="soft">{{ number_format($c['size_bytes'] / 1048576, 1) }} MiB</td>
                     <td class="soft">{{ $c['uploaded_at'] ? \Illuminate\Support\Carbon::parse((string) $c['uploaded_at'])->diffForHumans() : '—' }}</td>
+                    <td>@php([$keyLabel, $keyTone] = $keyLabels[$c['id']] ?? ['—', 'plain'])<x-badge :tone="$keyTone">{{ $keyLabel }}</x-badge></td>
                     <td class="text-right">
                         <div class="flex justify-end gap-2">
                             @if ($c['complete'])

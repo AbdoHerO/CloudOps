@@ -112,3 +112,10 @@ it('loads contracts that reject hostile requests', function () {
     ]))->toBeFalse()
         ->and(Contracts::request(['v' => 1, 'id' => 'x', 'op' => 'shell execute', 'params' => (object) []]))->toBeFalse();
 });
+
+it('accepts the connection test with a new recovery key, and only a well-formed one', function () {
+    $key = ['recipient' => 'age1'.str_repeat('q', 58), 'identity' => 'AGE-SECRET-KEY-1'.str_repeat('Q', 58)];
+    expect(Contracts::params('backup.remote.test', R2 + $key))->toBeTrue()
+        ->and(Contracts::params('backup.remote.test', R2 + ['recipient' => 'age1../x', 'identity' => $key['identity']]))->toBeFalse()
+        ->and(Contracts::params('backup.remote.test', R2 + ['recipient' => $key['recipient'], 'identity' => 'not a key']))->toBeFalse();
+});

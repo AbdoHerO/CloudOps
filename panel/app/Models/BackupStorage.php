@@ -37,6 +37,11 @@ use Illuminate\Support\Carbon;
  * @property ?string $identity encrypted: the recovery key
  * @property ?Carbon $key_created_at
  * @property ?Carbon $key_confirmed_at
+ * @property ?string $pending_recipient a new recovery key, not active yet
+ * @property ?string $pending_identity encrypted
+ * @property ?Carbon $pending_created_at
+ * @property ?int $current_key_copies copies in R2 made with the current key, at the last count
+ * @property ?int $unknown_key_copies copies made with a key CloudOps does not have
  * @property ?int $usage_bytes
  * @property ?int $usage_objects
  * @property ?Carbon $usage_checked_at
@@ -51,7 +56,7 @@ use Illuminate\Support\Carbon;
     'connected_at', 'last_test_at', 'last_test_ok', 'last_test_message', 'last_upload_at', 'last_error', 'retention', 'recipient', 'identity',
     'key_created_at', 'key_confirmed_at', 'usage_bytes', 'usage_objects', 'usage_checked_at', 'ops_month', 'class_a_ops', 'class_b_ops',
     'warn_storage_gb', 'warn_class_a', 'warn_class_b'])]
-#[Hidden(['access_key_id', 'secret_access_key', 'identity'])]
+#[Hidden(['access_key_id', 'secret_access_key', 'identity', 'pending_identity'])]
 class BackupStorage extends Model
 {
     protected $table = 'backup_storage';
@@ -76,9 +81,10 @@ class BackupStorage extends Model
     protected function casts(): array
     {
         return [
-            'access_key_id' => 'encrypted', 'secret_access_key' => 'encrypted', 'identity' => 'encrypted', 'enabled' => 'boolean',
+            'access_key_id' => 'encrypted', 'secret_access_key' => 'encrypted', 'identity' => 'encrypted', 'pending_identity' => 'encrypted', 'enabled' => 'boolean',
             'last_test_ok' => 'boolean', 'connected_at' => 'datetime', 'last_test_at' => 'datetime', 'last_upload_at' => 'datetime',
-            'key_created_at' => 'datetime', 'key_confirmed_at' => 'datetime', 'usage_checked_at' => 'datetime', 'retention' => 'integer',
+            'key_created_at' => 'datetime', 'key_confirmed_at' => 'datetime', 'pending_created_at' => 'datetime', 'usage_checked_at' => 'datetime', 'retention' => 'integer',
+            'current_key_copies' => 'integer', 'unknown_key_copies' => 'integer',
             'usage_bytes' => 'integer', 'usage_objects' => 'integer', 'class_a_ops' => 'integer', 'class_b_ops' => 'integer',
             'warn_class_a' => 'integer', 'warn_class_b' => 'integer',
         ];
@@ -98,6 +104,45 @@ class BackupStorage extends Model
     public function hasKey(): bool
     {
         return ($this->recipient ?? '') !== '' && ($this->identity ?? '') !== '';
+    }
+
+    /** A new recovery key was made and waits for the owner's confirmation. */
+    public function hasPendingKey(): bool
+    {
+        return ($this->pending_recipient ?? '') !== '' && ($this->pending_identity ?? '') !== '';
+    }
+
+    /**
+     * The recovery key that opens a copy encrypted to $recipient: the current key or a kept
+     * previous one. A copy whose metadata names no key was made with the current key (before
+     * copies said so). Null when CloudOps does not have that key.
+     */
+    public function identityFor(?string $recipient): ?string
+    {
+        if (($recipient ?? '') === '' || $recipient === $this->recipient) {
+            return $this->hasKey() ? (string) $this->identity : null;
+        }
+        $kept = BackupKey::query()->where('recipient', $recipient)->first();
+
+        return $kept?->identity;
+    }
+
+    /**
+     * Which key opens a copy, in plain words.
+     *
+     * @return array{0: string, 1: string} label and badge tone
+     */
+    public function keyLabel(?string $recipient): array
+    {
+        if (($recipient ?? '') === '' || $recipient === $this->recipient) {
+            return ['Current key', 'plain'];
+        }
+        $kept = BackupKey::query()->where('recipient', $recipient)->first();
+        if ($kept !== null) {
+            return [$kept->origin === 'replaced' ? 'Previous key '.BackupKey::fingerprint($recipient) : 'Older key '.BackupKey::fingerprint($recipient), 'info'];
+        }
+
+        return ['Unknown key '.BackupKey::fingerprint($recipient), 'bad'];
     }
 
     /**

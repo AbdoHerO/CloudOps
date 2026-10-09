@@ -64,12 +64,27 @@ func (d *Deps) backupRemoteKey(_ context.Context, call Call) (any, *protocol.Err
 	return map[string]any{"recipient": recipient, "identity": identity}, nil
 }
 
+// backupRemoteTest is the connection test; with a recipient and an identity (a new recovery key,
+// before the panel switches to it) the test object is also encrypted and decrypted with them.
 func (d *Deps) backupRemoteTest(ctx context.Context, call Call) (any, *protocol.Error) {
-	var p remoteParams
+	var p struct {
+		remoteParams
+		Recipient string `json:"recipient"`
+		Identity  string `json:"identity"`
+	}
 	if err := decode(call.Params, &p); err != nil {
 		return nil, err
 	}
-	res, err := remote.Test(ctx, p.Config)
+	var res remote.TestResult
+	var err error
+	switch {
+	case p.Recipient == "" && p.Identity == "":
+		res, err = remote.Test(ctx, p.Config)
+	case p.Recipient != "" && p.Identity != "":
+		res, err = remote.TestWithKey(ctx, p.Config, p.Recipient, p.Identity)
+	default:
+		return nil, fail(protocol.CodeInvalidParams, "give both the recipient and the identity, or neither")
+	}
 	if err != nil {
 		return nil, remoteFail(err)
 	}

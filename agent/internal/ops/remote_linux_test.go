@@ -127,6 +127,21 @@ func TestRemoteBackupLifecycleThroughTheOperations(t *testing.T) {
 	if _, perr := remoteCall(t, d.backupRemoteTest, "backup.remote.test", cfg); perr != nil {
 		t.Fatalf("test: %v", perr)
 	}
+	// a new recovery key, proven through the bucket before the panel switches to it
+	next, perr := remoteCall(t, d.backupRemoteKey, "backup.remote.key", map[string]any{})
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	res, perr := remoteCall(t, d.backupRemoteTest, "backup.remote.test", with(cfg, map[string]any{"recipient": next["recipient"], "identity": next["identity"]}))
+	if perr != nil || len(res["steps"].([]any)) != 5 || res["steps"].([]any)[2].(map[string]any)["name"] != "decrypt" {
+		t.Fatalf("test with a new key: %v %v", res, perr)
+	}
+	if _, perr := remoteCall(t, d.backupRemoteTest, "backup.remote.test", with(cfg, map[string]any{"recipient": recipient, "identity": next["identity"]})); perr == nil || perr.Code != protocol.CodePreconditionFailed {
+		t.Fatalf("a key that does not open what was encrypted: %v", perr)
+	}
+	if _, perr := remoteCall(t, d.backupRemoteTest, "backup.remote.test", with(cfg, map[string]any{"recipient": recipient})); perr == nil || perr.Code != protocol.CodeInvalidParams {
+		t.Fatalf("a recipient without an identity: %v", perr)
+	}
 	bad := with(cfg, map[string]any{"secret_access_key": "wrongButWellFormedSecret0123456789"})
 	bad["access_key_id"] = "ffffffffffffffffffffffffffffffff"
 	if _, perr := remoteCall(t, d.backupRemoteTest, "backup.remote.test", bad); perr == nil || perr.Code != protocol.CodePreconditionFailed {
@@ -138,8 +153,8 @@ func TestRemoteBackupLifecycleThroughTheOperations(t *testing.T) {
 		t.Fatalf("upload: %v %v", up, perr)
 	}
 	list, perr := remoteCall(t, d.backupRemoteList, "backup.remote.list", with(cfg, map[string]any{"slug": "shop"}))
-	if perr != nil || len(list["objects"].([]any)) != 1 {
-		t.Fatalf("list: %v %v", list, perr)
+	if perr != nil || len(list["objects"].([]any)) != 1 || list["objects"].([]any)[0].(map[string]any)["recipient"] != recipient {
+		t.Fatalf("list (each copy names the key that opens it): %v %v", list, perr)
 	}
 	if _, perr := remoteCall(t, d.backupRemoteVerify, "backup.remote.verify", with(cfg, map[string]any{"identity": identity, "slug": "shop", "backup_id": backupID})); perr != nil {
 		t.Fatalf("verify: %v", perr)
@@ -174,7 +189,7 @@ func TestRemoteSecretsAreMaskedInTheAuditLog(t *testing.T) {
 	must(t, err)
 	creds := map[string]any{"endpoint": "https://x", "access_key_id": r2KeyID, "secret_access_key": r2Secret, "slug": "shop"}
 	for op, params := range map[string]map[string]any{
-		"backup.remote.test":   creds,
+		"backup.remote.test":   with(creds, map[string]any{"identity": "AGE-SECRET-KEY-1ABC"}),
 		"backup.remote.upload": creds,
 		"backup.remote.list":   creds,
 		"backup.remote.delete": creds,

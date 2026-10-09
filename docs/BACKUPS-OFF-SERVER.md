@@ -82,7 +82,56 @@ taken. The website's **Backups** page shows *In R2* next to each copied backup.
 
 Every change is in the **audit log** (Activity → Audit log), in plain words, never with a value:
 connected, key replaced, secret replaced, test refused, copies on or off, disconnected, recovery
-key shown or imported, each copy and each retention removal.
+key shown, made, put in use, discarded, taken back or forgotten, each copy and each retention
+removal.
+
+## Making a new recovery key
+
+For when the recovery key may have been seen by someone else, or simply to change it.
+
+**Before you start:** keep your copy of the current recovery key. The copies already in R2 were
+made with it and open only with it, until the retention removes them (14 days at the default
+retention of 14 daily copies).
+
+1. **Settings → Backup storage → Recovery key → Make a new recovery key.** Enter your password.
+2. The new key is shown **once**, on a page the browser does not keep. Store it in your password
+   manager, next to the current one.
+   - Nothing changes yet: copies are still encrypted to the current key.
+   - The key waits, encrypted, as *A new recovery key waits* on the Settings page.
+   - It is never shown again: if you did not store it, **Discard it** and make another.
+3. Tick *I stored the new recovery key…* and press **Prove it and put it in use**. CloudOps first:
+   - checks the new key and the current key: each private half must give its public half;
+   - proves the new key through your bucket: a test object is encrypted to it, written, read
+     back, decrypted with it and compared;
+   - lists every copy in R2 and notes which key each one needs.
+4. Then, in one database transaction:
+   - the current key is kept as a **previous key**, encrypted like the current one;
+   - the new key becomes current;
+   - both are read back from the database and checked again before the transaction is
+     committed.
+
+   If any step fails, nothing changes: the current key stays in use and the new one keeps
+   waiting.
+5. From then on, new copies are encrypted to the new key. The page lists each previous key with
+   the number of copies that still need it.
+
+**Nothing in R2 is changed.** No copy is re-encrypted, moved or deleted. Each copy's metadata
+names the public key it was encrypted to, so CloudOps always uses the right key to check or bring
+back a copy. The website's **Backups** page shows it in the *Opens with* column: *Current key*,
+*Previous key …xxxxxxxx*, or *Unknown key …xxxxxxxx* (a key CloudOps does not have).
+
+**Forgetting a previous key.** Once the retention has removed every copy made with a previous
+key, the page shows *no copy needs it* and offers **Forget it** (with your password). CloudOps
+lists the bucket again first. It refuses when:
+
+- any copy still names that key;
+- a copy cannot be read to tell which key it needs, such as an incomplete upload;
+- the listing fails.
+
+You can also keep a previous key indefinitely: it does no harm.
+
+**Showing the keys again.** *Show the recovery key* (with your password) shows the current key
+and every previous key kept. A new key waiting for confirmation is never shown again.
 
 ## Status
 
@@ -109,20 +158,46 @@ copies fail, and when usage passes a warning level.
     It then appears in the list above: **Restore** it as usual, with the safety backup first.
     Nothing live changes until you restore.
 
+## Recovery procedure
+
+Each copy opens with the key it was made with. After a new recovery key, the copies made before
+it need the previous key, and the copies made after it need the new one.
+
+**On the same server** (CloudOps still has every key):
+
+1. The website's **Backups** page lists the copies in R2, with the key each one opens with.
+2. **Check** a copy first if you like: it is downloaded, decrypted and every checksum is
+   compared, writing nothing.
+3. **Bring back** the copy you want. CloudOps picks the right key by itself.
+4. **Restore** it from the local list. A safety backup of the current state is taken first, and
+   put back automatically if the restore fails.
+
+**On a new server** (the old one is lost):
+
+1. Install CloudOps, create the owner account, and connect the bucket in **Settings → Backup
+   storage** with the **same folder** as before. CloudOps makes a new key for this server.
+2. Under **Use a recovery key from before**, paste your **newest** recovery key and choose *Use
+   it for new copies too*. The key made in step 1 is kept, not discarded.
+3. Paste each **older** recovery key you still have, choosing *Keep it to read the copies made
+   with it*.
+4. Create each website again with the **same identifier** (and its database).
+5. On its **Backups** page, every copy shows the key it opens with. A copy marked *Unknown key*
+   needs a key you have not added yet: the fingerprint (`…xxxxxxxx`, the end of its public half)
+   says which.
+6. **Bring back** the newest copy, then **Restore** it.
+
 ## If the server is lost
 
-1. Install CloudOps on the new server (CloudForge, then `install-agent.sh` and
-   `install-panel.sh`), and create the owner account in the browser.
-2. **Settings → Backup storage**: enter the R2 settings, with the **same folder** as the old
-   server (for example `cloudops/always-free-arm/`), and **Test and connect**. A new backup key
-   is made: keep its recovery key too.
-3. Under **Use a recovery key from before**, paste the **old** recovery key and tick *Replace the
-   current key*.
-4. Create each website again with the **same identifier** (and its database).
-5. On its **Backups** page, the copies in R2 are listed: **Bring back** the newest, then
-   **Restore** it.
+Follow *On a new server* above:
 
-Without CloudOps, a copy can still be read with the open-source `age` tool:
+1. Install CloudOps on the new server (CloudForge, then `install-agent.sh` and
+   `install-panel.sh`).
+2. Connect the bucket with the same folder (for example `cloudops/always-free-arm/`).
+3. Take back your recovery keys, newest first.
+4. Bring back and restore each website.
+
+Without CloudOps, a copy can still be read with the open-source `age` tool. The `recipient`
+in its `<id>.json` object says which key it needs:
 
 ```
 age -d -i recovery-key.txt <id>.tar.age | tar -x
@@ -138,6 +213,7 @@ This gives `manifest.json`, `db.sql.gz` (a MySQL dump) and `shared.tar.gz` (the 
 | The panel's `APP_KEY` (`.env`) | The saved R2 credentials and recovery key can no longer be decrypted | Enter the R2 credentials again, and import your copy of the recovery key |
 | The R2 credentials | Copies stop | Create a new R2 API token and enter it (rotation above) |
 | **Your copy of the recovery key** while the server still has it | Nothing yet | Show it again (Settings → Backup storage, with your password) and store it |
+| The recovery key **may have been seen** by someone else | Anyone with it *and* your R2 credentials could read the copies | Make a new recovery key (above). The copies made before stay encrypted to the old key until the retention removes them; if the R2 credentials may have been seen too, replace them as well |
 | **The recovery key everywhere** | **The copies in R2 cannot be read, by anyone** | Make new backups. The old copies are useless; delete them in R2 |
 
 ## Free tier and usage
@@ -177,20 +253,33 @@ At about 20 MB per website backup and 14 copies kept, a few websites stay well i
 | Checksums end to end | Each part's SHA-256 and the encrypted object's SHA-256, verified on check and bring-back (a corrupted copy is refused, tested) |
 | Provider errors not passed on | Errors are mapped to plain messages; the agent never relays R2's text (tested) |
 | Disabling or disconnecting deletes nothing remote | Tested |
+| A new recovery key is proven before it is used | Both keys checked, the new one encrypted and decrypted through the bucket, then the switch in one transaction with both keys read back; any failure changes nothing (tested, including a rollback) |
+| No key is discarded while a copy needs it | The previous key is kept, encrypted. Forgetting it is refused while a copy names it, while a copy cannot be read to tell, or when the listing fails. Taking a key back never discards the current one (tested) |
+| Each copy opens with its own key | Copies name the public key they were encrypted to; copies made before and after a new key are both brought back and restored (tested in Go with real encryption, in the panel against the simulated server, and live with the drill) |
+| A new key is shown once | Rendered directly, `Cache-Control: no-store`, never in the session or on the Settings page again; the password is required to make one (tested) |
 
 **Tests:**
 
 - `agent/internal/remote` against an S3 fake.
 - `agent/internal/ops/remote_linux_test.go`: the operations end to end, every result checked
   against its contract and for credentials.
-- `panel/tests/Feature/BackupStorageTest.php`.
+- `panel/tests/Feature/BackupStorageTest.php`, and `RecoveryKeyRotationTest.php` for a new
+  recovery key, against the simulated server, whose copies open only with their own key.
+- `agent/internal/remote/rotation_test.go`: copies made before and after a new key, with real
+  age encryption; the key-checked connection test.
 - `agent/test/integration-remote.sh`, the live check on the server with the saved settings:
   1. the connection test;
   2. a wrong secret refused;
   3. a real backup copied, listed, verified, brought back and restored into the disposable test
      website, then deleted from R2;
   4. a backup queued as the nightly one is, copied to R2 by the panel's worker, then deleted;
-  5. the secret and the recovery key searched for in logs, the journal, the database and files.
+  5. the new-key drill, inside a database transaction that is always rolled back:
+     - a new key is made, proven and put in use;
+     - a copy is made with it;
+     - the copy made before (previous key) and the one made after (new key) are both brought
+       back and restored;
+     - the saved keys are checked unchanged afterwards.
+  6. the secret and the recovery key searched for in logs, the journal, the database and files.
 
 ### Live verification (2026-10-09)
 
@@ -213,9 +302,9 @@ The owner entered the settings in the panel at 13:39 UTC. `remote` passed 27/27 
 | Operation | Does |
 |---|---|
 | `backup.remote.key` | Make the backup key, or give the public half of a recovery key typed back |
-| `backup.remote.test` | The real connection test above |
+| `backup.remote.test` | The real connection test above; with `recipient` and `identity` (a new recovery key), the test object is also encrypted and decrypted with it (step `decrypt`) |
 | `backup.remote.upload` | Encrypt and copy one local backup |
-| `backup.remote.list` | The copies under the folder, complete or not, and the folder's usage |
+| `backup.remote.list` | The copies under the folder, complete or not, each with the public key it is encrypted to (`recipient`), and the folder's usage |
 | `backup.remote.verify` | Download, decrypt, check (nothing written) |
 | `backup.remote.fetch` | Bring a copy back as a local backup (checked) |
 | `backup.remote.delete` | Delete one copy's two objects (the website repeated as confirmation) |

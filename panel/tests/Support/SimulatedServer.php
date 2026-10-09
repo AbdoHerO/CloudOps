@@ -45,6 +45,15 @@ final class SimulatedServer extends Agent
     /** @var array<string, list<array<string, mixed>>> zone => records */
     public array $records = [];
 
+    /** @var array<string, array<string, array<string, mixed>>> slug => id => off-server copy (R2), with the key it is encrypted to */
+    public array $remote = [];
+
+    /** The storage cannot be reached (every R2 operation fails). */
+    public bool $remoteDown = false;
+
+    /** When set, R2 refuses any other secret, as Cloudflare does. */
+    public ?string $r2Secret = null;
+
     private int $seq = 0;
 
     public function __construct(private readonly string $transferDir) {}
@@ -477,5 +486,138 @@ final class SimulatedServer extends Agent
         $this->backups[$p['slug']][count($this->backups[$p['slug']]) - 1]['label'] = 'safety';
 
         return ['restored' => true, 'database' => true, 'files' => true, 'safety_backup' => $safety['id']];
+    }
+
+    private function opBackupDelete(array $p): array
+    {
+        $before = count($this->backups[$p['slug']] ?? []);
+        $this->backups[$p['slug']] = array_values(array_filter($this->backups[$p['slug']] ?? [], fn (array $b): bool => $b['id'] !== $p['backup_id']));
+
+        return ['deleted' => count($this->backups[$p['slug']]) < $before, 'backup_id' => $p['backup_id']];
+    }
+
+    // --- off-server copies (R2): each copy remembers the public key it was encrypted to, and opens
+    // only with the matching private key, as age does on the real server ------------------------
+
+    /** The public half of a simulated key: derived from the private half, like age's. */
+    public static function recipientOf(string $identity): string
+    {
+        return 'age1'.strtolower(substr($identity, 16));
+    }
+
+    private function simRemoteUp(array $p): void
+    {
+        if ($this->remoteDown) {
+            throw new AgentError('operation_failed', 'the storage could not be reached');
+        }
+        if ($this->r2Secret !== null && ($p['secret_access_key'] ?? null) !== $this->r2Secret) {
+            throw new AgentError('precondition_failed', "the storage refused the credentials (check the Access Key ID, the secret and the token's bucket permission)");
+        }
+    }
+
+    private function simOpens(string $identity, array $copy): void
+    {
+        if (self::recipientOf($identity) !== $copy['recipient']) {
+            throw new AgentError('precondition_failed', 'the backup encryption key does not open this backup');
+        }
+    }
+
+    private function &simCopy(array $p): array
+    {
+        if (! isset($this->remote[$p['slug']][$p['backup_id']])) {
+            throw new AgentError('not_found', 'no such remote backup');
+        }
+
+        return $this->remote[$p['slug']][$p['backup_id']];
+    }
+
+    private function opBackupRemoteKey(array $p): array
+    {
+        if (isset($p['identity'])) {
+            return ['recipient' => self::recipientOf($p['identity'])];
+        }
+        $this->seq++;
+        $identity = 'AGE-SECRET-KEY-1'.strtoupper(substr(hash('sha256', 'key'.$this->seq), 0, 58));
+
+        return ['recipient' => self::recipientOf($identity), 'identity' => $identity];
+    }
+
+    private function opBackupRemoteTest(array $p): array
+    {
+        $this->simRemoteUp($p);
+        $steps = ['upload', 'download_and_verify', 'list', 'delete'];
+        if (isset($p['recipient'], $p['identity'])) {
+            $this->simOpens($p['identity'], ['recipient' => $p['recipient']]);
+            $steps = ['upload', 'download_and_verify', 'decrypt', 'list', 'delete'];
+        }
+
+        return ['steps' => array_map(fn (string $s): array => ['name' => $s, 'ok' => true, 'duration_ms' => 120], $steps), 'bytes' => 65536, 'duration_ms' => 640];
+    }
+
+    private function opBackupRemoteUpload(array $p): array
+    {
+        $this->simRemoteUp($p);
+        $found = array_values(array_filter($this->backups[$p['slug']] ?? [], fn (array $b): bool => $b['id'] === $p['backup_id']));
+        if ($found === []) {
+            throw new AgentError('not_found', 'no such backup');
+        }
+        $b = $found[0];
+        $copy = ['slug' => $p['slug'], 'id' => $b['id'], 'created_at' => $b['created_at'], 'uploaded_at' => $this->simNow(), 'size_bytes' => $b['size_bytes'] + 312,
+            'sha256' => hash('sha256', 'copy'.$b['id'].$p['recipient']), 'database' => $b['database'], 'files' => $b['files'], 'complete' => true,
+            'key' => "cloudops/always-free-arm/backups/{$p['slug']}/{$b['id']}.tar.age", 'recipient' => $p['recipient']] + (isset($b['label']) ? ['label' => $b['label']] : []);
+        $this->remote[$p['slug']][$b['id']] = $copy;
+
+        return ['object' => $copy];
+    }
+
+    private function opBackupRemoteList(array $p): array
+    {
+        $this->simRemoteUp($p);
+        $objects = [];
+        foreach ($this->remote as $slug => $copies) {
+            if (! isset($p['slug']) || $p['slug'] === $slug) {
+                array_push($objects, ...array_values($copies));
+            }
+        }
+        $all = array_merge([], ...array_values(array_map('array_values', $this->remote)));
+
+        return ['objects' => $objects, 'usage' => ['objects' => 2 * count($all), 'bytes' => array_sum(array_column($all, 'size_bytes'))]];
+    }
+
+    private function opBackupRemoteVerify(array $p): array
+    {
+        $this->simRemoteUp($p);
+        $copy = $this->simCopy($p);
+        $this->simOpens($p['identity'], $copy);
+
+        return ['verified' => true, 'object' => $copy];
+    }
+
+    private function opBackupRemoteFetch(array $p): array
+    {
+        $this->simRemoteUp($p);
+        $copy = $this->simCopy($p);
+        $this->simOpens($p['identity'], $copy);
+        foreach ($this->backups[$p['slug']] ?? [] as $b) {
+            if ($b['id'] === $p['backup_id']) {
+                throw new AgentError('conflict', 'the backup is already on this server');
+            }
+        }
+        $local = ['id' => $copy['id'], 'slug' => $copy['slug'], 'created_at' => $copy['created_at'], 'database' => $copy['database'], 'files' => $copy['files'],
+            'size_bytes' => $copy['size_bytes'] - 312, 'sha256' => hash('sha256', 'backup'.$copy['id']), 'location' => 'local'] + (isset($copy['label']) ? ['label' => $copy['label']] : []);
+        $this->backups[$p['slug']][] = $local;
+
+        return ['backup' => $local];
+    }
+
+    private function opBackupRemoteDelete(array $p): array
+    {
+        if ($p['confirm'] !== $p['slug']) {
+            throw new AgentError('invalid_params', 'the confirmation does not match');
+        }
+        $this->simCopy($p);
+        unset($this->remote[$p['slug']][$p['backup_id']]);
+
+        return ['deleted' => true, 'backup_id' => $p['backup_id']];
     }
 }

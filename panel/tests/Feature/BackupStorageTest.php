@@ -6,6 +6,7 @@ use App\Jobs\RunBackupTask;
 use App\Models\ActivityEntry;
 use App\Models\Application;
 use App\Models\AuditEvent;
+use App\Models\BackupKey;
 use App\Models\BackupRun;
 use App\Models\BackupStorage;
 use App\Models\HostingAccount;
@@ -214,12 +215,14 @@ it('shows the off-server copies on the website, checks one and brings one back, 
     $this->get('/applications/shop/backups')->assertOk()->assertSee('Every backup is also copied off the server')->assertSee('In R2')
         ->assertSee('Bring back')->assertSee('20261001T033000Z')->assertDontSee(R2_SECRET)->assertDontSee(AGE_ID);
 
-    $this->agent->answer('backup.remote.verify', ['verified' => true, 'object' => remoteObject('20261001T033000Z')]);
+    $this->agent->answer('backup.remote.list', ['objects' => [remoteObject('20261001T033000Z')], 'usage' => ['objects' => 2, 'bytes' => 482133]])
+        ->answer('backup.remote.verify', ['verified' => true, 'object' => remoteObject('20261001T033000Z')]);
     $this->post('/applications/shop/backups/remote/verify', ['backup_id' => '20261001T033000Z'])->assertSessionHas('status');
     expect(end($this->agent->calls))->toMatchArray(['op' => 'backup.remote.verify'])
         ->and(end($this->agent->calls)['params'])->toMatchArray(['identity' => AGE_ID, 'backup_id' => '20261001T033000Z']);
 
-    $this->agent->answer('backup.remote.fetch', ['backup' => array_merge($local, ['id' => '20261001T033000Z'])]);
+    $this->agent->answer('backup.remote.list', ['objects' => [remoteObject('20261001T033000Z')], 'usage' => ['objects' => 2, 'bytes' => 482133]])
+        ->answer('backup.remote.fetch', ['backup' => array_merge($local, ['id' => '20261001T033000Z'])]);
     $this->post('/applications/shop/backups/remote/fetch', ['backup_id' => '20261001T033000Z'])->assertSessionHas('status');
 
     $dev = User::factory()->create(['is_admin' => false]);
@@ -240,11 +243,16 @@ it('shows the recovery key again only with the password, and takes one back on a
     expect($page->headers->get('Cache-Control'))->toContain('no-store');
 
     $other = 'AGE-SECRET-KEY-1'.str_repeat('Z', 58);
-    $this->agent->answer('backup.remote.key', ['recipient' => 'age1'.str_repeat('z', 58)]);
-    $this->post('/settings/backup-storage/key/import', ['identity' => $other])->assertSessionHasErrors('identity'); // another key: needs "replace"
-    $this->agent->answer('backup.remote.key', ['recipient' => 'age1'.str_repeat('z', 58)]);
-    $this->post('/settings/backup-storage/key/import', ['identity' => $other, 'replace' => '1'])->assertSessionHas('status');
+    $empty = ['objects' => [], 'usage' => ['objects' => 0, 'bytes' => 0]];
+    // another key, by default: kept to read the copies made with it; the current key stays
+    $this->agent->answer('backup.remote.key', ['recipient' => 'age1'.str_repeat('z', 58)])->answer('backup.remote.list', $empty);
+    $this->post('/settings/backup-storage/key/import', ['identity' => $other])->assertSessionHas('status');
+    expect(BackupStorage::current()->identity)->toBe(AGE_ID)->and(BackupKey::query()->sole()->identity)->toBe($other);
+    // as the current key: proven through the bucket first, and the key it replaces is kept, never discarded
+    $this->agent->answer('backup.remote.key', ['recipient' => 'age1'.str_repeat('z', 58)])->answer('backup.remote.test', r2TestResult())->answer('backup.remote.list', $empty);
+    $this->post('/settings/backup-storage/key/import', ['identity' => $other, 'use' => 'current'])->assertSessionHas('status');
     expect(BackupStorage::current()->identity)->toBe($other)->and(BackupStorage::current()->recipient)->toBe('age1'.str_repeat('z', 58))
+        ->and(BackupKey::query()->sole()->identity)->toBe(AGE_ID)->and(BackupKey::query()->sole()->recipient)->toBe(AGE_RCPT)
         ->and(storedEverywhere())->not->toContain($other);
 });
 
@@ -264,6 +272,7 @@ it('checks the off-server backups end to end from the command line, never printi
         ->answer('backup.run', ['backup' => ['id' => '20261009T120000Z', 'slug' => 'shop', 'created_at' => '2026-10-09T12:00:00Z', 'database' => true, 'files' => true,
             'size_bytes' => 400000, 'sha256' => str_repeat('d', 64), 'location' => 'local']])
         ->answer('backup.remote.upload', ['object' => remoteObject('20261009T120000Z')])
+        ->answer('backup.remote.list', ['objects' => [remoteObject('20261009T120000Z')], 'usage' => ['objects' => 2, 'bytes' => 482300]])
         ->answer('backup.remote.list', ['objects' => [remoteObject('20261009T120000Z')], 'usage' => ['objects' => 2, 'bytes' => 482300]])
         ->answer('backup.remote.verify', ['verified' => true, 'object' => remoteObject('20261009T120000Z')])
         ->answer('backup.remote.delete', ['deleted' => true, 'backup_id' => '20261009T120000Z'])

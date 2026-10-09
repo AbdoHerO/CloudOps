@@ -6,7 +6,9 @@ namespace App\Http\Controllers;
 
 use App\Agent\Agent;
 use App\Agent\Exceptions\AgentException;
+use App\Backups\RecoveryKeys;
 use App\Backups\RemoteBackups;
+use App\Models\BackupKey;
 use App\Models\BackupStorage;
 use App\Support\Access;
 use App\Support\Activity;
@@ -16,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 /**
  * Settings → Backup storage (D-23): the owner's Cloudflare R2 bucket for off-server backups.
@@ -42,6 +45,7 @@ final class BackupStorageController
 
         return view('settings.backup-storage', [
             'storage' => $storage, 'state' => $storage->state(), 'warnings' => $storage->warnings(),
+            'keptKeys' => BackupKey::query()->orderByDesc('retired_at')->orderByDesc('id')->get(),
             'defaultPrefix' => 'cloudops/'.(Str::slug((string) gethostname()) ?: 'server').'/',
         ]);
     }
@@ -158,33 +162,116 @@ final class BackupStorageController
         if (! $storage->hasKey()) {
             return back()->withErrors(['storage' => 'There is no backup encryption key yet.']);
         }
-        Activity::log('backup.storage', 'Showed the recovery key');
+        Activity::log('backup.storage', 'Showed the recovery key'.(BackupKey::query()->exists() ? ' and the previous keys kept' : ''));
 
         return $this->recoveryKey($storage, false);
     }
 
     /**
-     * Use a recovery key typed back (a new server reading the old one's backups).
+     * Take back a recovery key typed in: as an older key (to read the copies made with it), or as
+     * the current key (new copies use it; the key it replaces is kept). No key is ever discarded.
      */
-    public function importKey(Request $request, Agent $agent): RedirectResponse
+    public function importKey(Request $request, RecoveryKeys $keys): RedirectResponse
     {
         $identity = trim((string) $request->input('identity'));
         if (preg_match('/^AGE-SECRET-KEY-1[0-9A-Z]{50,70}$/', $identity) !== 1) {
             return back()->withErrors(['identity' => 'Paste the recovery key as it was shown: one line starting with AGE-SECRET-KEY-1.']);
         }
         $storage = BackupStorage::current();
+        $asCurrent = ! $storage->hasKey() || $request->input('use') === 'current';
         try {
-            $recipient = $agent->remoteKey($identity)['recipient'];
-        } catch (AgentException $e) {
-            return back()->withErrors(['identity' => RemoteBackups::safe($e)]);
+            $message = $keys->import($storage, $identity, $asCurrent);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['identity' => $e->getMessage()]);
         }
-        if ($storage->hasKey() && $storage->recipient !== $recipient && ! $request->boolean('replace')) {
-            return back()->withErrors(['identity' => 'This is another key than the current one. Tick "Replace the current key" to use it: backups made with the current key then need the current recovery key.']);
-        }
-        $storage->forceFill(['recipient' => $recipient, 'identity' => $identity, 'key_created_at' => now(), 'key_confirmed_at' => now()])->save();
-        Activity::log('backup.storage', 'Imported a recovery key (the backup encryption key)');
+        Activity::log('backup.storage', $asCurrent ? 'Took back a recovery key as the current key (any key it replaced is kept)' : 'Took back an older recovery key, to read the copies made with it');
 
-        return redirect()->route('storage.show')->with('status', 'Recovery key imported: backups encrypted to it can be verified and brought back.');
+        return redirect()->route('storage.show')->with('status', $message);
+    }
+
+    /**
+     * Make a new recovery key, after the password. It is shown once, here, and waits as pending:
+     * copies keep using the current key until the new one is confirmed and proven.
+     */
+    public function newKey(Request $request, RecoveryKeys $keys): RedirectResponse|Response
+    {
+        $request->validate(['password' => ['required', 'string']]);
+        if (! Hash::check((string) $request->input('password'), (string) Access::user()->getAuthPassword())) {
+            Activity::log('backup.storage', 'A wrong password to make a new recovery key', null, 'failed');
+
+            return back()->withErrors(['password_new' => 'That password is not right. Nothing was changed.']);
+        }
+        $storage = BackupStorage::current();
+        try {
+            $key = $keys->make($storage);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['storage' => $e->getMessage()]);
+        }
+        Activity::log('backup.storage', 'Made a new recovery key '.BackupKey::fingerprint($key['recipient']).' (not in use yet: it waits for confirmation)');
+
+        return response()->view('settings.recovery-key', ['identity' => $key['identity'], 'recipient' => $key['recipient'], 'mode' => 'rotation',
+            'confirmed' => false, 'kept' => collect(), 'previousCopies' => $storage->current_key_copies])
+            ->header('Cache-Control', 'no-store, private');
+    }
+
+    /**
+     * The owner stored the new recovery key: prove it, then make it the current one. A failure
+     * changes nothing: the current key stays in use and the new one stays waiting.
+     */
+    public function activateKey(Request $request, RecoveryKeys $keys): RedirectResponse
+    {
+        $request->validate(['saved' => ['accepted']], ['saved.accepted' => 'Tick the box once the new recovery key is stored somewhere safe, away from this server.']);
+        $storage = BackupStorage::current();
+        $new = (string) $storage->pending_recipient;
+        try {
+            $done = $keys->activate($storage);
+        } catch (RuntimeException $e) {
+            Activity::log('backup.storage', 'The new recovery key was not put in use: '.$e->getMessage(), null, 'failed');
+
+            return redirect()->route('storage.show')->withErrors(['storage' => $e->getMessage().' The current key stays in use.']);
+        }
+        $n = $done['previous_copies'];
+        Activity::log('backup.storage', 'Put the new recovery key '.BackupKey::fingerprint($new).' in use after proving it through the bucket; the previous key '
+            .BackupKey::fingerprint($done['previous'])." is kept for the {$n} ".($n === 1 ? 'copy' : 'copies').' made with it');
+
+        return redirect()->route('storage.show')->with('status', 'The new recovery key is in use: new copies are encrypted to it. '
+            .($n > 0 ? "The {$n} ".($n === 1 ? 'copy' : 'copies').' made with the previous key still open with the previous key only: CloudOps keeps it, encrypted, until the retention removes them. Keep your copy of it until then too.'
+                : 'No copy in R2 needs the previous key; CloudOps keeps it until you forget it.'));
+    }
+
+    /** Throw away a new recovery key that was not confirmed (for example, one that was not stored). */
+    public function discardKey(RecoveryKeys $keys): RedirectResponse
+    {
+        $storage = BackupStorage::current();
+        if (! $storage->hasPendingKey()) {
+            return redirect()->route('storage.show');
+        }
+        $keys->discard($storage);
+        Activity::log('backup.storage', 'Discarded a new recovery key that was not put in use');
+
+        return redirect()->route('storage.show')->with('status', 'The new recovery key was discarded. The current key stays in use.');
+    }
+
+    /**
+     * Forget a kept previous key, after the password, only when no copy in R2 needs it.
+     */
+    public function forgetKey(Request $request, BackupKey $backupKey, RecoveryKeys $keys): RedirectResponse
+    {
+        $request->validate(['password' => ['required', 'string']]);
+        if (! Hash::check((string) $request->input('password'), (string) Access::user()->getAuthPassword())) {
+            Activity::log('backup.storage', 'A wrong password to forget a previous recovery key', null, 'failed');
+
+            return back()->withErrors(['password_forget' => 'That password is not right. The key is kept.']);
+        }
+        $fingerprint = BackupKey::fingerprint($backupKey->recipient);
+        try {
+            $keys->forget(BackupStorage::current(), $backupKey);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['storage' => $e->getMessage()]);
+        }
+        Activity::log('backup.storage', "Forgot the previous recovery key {$fingerprint}: no copy in R2 needed it");
+
+        return redirect()->route('storage.show')->with('status', "The previous recovery key {$fingerprint} is forgotten: no copy in R2 needed it.");
     }
 
     public function toggle(): RedirectResponse
@@ -293,7 +380,8 @@ final class BackupStorageController
      */
     private function recoveryKey(BackupStorage $storage, bool $new): Response
     {
-        return response()->view('settings.recovery-key', ['identity' => (string) $storage->identity, 'recipient' => (string) $storage->recipient, 'new' => $new,
-            'confirmed' => $storage->key_confirmed_at !== null])->header('Cache-Control', 'no-store, private');
+        return response()->view('settings.recovery-key', ['identity' => (string) $storage->identity, 'recipient' => (string) $storage->recipient, 'mode' => $new ? 'first' : 'reveal',
+            'confirmed' => $storage->key_confirmed_at !== null, 'kept' => $new ? collect() : BackupKey::query()->orderByDesc('retired_at')->orderByDesc('id')->get()])
+            ->header('Cache-Control', 'no-store, private');
     }
 }

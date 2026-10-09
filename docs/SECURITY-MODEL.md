@@ -186,6 +186,12 @@ website's processes cannot read another's files, socket or database. Deployments
   - The private key is the owner's **recovery key**: shown once, kept by the owner, and stored
     encrypted in the panel to verify and bring back copies. Showing it again needs the password.
   - Without it, the copies cannot be read by anyone.
+- **A new recovery key, never a lost one.**
+  - The owner can make a new key with the password. It is shown once and put in use only after
+    the owner confirms it is stored and the panel proves it through the bucket.
+  - The previous key is kept, encrypted, so the copies made with it stay readable. It can be
+    forgotten only when a fresh listing shows that no copy needs it.
+  - Copies in R2 are never changed by this. Each copy names the public key it was encrypted to.
 - **Deletes are exact.** Remote deletes name one backup's two objects. Nothing outside the
   configured folder is written or deleted. Disabling or disconnecting deletes nothing.
 

@@ -8,6 +8,7 @@ use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Models\Application;
+use App\Models\BackupKey;
 use App\Models\BackupRun;
 use App\Models\BackupStorage;
 use App\Support\Activity;
@@ -116,9 +117,85 @@ final class RemoteBackups
             $list = $this->agent->remoteList($storage->params());
             $storage->countRequests(1 + intdiv($list['usage']['objects'], 1000), count($list['objects']));
             $storage->forceFill(['usage_bytes' => $list['usage']['bytes'], 'usage_objects' => $list['usage']['objects'], 'usage_checked_at' => now()])->save();
+            self::recordKeyCounts($storage, $list['objects']);
         } catch (AgentException) {
             // the page says when the numbers were last read
         }
+    }
+
+    /**
+     * How many copies each key opens: the current key, each kept previous key, and keys CloudOps
+     * does not have. A copy whose metadata could not be read (no key named) is counted nowhere.
+     *
+     * @param  list<array<string, mixed>>  $objects  every copy under the prefix
+     */
+    public static function recordKeyCounts(BackupStorage $storage, array $objects): void
+    {
+        $counts = RecoveryKeys::countByKey($objects);
+        $kept = BackupKey::query()->get();
+        $known = $kept->pluck('recipient')->push((string) $storage->recipient)->all();
+        foreach ($kept as $key) {
+            $key->forceFill(['copies' => $counts[$key->recipient] ?? 0, 'copies_checked_at' => now()])->save();
+        }
+        $unknown = array_sum(array_filter($counts, fn (string $r): bool => ! in_array($r, $known, true), ARRAY_FILTER_USE_KEY));
+        $storage->forceFill(['current_key_copies' => $counts[(string) $storage->recipient] ?? 0, 'unknown_key_copies' => $unknown])->save();
+    }
+
+    /**
+     * Download, decrypt and check one copy, with the key it names, writing nothing.
+     *
+     * @return array<string, mixed> the copy
+     */
+    public function verify(Application $application, string $id): array
+    {
+        $storage = BackupStorage::current();
+        $identity = $this->keyFor($application, $storage, $id);
+        $object = $this->agent->remoteVerify($storage->params(), $identity, $application->slug, $id);
+        $storage->countRequests(0, 2);
+
+        return $object;
+    }
+
+    /**
+     * Bring one copy back to this server as a local backup (checked), with the key it names.
+     *
+     * @return array<string, mixed> the local backup
+     */
+    public function fetch(Application $application, string $id): array
+    {
+        $storage = BackupStorage::current();
+        $identity = $this->keyFor($application, $storage, $id);
+        $backup = $this->agent->remoteFetch($storage->params(), $identity, $application->slug, $id);
+        $storage->countRequests(0, 2);
+
+        return $backup;
+    }
+
+    /**
+     * The recovery key that opens one copy of the website: the copy's metadata names the public
+     * key it was encrypted to, and the panel holds the current key and the kept previous ones.
+     */
+    private function keyFor(Application $application, BackupStorage $storage, string $id): string
+    {
+        if (! $storage->isConfigured() || ! $storage->hasKey()) {
+            throw new RuntimeException('The off-server storage or the backup key is not set up.');
+        }
+        $list = $this->agent->remoteList($storage->params(), $application->slug);
+        $storage->countRequests(1, count($list['objects']));
+        foreach ($list['objects'] as $o) {
+            if ($o['id'] !== $id || $o['slug'] !== $application->slug) {
+                continue;
+            }
+            $identity = $storage->identityFor(isset($o['recipient']) ? (string) $o['recipient'] : null);
+            if ($identity === null) {
+                throw new RuntimeException('This copy was encrypted with a recovery key CloudOps does not have ('.BackupKey::fingerprint((string) $o['recipient'])
+                    .'). Add that key in Settings → Backup storage → "Use a recovery key from before".');
+            }
+
+            return $identity;
+        }
+
+        throw new RuntimeException("There is no off-server copy {$id} of this website.");
     }
 
     /**

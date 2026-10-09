@@ -190,6 +190,25 @@ type TestResult struct {
 // the prefix's connection-test folder, reads it back and compares its SHA-256, finds it in a
 // listing, deletes it and checks it is gone. Nothing else in the bucket is touched.
 func Test(ctx context.Context, c Config) (TestResult, error) {
+	return test(ctx, c, nil, nil)
+}
+
+// TestWithKey is Test with a backup encryption key as well (a new recovery key, before it
+// replaces the current one): the test object is encrypted to recipient before it is written, and
+// once read back it is decrypted with identity and compared with what was encrypted.
+func TestWithKey(ctx context.Context, c Config, recipient, identity string) (TestResult, error) {
+	rcpt, err := age.ParseX25519Recipient(recipient)
+	if err != nil {
+		return TestResult{}, ErrKey
+	}
+	ident, err := age.ParseX25519Identity(strings.TrimSpace(identity))
+	if err != nil {
+		return TestResult{}, ErrKey
+	}
+	return test(ctx, c, rcpt, ident)
+}
+
+func test(ctx context.Context, c Config, rcpt *age.X25519Recipient, ident *age.X25519Identity) (TestResult, error) {
 	cl, err := c.client()
 	if err != nil {
 		return TestResult{}, err
@@ -202,11 +221,23 @@ func Test(ctx context.Context, c Config) (TestResult, error) {
 		res.Steps = append(res.Steps, Step{Name: name, OK: err == nil, DurationMS: time.Since(t).Milliseconds()})
 		return err
 	}
-	body := make([]byte, 64<<10)
-	_, _ = rand.Read(body)
+	plain := make([]byte, 64<<10)
+	_, _ = rand.Read(plain)
+	body := plain
+	if rcpt != nil {
+		var enc bytes.Buffer
+		w, err := age.Encrypt(&enc, rcpt)
+		if err != nil {
+			return res, ErrKey
+		}
+		if _, err := w.Write(plain); err != nil || w.Close() != nil {
+			return res, ErrFailed
+		}
+		body = enc.Bytes()
+	}
 	sum := sha256.Sum256(body)
 	key := fmt.Sprintf("%s%d-%s.bin", c.testPrefix(), time.Now().Unix(), hex.EncodeToString(sum[:4]))
-	res.Bytes = int64(len(body))
+	res.Bytes = int64(len(plain))
 	written := false
 	defer func() { // never leave the test object behind
 		if written {
@@ -221,6 +252,7 @@ func Test(ctx context.Context, c Config) (TestResult, error) {
 		return res, classify(err)
 	}
 	written = true
+	var got bytes.Buffer
 	if err := step("download_and_verify", func() error {
 		obj, err := cl.GetObject(ctx, c.Bucket, key, minio.GetObjectOptions{})
 		if err != nil {
@@ -228,7 +260,7 @@ func Test(ctx context.Context, c Config) (TestResult, error) {
 		}
 		defer func() { _ = obj.Close() }()
 		h := sha256.New()
-		if _, err := io.Copy(h, io.LimitReader(obj, int64(len(body))+1)); err != nil {
+		if _, err := io.Copy(io.MultiWriter(h, &got), io.LimitReader(obj, int64(len(body))+1)); err != nil {
 			return err
 		}
 		if !bytes.Equal(h.Sum(nil), sum[:]) {
@@ -237,6 +269,25 @@ func Test(ctx context.Context, c Config) (TestResult, error) {
 		return nil
 	}); err != nil {
 		return res, classify(err)
+	}
+	if ident != nil {
+		if err := step("decrypt", func() error {
+			dec, err := age.Decrypt(&got, ident)
+			if err != nil {
+				return ErrKey
+			}
+			h := sha256.New()
+			if _, err := io.Copy(h, io.LimitReader(dec, int64(len(plain))+1)); err != nil {
+				return ErrKey
+			}
+			want := sha256.Sum256(plain)
+			if !bytes.Equal(h.Sum(nil), want[:]) {
+				return ErrIntegrity
+			}
+			return nil
+		}); err != nil {
+			return res, classify(err)
+		}
 	}
 	if err := step("list", func() error {
 		for o := range cl.ListObjects(ctx, c.Bucket, minio.ListObjectsOptions{Prefix: c.testPrefix(), Recursive: true, MaxKeys: 100}) {
@@ -306,11 +357,12 @@ type Object struct {
 	Label      string `json:"label,omitempty"`
 	Complete   bool   `json:"complete"`
 	Key        string `json:"key"`
+	Recipient  string `json:"recipient"` // the public key it is encrypted to: which recovery key opens it
 }
 
 func (m Meta) object(key string, complete bool) Object {
 	return Object{Slug: m.Slug, ID: m.ID, CreatedAt: m.CreatedAt, UploadedAt: m.UploadedAt, SizeBytes: m.SizeBytes, SHA256: m.SHA256,
-		Database: m.Database, Files: m.Files, Label: m.Label, Complete: complete, Key: key}
+		Database: m.Database, Files: m.Files, Label: m.Label, Complete: complete, Key: key, Recipient: m.Recipient}
 }
 
 // Source is a finished local backup to upload.

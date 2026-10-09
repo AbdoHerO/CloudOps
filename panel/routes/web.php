@@ -87,6 +87,10 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/key/confirm', [BackupStorageController::class, 'confirmKey'])->name('key.confirm');
         Route::post('/key/reveal', [BackupStorageController::class, 'revealKey'])->name('key.reveal')->middleware('throttle:5,1');
         Route::post('/key/import', [BackupStorageController::class, 'importKey'])->name('key.import')->middleware('throttle:5,1');
+        Route::post('/key/new', [BackupStorageController::class, 'newKey'])->name('key.new')->middleware('throttle:5,1');
+        Route::post('/key/activate', [BackupStorageController::class, 'activateKey'])->name('key.activate')->middleware('throttle:10,1');
+        Route::post('/key/discard', [BackupStorageController::class, 'discardKey'])->name('key.discard');
+        Route::delete('/key/kept/{backupKey}', [BackupStorageController::class, 'forgetKey'])->name('key.forget')->middleware('throttle:5,1');
         Route::post('/toggle', [BackupStorageController::class, 'toggle'])->name('toggle');
         Route::put('/limits', [BackupStorageController::class, 'limits'])->name('limits');
         Route::delete('/', [BackupStorageController::class, 'disconnect'])->name('disconnect');

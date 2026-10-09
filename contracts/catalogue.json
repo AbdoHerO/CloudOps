@@ -361,9 +361,9 @@
     },
     {
       "name": "backup.remote.test",
-      "summary": "Prove an off-server storage configuration (Cloudflare R2, S3-compatible) with real, scoped requests: write a random test object under the prefix's connection-test folder, read it back and compare its SHA-256, find it in a listing, delete it and check it is gone. Nothing else in the bucket is touched; the credentials are secret parameters and never stored.",
+      "summary": "Prove an off-server storage configuration (Cloudflare R2, S3-compatible) with real, scoped requests: write a random test object under the prefix's connection-test folder, read it back and compare its SHA-256, find it in a listing, delete it and check it is gone. With a recipient and an identity (a new recovery key, before the panel switches to it), the test object is also encrypted to the recipient and, once read back, decrypted with the identity and compared. Nothing else in the bucket is touched; the credentials and the identity are secret parameters and never stored.",
       "phase": 21, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
-      "timeout_seconds": 120, "secret_params": ["access_key_id", "secret_access_key"], "idempotency": "read-only (the test object is removed)"
+      "timeout_seconds": 120, "secret_params": ["access_key_id", "secret_access_key", "identity"], "idempotency": "read-only (the test object is removed)"
     },
     {
       "name": "backup.remote.upload",
@@ -373,7 +373,7 @@
     },
     {
       "name": "backup.remote.list",
-      "summary": "The remote backups (of one website, or all) under the prefix, each marked complete when its metadata and data match, and what the prefix holds (objects, bytes).",
+      "summary": "The remote backups (of one website, or all) under the prefix, each marked complete when its metadata and data match, with the public recipient it is encrypted to (which recovery key opens it), and what the prefix holds (objects, bytes).",
       "phase": 21, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 120, "secret_params": ["access_key_id", "secret_access_key"], "idempotency": "read-only"
     },

@@ -52,6 +52,8 @@ final class BackupController
             'backups' => $list['backups'] ?? null,
             'destination' => $list['destination'] ?? ['kind' => 'local', 'off_server' => false],
             'storage' => $storage, 'remote' => $remote, 'remoteError' => $remoteError,
+            // which recovery key opens each copy (the current one, a kept previous one, or one CloudOps does not have)
+            'keyLabels' => collect($remote ?? [])->mapWithKeys(fn (array $o): array => [(string) $o['id'] => $storage->keyLabel(isset($o['recipient']) ? (string) $o['recipient'] : null)])->all(),
             'backupRuns' => $application->backupRuns()->latest('id')->limit(10)->get(),
             'agentError' => $agentError,
         ]);
@@ -131,21 +133,17 @@ final class BackupController
     /**
      * Download, decrypt and check a remote copy, without writing anything.
      */
-    public function verifyRemote(Request $request, Application $application, Agent $agent): RedirectResponse
+    public function verifyRemote(Request $request, Application $application, RemoteBackups $remote): RedirectResponse
     {
         $id = $this->backupId($request);
-        $storage = BackupStorage::current();
-        if (! $storage->isConfigured() || ! $storage->hasKey()) {
-            return back()->withErrors(['backup' => 'The off-server storage or the backup key is not set up.']);
-        }
         try {
-            $object = $agent->remoteVerify($storage->params(), (string) $storage->identity, $application->slug, $id);
-        } catch (AgentException $e) {
-            Activity::log('backup.remote', "The check of the off-server copy {$id} failed: ".RemoteBackups::safe($e), $application, 'failed');
+            $object = $remote->verify($application, $id);
+        } catch (RuntimeException $e) {
+            $why = $e instanceof AgentException ? RemoteBackups::safe($e) : $e->getMessage();
+            Activity::log('backup.remote', "The check of the off-server copy {$id} failed: {$why}", $application, 'failed');
 
-            return back()->withErrors(['backup' => "The off-server copy of {$id} did not check: ".RemoteBackups::safe($e)]);
+            return back()->withErrors(['backup' => "The off-server copy of {$id} did not check: {$why}"]);
         }
-        $storage->countRequests(0, 2);
         Activity::log('backup.remote', "Checked the off-server copy {$id}: downloaded, decrypted, every checksum matches", $application);
 
         return back()->with('status', "The off-server copy of {$id} is good: downloaded, decrypted and every checksum matches ("
@@ -155,19 +153,16 @@ final class BackupController
     /**
      * Bring a remote copy back to this server as a local backup (then restore it as usual).
      */
-    public function fetchRemote(Request $request, Application $application, Agent $agent): RedirectResponse
+    public function fetchRemote(Request $request, Application $application, RemoteBackups $remote): RedirectResponse
     {
         $id = $this->backupId($request);
-        $storage = BackupStorage::current();
-        if (! $storage->isConfigured() || ! $storage->hasKey()) {
-            return back()->withErrors(['backup' => 'The off-server storage or the backup key is not set up.']);
-        }
         try {
-            $agent->remoteFetch($storage->params(), (string) $storage->identity, $application->slug, $id);
-        } catch (AgentException $e) {
-            return back()->withErrors(['backup' => "The off-server copy of {$id} could not be brought back: ".RemoteBackups::safe($e)]);
+            $remote->fetch($application, $id);
+        } catch (RuntimeException $e) {
+            $why = $e instanceof AgentException ? RemoteBackups::safe($e) : $e->getMessage();
+
+            return back()->withErrors(['backup' => "The off-server copy of {$id} could not be brought back: {$why}"]);
         }
-        $storage->countRequests(0, 2);
         Activity::log('backup.remote', "Brought the off-server copy {$id} back to this server (checked)", $application);
 
         return back()->with('status', "Backup {$id} is back on this server, checked. Restore it from the list when you are ready: a safety backup is taken first.");
