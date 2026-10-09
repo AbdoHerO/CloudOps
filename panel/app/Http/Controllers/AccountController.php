@@ -77,6 +77,13 @@ final class AccountController
         ]);
         $application = Application::query()->where('slug', $data['website'])->firstOrFail();
         $account = HostingAccount::query()->findOrFail($data['account']);
+        // Its addresses under a managed domain stay with that domain's account: move them first.
+        foreach ($application->hostnames()->pluck('hostname') as $hostname) {
+            $domain = Domain::covering($hostname);
+            if ($domain !== null && $domain->hosting_account_id !== $account->id) {
+                return back()->withErrors(['website' => "{$hostname} is under {$domain->name}, a domain of another account: remove that address or move the domain first."]);
+            }
+        }
         $application->update(['hosting_account_id' => $account->id]);
         Activity::log('account.move', "Moved the website {$application->slug} to {$account->name}", $application);
 

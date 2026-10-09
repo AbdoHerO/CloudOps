@@ -99,7 +99,7 @@ final class ImportController
         }
         $zones = [];
         try {
-            $zones = $agent->tlsStatus()['zones'];
+            $zones = Access::suggestedZones($agent->tlsStatus()['zones']);
         } catch (AgentException) {
             // suggestions only
         }

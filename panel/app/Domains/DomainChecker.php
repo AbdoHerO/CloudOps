@@ -10,6 +10,7 @@ use App\Agent\Exceptions\AgentException;
 use App\Models\Domain;
 use App\Models\HostingJob;
 use Closure;
+use Illuminate\Support\Facades\Auth;
 
 /**
  * Checks a managed domain now and records its state (M4): whether it is on Cloudflare
@@ -93,8 +94,12 @@ final class DomainChecker
             $https[$h['hostname']] = $h['status'] === 'https';
         }
         $rows = [];
+        $user = Auth::user();
         foreach ($domain->hostnames() as $h) {
-            $rows[] = $this->hostnameRow($domain, $h->hostname, $h->application?->label(), $h->application?->slug, $publicIp, $records, (bool) ($https[$h->hostname] ?? false));
+            // A website of another account (left from before the domain was managed) is not named.
+            $mine = $h->application !== null && $user !== null && $user->can('view', $h->application);
+            $rows[] = $this->hostnameRow($domain, $h->hostname, $mine ? $h->application->label() : null, $mine ? $h->application->slug : null,
+                $publicIp, $records, (bool) ($https[$h->hostname] ?? false));
         }
         $dnsOk = array_filter($rows, fn (array $r): bool => ! in_array($r['status'], ['ok', 'proxied'], true)) === [];
 
@@ -102,6 +107,8 @@ final class DomainChecker
         $cloudflareStatus = $connected ? ($zone['status'] ?? null) : null;
         [$state, $message] = match (true) {
             $domain->suspended_at !== null => ['suspended', 'Suspended by the administrator: its websites keep their hostnames, but none can be added.'],
+            ($zone['token'] ?? null) === 'broad' => ['dns_error', 'The Cloudflare token now reaches more than this domain, so CloudOps stopped using it. Connect a token for this domain only.'],
+            ! $domain->isVerified() => ['unverified', 'Not verified yet: connect a Cloudflare token made for this domain only (below) to prove it is yours, or ask the administrator to approve it.'],
             ! $onCloudflare && $cloudflareStatus !== 'active' => ['cloudflare_error', $ns === []
                 ? "No nameserver answers for {$domain->name} yet. Add the domain to Cloudflare, then set Cloudflare's two nameservers at the company where you bought it."
                 : 'The domain uses other nameservers ('.implode(', ', array_slice($ns, 0, 2)).'). At the company where you bought it, replace them with the two Cloudflare nameservers shown in your Cloudflare dashboard.'],

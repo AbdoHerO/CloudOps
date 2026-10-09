@@ -22,26 +22,34 @@ Domain registration stays outside CloudOps: the owner buys the domain at a regis
 
 ## The guided flow (Domains & SSL → Add a domain)
 
-1. **Add.** The owner enters `myshop.com`, choosing the hosting account if they have several. The
-   panel refuses:
+1. **Add.** The owner enters `myshop.com`, choosing the hosting account if they have several. A
+   domain added by anyone but an administrator starts **unverified** (step 2). The panel refuses:
    - a name that is not a domain;
    - a domain already managed;
    - a domain under a managed domain, or one with a managed domain under it;
    - a domain whose addresses already serve websites of another account.
-2. **On Cloudflare.** The domain's page checks its nameservers. If they are not Cloudflare's, it
+2. **Prove it is yours.** Connect a Cloudflare token made for this domain only (see below).
+   Cloudflare accepting it is the proof, and the domain becomes **verified**. An administrator
+   can also approve it.
+   - Until then the domain cannot be secured, no website can use an address under it, and it
+     blocks nobody else.
+   - Shared suffixes (`co.ma`, `github.io`...) and the domains the server already secures cannot
+     be claimed.
+   - A domain the administrator adds is verified at once.
+3. **On Cloudflare.** The domain's page checks its nameservers. If they are not Cloudflare's, it
    says what to do: add the domain to Cloudflare, then set Cloudflare's two nameservers at the
    registrar. With a DNS token connected, it shows the exact nameservers Cloudflare assigned.
-3. **HTTPS.** "Secure with HTTPS" runs the `domain.secure` job (`tls.zone.add`). The certificate
+4. **HTTPS.** "Secure with HTTPS" runs the `domain.secure` job (`tls.zone.add`). The certificate
    covers the domain and its first-level wildcard; the apex is always included. Cloudflare must
    be on SSL/TLS "Full (strict)".
-4. **Addresses and DNS.** "Add address" gives a website `www.myshop.com`, `shop.myshop.com` or
+5. **Addresses and DNS.** "Add address" gives a website `www.myshop.com`, `shop.myshop.com` or
    the apex. For each address the page shows the record **expected** (`A <server IP>`, proxied),
    the record **found**, and the **status**: Correct, Correct (proxied), Missing or Points
    elsewhere. Then:
    - with Cloudflare DNS connected, CloudOps creates the record ("Create record", and
      automatically for a new address);
    - without, the owner creates the records shown, in Cloudflare.
-5. **Ready.** The domain is **Ready** when it is on Cloudflare, secured, and every address points
+6. **Ready.** The domain is **Ready** when it is on Cloudflare, secured, and every address points
    at the server.
 
 "Check again" re-runs every check. The checks:
@@ -55,6 +63,7 @@ Domain registration stays outside CloudOps: the owner buys the domain at a regis
 
 | State | Meaning | Next step shown |
 |---|---|---|
+| `unverified` | Added by a member, control not proven | Connect a zone-only token, or administrator approval |
 | `pending` | On Cloudflare, not secured yet | Secure with HTTPS |
 | `verifying` | The certificate is being issued | Follow the job |
 | `active` | On Cloudflare, secured, every address correct | — |
@@ -74,9 +83,14 @@ The state is stored with the facts it comes from (`nameserver_status`, `ssl_stat
 | DNS token, **one per domain** (M4, optional) | Zone > DNS > Edit, **this zone only** | `/etc/cloudops/dns/<domain>.token` (root, 0600, folder 0700) | The owner |
 
 - CloudOps never creates a token, and never uses CloudForge's credentials.
-- **Narrow by construction.** `dns.zone.connect` lists the zones the token reaches. A token that
-  reaches more than its domain is refused ("make one restricted to this domain only"). No
-  credential on the server is broader than one zone.
+- **Narrow by construction.** `dns.zone.connect` lists the zones the token reaches, and so does
+  every later use.
+  - A token that reaches more than its domain is refused ("make one restricted to this domain
+    only").
+  - A token widened at Cloudflare afterwards stops being used: `dns.zone.status` reports it as
+    `broad`.
+  - The check covers zones; the "Edit zone DNS" template for one specific zone keeps the token
+    free of account-level permissions.
 - **The token is never put anywhere it could leak:**
   - it travels once, over HTTPS, from the form to the agent;
   - it is a `secret_param`, masked in the agent's audit log;
@@ -103,6 +117,9 @@ The state is stored with the facts it comes from (`nameserver_status`, `ssl_stat
 ## Addresses (hostnames)
 
 - An address shows exactly one website; a hostname used by another website is refused.
+- **Own domains only.** Anyone but an administrator can only give a website an address under a
+  verified domain of the website's account. A name someone else owns cannot be taken because it
+  is under no managed domain yet.
 - **Domain isolation.** An address under a managed domain can only go to a website of the
   account that manages the domain. This holds everywhere a hostname is added: creating a website,
   importing one, the website's Domains tab, and the domain page. The refusal does not say which
@@ -117,7 +134,9 @@ The state is stored with the facts it comes from (`nameserver_status`, `ssl_stat
 
 ## Stopping and suspending
 
-- **Stop managing** (owner): refused while a website still has an address under the domain.
+- **Stop managing** (owner): refused while a website still has an address under the domain. An
+  unverified domain is simply forgotten; the server's certificates are not touched. The agent
+  refuses to drop a domain whose certificate a CloudOps site, the panel itself, still uses.
   Otherwise:
   - the domain leaves the agent's managed domains (`tls.zone.remove`), and its certificate goes
     once nothing uses it;
@@ -145,11 +164,11 @@ M4 changes no firewall and no CloudForge Nginx configuration:
 |---|---|
 | `dns.zone.connect` | `{zone, token}`. Verifies the token (this zone only, can read records), then keeps it. Token masked in the audit log |
 | `dns.zone.disconnect` | `{zone}`. Forgets the token; records stay |
-| `dns.zone.status` | `{zones?}`. Per domain: token ok/missing/invalid/refused/unreachable, zone id, Cloudflare status, nameservers |
+| `dns.zone.status` | `{zones?}`. Per domain: token ok/missing/invalid/refused/unreachable/broad, zone id, Cloudflare status, nameservers |
 | `dns.records.list` | `{zone}`. Records, each marked `managed` when CloudOps made it |
 | `dns.record.set` | `{zone, name, type, content, proxied}`. Created, updated or unchanged; only CloudOps records |
 | `dns.record.delete` | `{zone, id}`. Only CloudOps records |
-| `tls.zone.remove` | `{zone, confirm}`. Refused while a website serves a hostname under the domain |
+| `tls.zone.remove` | `{zone, confirm}`. Refused while a website serves a hostname under the domain, or a CloudOps site uses its certificate |
 
 The panel works with agents older than 0.13: the domain page says DNS management needs agent
 0.13 or later, and shows the records to create by hand.
@@ -176,6 +195,12 @@ The panel works with agents older than 0.13: the domain page says DNS management
 
   `tests/Feature/IsolationTest.php` runs every domain route against members of another account
   (404), viewers (403 on changes) and developers (403 on tokens and deletion).
+
+## Adoption at install
+
+`install-panel.sh` runs `php artisan cloudops:domains:adopt` after the migrations. The domains
+the agent already secures (`abdocloud.com`) become verified domains of the first hosting account,
+and an unverified claim of one of them is taken back.
 
 ## What the owner does once per domain
 

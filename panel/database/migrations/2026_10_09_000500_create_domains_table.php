@@ -27,6 +27,9 @@ return new class extends Migration
             $table->json('nameservers')->nullable();
             $table->string('message', 500)->nullable(); // what to do next, in plain words
             $table->timestamp('checked_at')->nullable();
+            // Control proven: a Cloudflare token for this zone only was accepted, or an administrator
+            // added or approved it. Until then the domain grants nothing and blocks nobody.
+            $table->timestamp('verified_at')->nullable();
             $table->timestamp('suspended_at')->nullable();
             $table->timestamps();
         });

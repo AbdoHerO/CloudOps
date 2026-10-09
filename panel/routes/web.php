@@ -48,8 +48,10 @@ Route::middleware('auth')->group(function (): void {
     Route::prefix('/domains')->name('managed.')->group(function (): void {
         Route::get('/', [ManagedDomainController::class, 'index'])->name('index');
         Route::post('/', [ManagedDomainController::class, 'store'])->name('store')->middleware('can:create-website');
-        Route::get('/{domain}', [ManagedDomainController::class, 'show'])->name('show');
-        Route::post('/{domain}/check', [ManagedDomainController::class, 'check'])->name('check');
+        // Each look runs live checks (DNS, the agent, Cloudflare): limited per user.
+        Route::get('/{domain}', [ManagedDomainController::class, 'show'])->name('show')->middleware('throttle:30,1');
+        Route::post('/{domain}/check', [ManagedDomainController::class, 'check'])->name('check')->middleware('throttle:30,1');
+        Route::post('/{domain}/verify', [ManagedDomainController::class, 'verify'])->name('verify');
         Route::post('/{domain}/secure', [ManagedDomainController::class, 'secure'])->name('secure');
         Route::post('/{domain}/dns', [ManagedDomainController::class, 'connect'])->name('dns.connect');
         Route::delete('/{domain}/dns', [ManagedDomainController::class, 'disconnect'])->name('dns.disconnect');

@@ -62,7 +62,8 @@ beforeEach(function () {
 
     $this->deployment = Deployment::query()->create(['application_id' => $this->shop->id, 'status' => 'successful', 'trigger' => 'manual', 'ref' => 'main', 'requested_by' => "user:{$this->alice->id}"]);
     $this->job = HostingJob::query()->create(['application_id' => $this->shop->id, 'type' => 'file.copy', 'status' => 'queued', 'resource' => 'shop', 'stage' => 'Waiting to start', 'requested_by' => "user:{$this->alice->id}"]);
-    $this->domain = Domain::query()->create(['hosting_account_id' => $this->shopCo->id, 'name' => 'shopco.test']);
+    $this->domain = Domain::query()->create(['hosting_account_id' => $this->shopCo->id, 'name' => 'shopco.test', 'verified_at' => now()]);
+    Domain::query()->create(['hosting_account_id' => $this->blogCo->id, 'name' => 'blogco.test', 'verified_at' => now()]);
     app()->instance(DnsCheck::class, new DnsCheck(fn (): array => []));
     app()->bind(DomainChecker::class, fn ($app) => new DomainChecker($app->make(Agent::class), new DnsCheck(fn (): array => []), fn (): array => []));
     $this->serverJob = HostingJob::query()->create(['type' => 'certificates.renew', 'status' => 'queued', 'resource' => 'all certificates', 'stage' => 'Waiting to start', 'requested_by' => "user:{$this->admin->id}"]);
@@ -245,7 +246,11 @@ it('lets only administrators manage accounts, and moving a website moves who can
     $this->post('/accounts', ['name' => 'Agency'])->assertRedirect();
     $agency = HostingAccount::query()->where('name', 'Agency')->sole();
     $this->post("/accounts/{$agency->id}/members", ['email' => $this->bob->email, 'role' => 'viewer'])->assertRedirect();
-    $this->post('/accounts/move', ['website' => 'shop', 'account' => $agency->id])->assertRedirect();
+    // its address under Shop Co's domain stays with Shop Co: refused until it is removed
+    $this->post('/accounts/move', ['website' => 'shop', 'account' => $agency->id])
+        ->assertSessionHasErrors(['website' => 'www.shopco.test is under shopco.test, a domain of another account: remove that address or move the domain first.']);
+    $this->shop->hostnames()->delete();
+    $this->post('/accounts/move', ['website' => 'shop', 'account' => $agency->id])->assertRedirect()->assertSessionHasNoErrors();
     $this->delete("/accounts/{$agency->id}")->assertSessionHasErrors('account'); // it has a website now
 
     $this->actingAs($this->bob->fresh());

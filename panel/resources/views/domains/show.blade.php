@@ -31,6 +31,17 @@
 @if ($check['agent_error'])
     <x-alert tone="bad" class="mb-5" title="The server agent did not answer.">Some checks are missing. {{ $check['agent_error'] }}</x-alert>
 @endif
+@unless ($domain->isVerified())
+    <x-alert tone="warn" class="mb-5" title="Prove that {{ $domain->name }} is yours">
+        Until then it cannot be secured and no website can use an address under it. Connect a Cloudflare token made for this domain only (Cloudflare DNS, below): Cloudflare accepting it is the proof.
+        @can('admin', $domain)
+            <form method="POST" action="{{ route('managed.verify', $domain) }}" class="mt-3">
+                @csrf
+                <button type="submit" class="btn btn-secondary btn-sm"><x-icon name="badge-check" :size="14" /> Approve it as the administrator</button>
+            </form>
+        @endcan
+    </x-alert>
+@endunless
 
 <div class="card">
     <div class="card-head"><h2>Getting {{ $domain->name }} online</h2><span class="text-xs muted">checked {{ $domain->checked_at?->diffForHumans() }}</span></div>
@@ -60,7 +71,7 @@
                     <p class="mt-1 soft">The certificate is being issued. @if ($job)<a href="{{ route('jobs.show', $job) }}">Follow it</a>.@endif</p>
                 @else
                     <p class="mt-1 soft">{{ $domain->ssl_status === 'error' ? 'The certificate is missing or expired.' : 'One certificate covers the domain and every first-level address under it (www, shop, api…).' }} Cloudflare must be set to SSL/TLS "Full (strict)".</p>
-                    @if ($operate)
+                    @if ($operate && $domain->isVerified())
                         <form method="POST" action="{{ route('managed.secure', $domain) }}" class="mt-3">
                             @csrf
                             <button type="submit" class="btn btn-primary" data-loading="Starting…" @disabled($domain->suspended_at)><x-icon name="shield-check" :size="16" /> {{ $domain->ssl_status === 'error' ? 'Secure again' : 'Secure with HTTPS' }}</button>
@@ -103,7 +114,7 @@
                             <div class="mono text-xs muted">{{ $h['name'] }}</div>
                             <div class="mt-0.5 text-xs soft sm:hidden">{{ $h['website'] ?? '—' }} · {{ $h['https'] ? 'HTTPS' : 'HTTP only' }}</div>
                         </td>
-                        <td class="hidden sm:table-cell">@if ($h['slug'])<a href="{{ route('applications.show', $h['slug']) }}">{{ $h['website'] }}</a>@else<span class="muted">—</span>@endif</td>
+                        <td class="hidden sm:table-cell">@if ($h['slug'])<a href="{{ route('applications.show', $h['slug']) }}">{{ $h['website'] }}</a>@else<span class="muted">another hosting account</span>@endif</td>
                         <td><x-badge :tone="$tone">{{ $label }}</x-badge></td>
                         <td class="hidden text-[13px] soft md:table-cell">{{ $h['current'] === [] ? 'nothing' : implode(', ', $h['current']) }}</td>
                         <td class="hidden sm:table-cell">@if ($h['https'])<x-badge tone="ok">HTTPS</x-badge>@else<x-badge>HTTP only</x-badge>@endif</td>
@@ -146,7 +157,7 @@
             </table>
         </div>
     @endif
-    @if ($operate)
+    @if ($operate && ($domain->isVerified() || auth()->user()->is_admin))
         @if ($websites->isEmpty())
             <div class="card-foot justify-start text-[13px] soft">Create a website in this domain's hosting account to give it an address here.</div>
         @else

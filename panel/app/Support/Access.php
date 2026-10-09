@@ -75,18 +75,29 @@ final class Access
     }
 
     /**
-     * Why one of $hostnames cannot go to a website of the hosting account $account: it is under
-     * a managed domain of another account, or under a suspended domain (M4). A hostname under no
-     * managed domain is free.
+     * Why one of $hostnames cannot go to a website of the hosting account $account (M4):
+     *  - it is under a verified managed domain of another account, or a suspended one;
+     *  - for anyone but an administrator, it is not under a verified managed domain of the account
+     *    at all: an address is claimed through its domain, whose control is proven first, so no
+     *    member can take a name that belongs to someone else.
      *
      * @param  list<string>  $hostnames
      */
     public static function domainRefusal(array $hostnames, ?int $account): ?string
     {
+        $user = Auth::user();
+        $administrator = ! $user instanceof User || $user->is_admin; // the server's administrator, or the command line
         foreach ($hostnames as $hostname) {
             $domain = Domain::covering($hostname);
             if ($domain === null) {
-                continue;
+                if ($administrator) {
+                    continue;
+                }
+                $pending = Domain::covering($hostname, false);
+
+                return $pending !== null && $pending->hosting_account_id === $account
+                    ? "{$hostname} is under {$pending->name}, which is not verified yet: connect its Cloudflare DNS on the domain's page first."
+                    : "{$hostname} is not under a domain of this hosting account: add the domain under Domains & SSL first.";
             }
             if ($domain->hosting_account_id !== $account) {
                 return "{$hostname} is under a domain that another hosting account manages on this server.";
@@ -97,6 +108,24 @@ final class Access
         }
 
         return null;
+    }
+
+    /**
+     * The secured domains a user may build addresses under, from the agent's list: every one for
+     * an administrator, their accounts' verified domains for a member (never another account's).
+     *
+     * @param  list<string>  $zones
+     * @return list<string>
+     */
+    public static function suggestedZones(array $zones): array
+    {
+        $user = self::user();
+        if ($user->is_admin) {
+            return $zones;
+        }
+        $mine = Domain::query()->visibleTo($user)->whereNotNull('verified_at')->pluck('name')->all();
+
+        return array_values(array_intersect($zones, $mine));
     }
 
     /**

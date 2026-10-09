@@ -59,6 +59,7 @@ final class AuthorizeWebsite
         'managed.dns.*' => 'delete',
         'managed.destroy' => 'delete',
         'managed.suspend' => 'admin',
+        'managed.verify' => 'admin',
     ];
 
     public function handle(Request $request, Closure $next): Response

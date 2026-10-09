@@ -47,8 +47,8 @@ final class ApplicationController
         $capacity = null;
         $zones = [];
         try {
-            $capacity = $agent->capacity();
-            $zones = $agent->tlsStatus()['zones'];
+            $capacity = Access::user()->is_admin ? $agent->capacity() : null; // the server's capacity is the administrator's
+            $zones = Access::suggestedZones($agent->tlsStatus()['zones']);
         } catch (AgentException) {
             // The form works without them; the agent refuses beyond its limits anyway.
         }

@@ -149,7 +149,9 @@ says so.
 - **Lists are scoped.** The dashboard, Websites, Activity (jobs, deployments, backups, the
   running counter), the audit log and the HTTPS page show only the user's accounts. A member
   sees their own sign-ins and their accounts' history, deleted websites included.
-- **Hostnames.** A hostname used by another website is refused before the agent is asked. The
+- **Hostnames.** A member (not an administrator) can only use addresses under a verified
+  managed domain of the website's account (M4). A hostname used by another website is refused
+  before the agent is asked. The
   other website is named only when the user may see it. Agent `conflict` refusals reach a
   member as "already in use", so nobody learns what else the server hosts.
 - **Creating websites.** Only in an account where the user is an owner or a developer. The

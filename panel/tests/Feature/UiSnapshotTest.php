@@ -182,7 +182,7 @@ it('renders every page for visual review', function () {
     config(['cloudops.server.public_ip' => '51.170.131.166']);
     app()->bind(DomainChecker::class, fn ($app) => new DomainChecker($app->make(Agent::class), new DnsCheck(fn (): array => []),
         fn (string $d): array => $d === 'abdocloud.com' ? ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com'] : ['ns1.registrar.example', 'ns2.registrar.example']));
-    Domain::query()->create(['hosting_account_id' => $main->id, 'name' => 'abdocloud.com', 'dns_connected' => true]);
+    Domain::query()->create(['hosting_account_id' => $main->id, 'name' => 'abdocloud.com', 'dns_connected' => true, 'verified_at' => now()]);
     Domain::query()->create(['hosting_account_id' => $client->id, 'name' => 'myshop.example', 'status' => 'cloudflare_error',
         'message' => 'The domain uses other nameservers (ns1.registrar.example, ns2.registrar.example).', 'checked_at' => now()->subMinutes(12)]);
     $save = function (string $name, string $html) use ($out) {

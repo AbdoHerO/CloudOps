@@ -12,6 +12,7 @@ use App\Models\HostingAccount;
 use App\Models\HostingJob;
 use App\Models\Server;
 use App\Models\User;
+use App\Support\Access;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Tests\Support\RecordingAgent;
@@ -67,9 +68,14 @@ function domainAnswers(RecordingAgent $agent, string $zone, bool $secured = true
 }
 
 it('adds an independent domain to the hosting account, and refuses overlaps', function () {
+    foreach (range(1, 6) as $i) {
+        $this->agent->answer('tls.status', RecordingAgent::tlsStatusSample([])); // the server secures abdocloud.com
+    }
     $this->post('/domains', ['name' => 'myshop.com'])->assertRedirect('/domains/myshop.com');
     $domain = Domain::query()->where('name', 'myshop.com')->sole();
-    expect($domain->hosting_account_id)->toBe($this->account->id)->and($domain->status)->toBe('pending');
+    expect($domain->hosting_account_id)->toBe($this->account->id)->and($domain->status)->toBe('pending')
+        ->and($domain->verified_at)->toBeNull(); // a member proves control before the domain counts
+    $domain->update(['verified_at' => now()]);
     expect(ActivityEntry::query()->where('action', 'domain.create')->value('summary'))->toBe('Added the managed domain myshop.com')
         ->and(ActivityEntry::query()->where('action', 'domain.create')->value('hosting_account_id'))->toBe($this->account->id); // the account's history
 
@@ -79,13 +85,51 @@ it('adds an independent domain to the hosting account, and refuses overlaps', fu
     // client.ma's addresses belong to another account's website
     $this->post('/domains', ['name' => 'client.ma'])->assertSessionHasErrors(['name' => 'Websites of another hosting account already use addresses under client.ma.']);
     // a domain of another account: its subdomains are not named
-    Domain::query()->create(['hosting_account_id' => $this->other->id, 'name' => 'agency.example']);
+    Domain::query()->create(['hosting_account_id' => $this->other->id, 'name' => 'agency.example', 'verified_at' => now()]);
     $this->post('/domains', ['name' => 'www.agency.example'])->assertSessionHasErrors(['name' => 'www.agency.example is under a domain already managed on this server.']);
+    // shared suffixes and the server's own domains are nobody's to claim
+    $this->post('/domains', ['name' => 'co.ma'])->assertSessionHasErrors(['name' => 'co.ma is shared by many owners: add your own domain under it, such as myshop.co.ma.']);
+    $this->post('/domains', ['name' => 'abdocloud.com'])->assertSessionHasErrors(['name' => 'abdocloud.com is already managed on this server.']);
+    $this->post('/domains', ['name' => 'panel.abdocloud.com'])->assertSessionHasErrors(['name' => 'panel.abdocloud.com is already managed on this server.']);
     expect(Domain::query()->count())->toBe(2);
 });
 
+it('gives a member no address outside a verified domain of the account', function () {
+    $this->post('/applications/shop/domains', ['hostname' => 'www.someone-else.com'])
+        ->assertSessionHasErrors(['hostname' => 'www.someone-else.com is not under a domain of this hosting account: add the domain under Domains & SSL first.']);
+    $claim = Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'myshop.com']); // not verified
+    $this->post('/applications/shop/domains', ['hostname' => 'www.myshop.com'])
+        ->assertSessionHasErrors(['hostname' => "www.myshop.com is under myshop.com, which is not verified yet: connect its Cloudflare DNS on the domain's page first."]);
+    $this->post('/domains/myshop.com/secure')->assertSessionHasErrors('domain');
+
+    // an unverified claim blocks nobody: another account may still verify and use the name's subdomain
+    $other = User::factory()->create(['is_admin' => false]);
+    $this->other->users()->attach($other->id, ['role' => 'owner']);
+    expect(Access::domainRefusal(['www.myshop.com'], $this->other->id))->not->toContain('another hosting account');
+
+    // stopping an unverified claim never touches the server's certificates
+    $this->delete('/domains/myshop.com', ['confirm' => 'myshop.com'])->assertRedirect('/domains');
+    expect($this->agent->calls)->toBe([])->and(Domain::query()->whereKey($claim->id)->exists())->toBeFalse();
+
+    // the administrator approves a claim; the server's own domains are taken back from claims
+    $claim = Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'myshop.com']);
+    $squat = Domain::query()->create(['hosting_account_id' => $this->other->id, 'name' => 'abdocloud.com']);
+    $this->actingAs(User::factory()->create(['is_admin' => true]));
+    $this->post('/domains/myshop.com/verify')->assertSessionHas('status');
+    expect($claim->fresh()->verified_at)->not->toBeNull();
+    $this->agent->answer('tls.status', RecordingAgent::tlsStatusSample([]));
+    $this->artisan('cloudops:domains:adopt')->assertSuccessful();
+    expect($squat->fresh()->hosting_account_id)->toBe(HostingAccount::main()->id)->and($squat->fresh()->verified_at)->not->toBeNull();
+});
+
+it("never names another account's website on a domain page", function () {
+    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'client.ma', 'verified_at' => now()]); // www.client.ma is the other account's
+    domainAnswers($this->agent, 'client.ma', true, []);
+    $this->get('/domains/client.ma')->assertOk()->assertSee('www.client.ma')->assertSee('another hosting account')->assertDontSee('/applications/client');
+});
+
 it('shows a ready domain: on Cloudflare, secured, every address pointing here', function () {
-    $domain = Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'abdocloud.com']);
+    $domain = Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'abdocloud.com', 'verified_at' => now()]);
     domainAnswers($this->agent, 'abdocloud.com', true, [
         ['id' => str_repeat('1', 32), 'type' => 'A', 'name' => 'shop.abdocloud.com', 'content' => '51.170.131.166', 'proxied' => true, 'ttl' => 1, 'managed' => true],
         ['id' => str_repeat('2', 32), 'type' => 'A', 'name' => 'blog.abdocloud.com', 'content' => '51.170.131.166', 'proxied' => true, 'ttl' => 1, 'managed' => false],
@@ -99,7 +143,7 @@ it('shows a ready domain: on Cloudflare, secured, every address pointing here', 
 });
 
 it('explains what to do when the domain is not on Cloudflare yet, or an address points elsewhere', function () {
-    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'abdocloud.com']);
+    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'abdocloud.com', 'verified_at' => now()]);
     $this->ns = ['ns1.registrar.example', 'ns2.registrar.example'];
     domainAnswers($this->agent, 'abdocloud.com', false);
     $this->get('/domains/abdocloud.com')->assertOk()->assertSee('Not on Cloudflare yet')->assertSee('ns1.registrar.example')
@@ -115,7 +159,7 @@ it('explains what to do when the domain is not on Cloudflare yet, or an address 
 });
 
 it('works with an agent that does not manage DNS yet', function () {
-    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'abdocloud.com']);
+    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'abdocloud.com', 'verified_at' => now()]);
     $this->agent->answer('tls.status', RecordingAgent::tlsStatusSample([]))->answer('dns.zone.status', new AgentError('unknown_operation', 'unknown operation dns.zone.status'));
     $this->get('/domains/abdocloud.com')->assertOk()->assertSee('needs agent 0.13 or later');
 });
@@ -130,7 +174,8 @@ it('hands the Cloudflare token to the agent and nowhere else', function () {
     $this->agent->answer('dns.zone.connect', ['zone' => 'myshop.com', 'zone_id' => str_repeat('a', 32), 'status' => 'active', 'name_servers' => ['ada.ns.cloudflare.com']]);
     $this->post('/domains/myshop.com/dns', ['token' => DNS_TOKEN])->assertRedirect('/domains/myshop.com')->assertSessionHas('status');
     expect($this->agent->calls[1])->toBe(['op' => 'dns.zone.connect', 'params' => ['zone' => 'myshop.com', 'token' => DNS_TOKEN]])
-        ->and(Domain::query()->value('dns_connected'))->toBeTrue();
+        ->and(Domain::query()->value('dns_connected'))->toBeTrue()
+        ->and(Domain::query()->value('verified_at'))->not->toBeNull(); // Cloudflare accepting a zone-only token is the proof
 
     // nowhere in the panel's database or session
     $stored = json_encode([ActivityEntry::query()->get()->toArray(), AuditEvent::query()->get()->toArray(), Domain::query()->get()->toArray(), session()->all()]);
@@ -141,7 +186,7 @@ it('hands the Cloudflare token to the agent and nowhere else', function () {
 });
 
 it('keeps the token to the owner of the domain\'s account', function () {
-    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'myshop.com']);
+    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'myshop.com', 'verified_at' => now()]);
     $dev = User::factory()->create(['is_admin' => false]);
     $this->account->users()->attach($dev->id, ['role' => 'developer']);
     $this->actingAs($dev);
@@ -157,7 +202,7 @@ it('keeps the token to the owner of the domain\'s account', function () {
 });
 
 it('gives a website an address under the domain, with its DNS record when connected', function () {
-    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'myshop.com', 'dns_connected' => true]);
+    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'myshop.com', 'dns_connected' => true, 'verified_at' => now()]);
     $this->agent->answer('app.hostnames.set', ['application' => ['hostnames' => ['shop.abdocloud.com', 'www.myshop.com']]])
         ->answer('dns.record.set', ['action' => 'created', 'record' => ['id' => str_repeat('4', 32), 'type' => 'A', 'name' => 'www.myshop.com', 'content' => '51.170.131.166', 'proxied' => true, 'ttl' => 1, 'managed' => true]]);
     $this->post('/domains/myshop.com/hostnames', ['label' => 'www', 'website' => 'shop'])->assertRedirect('/domains/myshop.com')->assertSessionHas('status');
@@ -172,7 +217,7 @@ it('gives a website an address under the domain, with its DNS record when connec
 });
 
 it('moves an address to another website of the account, and puts it back if that fails', function () {
-    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'myshop.com']);
+    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'myshop.com', 'verified_at' => now()]);
     $this->shop->hostnames()->create(['hostname' => 'www.myshop.com', 'is_primary' => false]);
     $this->agent->answer('app.hostnames.set', ['application' => ['hostnames' => ['shop.abdocloud.com']]])
         ->answer('app.hostnames.set', ['application' => ['hostnames' => ['blog.abdocloud.com', 'www.myshop.com']]]);
@@ -188,7 +233,7 @@ it('moves an address to another website of the account, and puts it back if that
 });
 
 it("refuses an address under another account's domain wherever a hostname is added", function () {
-    Domain::query()->create(['hosting_account_id' => $this->other->id, 'name' => 'client.ma']);
+    Domain::query()->create(['hosting_account_id' => $this->other->id, 'name' => 'client.ma', 'verified_at' => now()]);
     $this->post('/applications/shop/domains', ['hostname' => 'shop.client.ma'])
         ->assertSessionHasErrors(['hostname' => 'shop.client.ma is under a domain that another hosting account manages on this server.']);
     $this->post('/applications', ['slug' => 'intruder', 'type' => 'php', 'php_version' => '8.3', 'primary_domain' => 'intruder.client.ma',
@@ -198,7 +243,7 @@ it("refuses an address under another account's domain wherever a hostname is add
 });
 
 it('stops managing a domain only once no website uses it', function () {
-    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'abdocloud.com', 'dns_connected' => true]);
+    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'abdocloud.com', 'dns_connected' => true, 'verified_at' => now()]);
     $this->delete('/domains/abdocloud.com', ['confirm' => 'abdocloud.com'])->assertSessionHasErrors(['confirm' => 'Websites still use addresses under this domain: remove them first.']);
     $this->delete('/domains/abdocloud.com', ['confirm' => 'wrong'])->assertSessionHasErrors('confirm');
     $this->shop->hostnames()->delete();
@@ -209,7 +254,7 @@ it('stops managing a domain only once no website uses it', function () {
 });
 
 it('lets the administrator suspend a domain: no address can be added under it', function () {
-    $domain = Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'myshop.com']);
+    $domain = Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'myshop.com', 'verified_at' => now()]);
     $this->post('/domains/myshop.com/suspend')->assertForbidden();
     $this->actingAs(User::factory()->create(['is_admin' => true]));
     $this->post('/domains/myshop.com/suspend')->assertSessionHas('status');
@@ -221,8 +266,8 @@ it('lets the administrator suspend a domain: no address can be added under it', 
 });
 
 it('lists the domains of the user\'s accounts, and adopts the domains secured before M4', function () {
-    Domain::query()->create(['hosting_account_id' => $this->other->id, 'name' => 'client.ma']);
-    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'myshop.com']);
+    Domain::query()->create(['hosting_account_id' => $this->other->id, 'name' => 'client.ma', 'verified_at' => now()]);
+    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'myshop.com', 'verified_at' => now()]);
     $this->get('/domains')->assertOk()->assertSee('myshop.com')->assertDontSee('client.ma');
 
     $this->actingAs(User::factory()->create(['is_admin' => true]));
@@ -232,7 +277,7 @@ it('lists the domains of the user\'s accounts, and adopts the domains secured be
 });
 
 it('creates and deletes only through the agent, which refuses records it did not make', function () {
-    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'abdocloud.com', 'dns_connected' => true]);
+    Domain::query()->create(['hosting_account_id' => $this->account->id, 'name' => 'abdocloud.com', 'dns_connected' => true, 'verified_at' => now()]);
     $this->agent->answer('dns.record.set', new AgentError('conflict', 'this record was not made by CloudOps: change it in Cloudflare'));
     $this->post('/domains/abdocloud.com/records', ['hostname' => 'shop.abdocloud.com'])
         ->assertSessionHasErrors(['record' => 'this record was not made by CloudOps: change it in Cloudflare']);

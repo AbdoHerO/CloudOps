@@ -43,7 +43,7 @@ final class ManagedDomainController
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, Agent $agent): RedirectResponse
     {
         /** @var array{name: string} $data */
         $data = $request->validate(['name' => ['required', 'string', 'max:253', 'regex:'.ApplicationController::HOSTNAME]],
@@ -53,8 +53,25 @@ final class ManagedDomainController
         if ($account === null) {
             return back()->withInput()->withErrors(['account' => 'Choose one of your hosting accounts.']);
         }
+        if (in_array($name, Domain::PUBLIC_SUFFIXES, true)) {
+            return back()->withInput()->withErrors(['name' => "{$name} is shared by many owners: add your own domain under it, such as myshop.{$name}."]);
+        }
         if (Domain::query()->where('name', $name)->exists()) {
             return back()->withInput()->withErrors(['name' => "{$name} is already managed on this server."]);
+        }
+        $user = Access::user();
+        if (! $user->is_admin) {
+            // Domains the server secured before (the administrator's) are not claimable.
+            try {
+                $zones = $agent->tlsStatus()['zones'];
+            } catch (AgentException) {
+                return back()->withInput()->withErrors(['name' => 'The server could not be checked. Try again in a moment.']);
+            }
+            foreach ($zones as $zone) {
+                if ($zone === $name || str_ends_with($name, ".{$zone}") || str_ends_with($zone, ".{$name}")) {
+                    return back()->withInput()->withErrors(['name' => "{$name} is already managed on this server."]);
+                }
+            }
         }
         if (($parent = Domain::covering($name)) !== null) {
             $visible = Gate::allows('view', $parent);
@@ -63,7 +80,7 @@ final class ManagedDomainController
                 ? "{$name} is under {$parent->name}, already managed: add it as a hostname of {$parent->name}."
                 : "{$name} is under a domain already managed on this server."]);
         }
-        if (Domain::query()->where('name', 'like', '%.'.addcslashes($name, '%_\\'))->exists()) {
+        if (Domain::query()->whereNotNull('verified_at')->where('name', 'like', '%.'.addcslashes($name, '%_\\'))->exists()) {
             return back()->withInput()->withErrors(['name' => "A domain under {$name} is already managed on this server."]);
         }
         $foreign = Hostname::query()->with('application')->where(fn ($q) => $q->where('hostname', $name)->orWhere('hostname', 'like', '%.'.addcslashes($name, '%_\\')))
@@ -71,10 +88,14 @@ final class ManagedDomainController
         if ($foreign) {
             return back()->withInput()->withErrors(['name' => "Websites of another hosting account already use addresses under {$name}."]);
         }
-        $domain = Domain::query()->create(['hosting_account_id' => $account->id, 'name' => $name, 'status' => 'pending']);
+        // An administrator's domain is trusted at once; a member proves control first (connect).
+        $domain = Domain::query()->create(['hosting_account_id' => $account->id, 'name' => $name, 'status' => 'pending',
+            'verified_at' => $user->is_admin ? now() : null]);
         Activity::log('domain.create', "Added the managed domain {$name}", account: $domain->hosting_account_id);
 
-        return redirect()->route('managed.show', $domain)->with('status', "{$name} added. Follow the steps below to put it online.");
+        return redirect()->route('managed.show', $domain)->with('status', $domain->isVerified()
+            ? "{$name} added. Follow the steps below to put it online."
+            : "{$name} added. Connect its Cloudflare DNS below to prove it is yours, then follow the steps.");
     }
 
     public function show(Domain $domain, DomainChecker $checker): View
@@ -104,6 +125,9 @@ final class ManagedDomainController
         if ($domain->suspended_at !== null) {
             return back()->withErrors(['domain' => "{$domain->name} is suspended."]);
         }
+        if (! $domain->isVerified()) {
+            return back()->withErrors(['domain' => "{$domain->name} is not verified yet: connect its Cloudflare DNS first."]);
+        }
         $job = $jobs->start('domain.secure', $domain->name, ['zone' => $domain->name]);
 
         return redirect()->route('jobs.show', $job);
@@ -128,8 +152,15 @@ final class ManagedDomainController
         } finally {
             unset($token);
         }
-        $domain->update(['dns_connected' => true]);
-        Activity::log('domain.dns', "Connected Cloudflare DNS for {$domain->name}", account: $domain->hosting_account_id);
+        $verified = $domain->isVerified();
+        if (! $verified && ($clash = $this->clash($domain)) !== null) {
+            $agent->disconnectDns($domain->name);
+
+            return back()->withErrors(['token' => $clash]);
+        }
+        // A token Cloudflare accepted for this zone only is the proof the domain is the owner's.
+        $domain->update(['dns_connected' => true, 'verified_at' => $domain->verified_at ?? now()]);
+        Activity::log('domain.dns', "Connected Cloudflare DNS for {$domain->name}".($verified ? '' : ' (domain verified)'), account: $domain->hosting_account_id);
 
         return redirect()->route('managed.show', $domain)->with('status', "Cloudflare DNS connected: CloudOps can now create the records of {$domain->name}'s websites.");
     }
@@ -159,6 +190,9 @@ final class ManagedDomainController
         }
         if ($publicIp === '') {
             return back()->withErrors(['record' => "This server's public address is not configured (CLOUDOPS_PUBLIC_IP)."]);
+        }
+        if ($domain->suspended_at !== null) {
+            return back()->withErrors(['record' => "{$domain->name} is suspended."]);
         }
         try {
             $done = $agent->setDnsRecord($domain->name, $hostname, 'A', $publicIp, true);
@@ -256,6 +290,22 @@ final class ManagedDomainController
         return back()->with('status', "{$hostname} no longer shows {$from->label()}.");
     }
 
+    /**
+     * The administrator vouches for a domain without a DNS token.
+     */
+    public function verify(Domain $domain): RedirectResponse
+    {
+        if (! $domain->isVerified()) {
+            if (($clash = $this->clash($domain)) !== null) {
+                return back()->withErrors(['domain' => $clash]);
+            }
+            $domain->update(['verified_at' => now()]);
+            Activity::log('domain.verify', "Approved the managed domain {$domain->name}", account: $domain->hosting_account_id);
+        }
+
+        return back()->with('status', "{$domain->name} is verified.");
+    }
+
     public function suspend(Domain $domain): RedirectResponse
     {
         $domain->update(['suspended_at' => $domain->suspended_at === null ? now() : null]);
@@ -273,7 +323,9 @@ final class ManagedDomainController
             return back()->withErrors(['confirm' => 'Websites still use addresses under this domain: remove them first.']);
         }
         try {
-            $agent->removeManagedDomain($domain->name);
+            if ($domain->isVerified()) { // an unproven claim never removes the server's certificates
+                $agent->removeManagedDomain($domain->name);
+            }
             if ($domain->dns_connected) {
                 $agent->disconnectDns($domain->name);
             }
@@ -311,10 +363,43 @@ final class ManagedDomainController
         } catch (AgentException) {
             return;
         }
+        self::adoptZones($zones);
+    }
+
+    /**
+     * @param  list<string>  $zones  the agent's managed domains
+     * @return int how many were adopted or taken back from an unverified claim
+     */
+    public static function adoptZones(array $zones): int
+    {
+        $count = 0;
         foreach ($zones as $zone) {
-            if (! Domain::query()->where('name', $zone)->exists()) {
-                Domain::query()->create(['hosting_account_id' => HostingAccount::main()->id, 'name' => $zone, 'status' => 'pending', 'ssl_status' => 'active']);
+            $domain = Domain::query()->where('name', $zone)->first();
+            if ($domain === null) {
+                Domain::query()->create(['hosting_account_id' => HostingAccount::main()->id, 'name' => $zone, 'status' => 'pending', 'ssl_status' => 'active', 'verified_at' => now()]);
+                $count++;
+            } elseif (! $domain->isVerified()) {
+                $domain->update(['hosting_account_id' => HostingAccount::main()->id, 'verified_at' => now()]);
+                $count++;
             }
         }
+
+        return $count;
+    }
+
+    /**
+     * Why $domain cannot be verified: a verified domain of another account over or under it, or
+     * another account's websites using addresses under it.
+     */
+    private function clash(Domain $domain): ?string
+    {
+        $parent = Domain::covering($domain->name);
+        $child = Domain::query()->whereNotNull('verified_at')->where('name', 'like', '%.'.addcslashes($domain->name, '%_\\'))->exists();
+        $foreign = Hostname::query()->with('application')->where(fn ($q) => $q->where('hostname', $domain->name)->orWhere('hostname', 'like', '%.'.addcslashes($domain->name, '%_\\')))
+            ->get()->contains(fn (Hostname $h): bool => $h->application !== null && $h->application->hosting_account_id !== $domain->hosting_account_id);
+
+        return ($parent !== null && $parent->id !== $domain->id) || $child || $foreign
+            ? "{$domain->name} overlaps a domain or addresses of another hosting account on this server: ask the administrator."
+            : null;
     }
 }

@@ -564,6 +564,8 @@ apply() {
   fi
   (cd "$release" && as_panel "$PHP" artisan migrate --force --no-interaction 2>&1 | tail -n 5)
   ok "migrations (as $PANEL_USER)"
+  # The domains the server already secures become verified domains of the first account (M4).
+  (cd "$release" && as_panel "$PHP" artisan cloudops:domains:adopt --no-interaction 2>&1 | tail -n 1)
   (cd "$release" && as_panel "$PHP" artisan optimize --no-interaction >/dev/null)
   ok "optimize (as $PANEL_USER)"
 

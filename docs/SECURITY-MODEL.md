@@ -98,12 +98,25 @@ website's processes cannot read another's files, socket or database. Deployments
 - Tests: `IsolationTest` sweeps every website and domain route:
   - as a member of another account: 404, and the agent is never called;
   - as a viewer: 403 on every change;
-  - as a developer: 403 on every deletion and on credentials.
+  - as a developer: 403 on deleting a website, database, backup or domain, on Cloudflare
+    tokens and on administration. Removing an address or a record CloudOps made stays a
+    developer's task.
 
 ## Domain isolation
 
-- A managed domain belongs to one account. An address under it can only be given to a website of
-  that account, on every path:
+- **Proven control.** A domain added by a member is **not verified**: it grants nothing and
+  blocks nobody until its control is proven.
+  - The proof is a Cloudflare token made for that zone only, which Cloudflare accepts. An
+    administrator can also approve it.
+  - Shared suffixes (`co.ma`, `github.io`...) and the domains the server already secures cannot
+    be claimed.
+  - The server's existing domains are adopted into the first account at install
+    (`cloudops:domains:adopt`).
+- **No address outside one's own domains.** A member can only give a website an address under a
+  verified domain of its account. A name that belongs to someone else cannot be taken just
+  because it is under no managed domain yet. Administrators keep full control.
+- A verified managed domain belongs to one account. An address under it can only be given to a
+  website of that account, on every path:
   - creating a website;
   - importing one;
   - the website's Domains tab;
@@ -111,7 +124,11 @@ website's processes cannot read another's files, socket or database. Deployments
 - A hostname used by another website is refused without naming that website unless the user may
   see it. Agent conflicts reach members as "already in use", so nobody learns what else the
   server hosts.
-- A domain cannot be added over another account's domain or addresses.
+- A domain cannot be added or verified over another account's domain or addresses. A website
+  cannot be moved to another account while it has addresses under its domain.
+- A domain page never names another account's website.
+- Stopping an unverified domain never touches the server's certificates. The agent also refuses
+  to drop a domain whose certificate a CloudOps site (the panel itself) uses.
 - Tests: `ManagedDomainTest`, `IsolationTest`.
 
 ## Cloudflare credential separation
@@ -121,8 +138,12 @@ website's processes cannot read another's files, socket or database. Deployments
   owner.
 - **DNS tokens, one per managed domain, restricted to that zone:**
   `/etc/cloudops/dns/<domain>.token`, root 0600, in a 0700 folder.
-  - On connect the agent lists what the token reaches, and refuses it unless that is exactly
-    this domain. No credential on the server spans several customers' zones.
+  - On connect, and again on every later use, the agent lists the zones the token reaches. It
+    refuses the token unless that is exactly this domain. A token widened at Cloudflare later
+    stops being used, and the panel says so.
+  - The check covers zones only. Making the token from the "Edit zone DNS" template, for one
+    specific zone, keeps it free of account-level permissions; the domain page gives those
+    steps.
 - **Token files are checked before use:** regular, root-owned, 0600, not a symlink.
 - **DNS changes are limited to CloudOps' own records:** only records CloudOps created (comment
   `cloudops`) are changed or deleted; anyone else's record is shown, never touched.
