@@ -9,12 +9,13 @@ installation, Docker, Jenkins, Cloudflare zones) is CloudForge, the owner's exis
 
 > **Status: Phases 0–7, 9 and 10 done; 8, 11 and 13 partly; 12 blocked — verified on the CloudOps server (2026-10-08).**
 > **V1 acceptance: 26 of 26 items pass ([docs/V1-ACCEPTANCE.md](docs/V1-ACCEPTANCE.md)); `https://abdocloud.com` is served by CloudOps.**
+> **The panel is online at https://panel.abdocloud.com behind Cloudflare Access, owner account created in the browser ([docs/PANEL-ACCESS.md](docs/PANEL-ACCESS.md)).**
 > **Hosting workflow (create → domains → deploy → rollback → delete): H1–H25, 123/123 ([docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md)); certificates: [docs/CERTIFICATES.md](docs/CERTIFICATES.md).**
 > The agent (Go) and the panel (Laravel, sign-in with mandatory 2FA) provision applications,
 > deploy Laravel applications from Git with automatic rollback and signed webhooks, and manage
 > their MySQL databases, queue workers and scheduler, with logs, health checks and local backups
-> with a tested restore. HTTPS and the public panel hostname (Phase 8) and off-server backups
-> (Phase 11, decision D-23) wait on owner actions. Progress: [docs/04-roadmap.md](docs/04-roadmap.md);
+> with a tested restore. Next: off-server backups (Phase 11, decision D-23: the owner chooses
+> the storage), then the first real application (Phase 12). Progress: [docs/04-roadmap.md](docs/04-roadmap.md);
 > server changes: [docs/CLOUDOPS-SERVER-STATE.md](docs/CLOUDOPS-SERVER-STATE.md).
 
 ## Why
@@ -35,6 +36,7 @@ The documents below are the source of truth for the project.
 | [docs/01-overview-and-scope.md](docs/01-overview-and-scope.md) | What CloudOps is, users, use cases, V1 goals and non-goals, application types, capability areas |
 | [docs/02-architecture.md](docs/02-architecture.md) | Panel, agent and security boundary, ownership rules, runtime model, deployment specification, decisions |
 | [docs/03-infrastructure-audit.md](docs/03-infrastructure-audit.md) | Audit template written for a shared server, and how to run the audit |
+| [docs/PANEL-ACCESS.md](docs/PANEL-ACCESS.md) | **Opening the panel**: the URL, Cloudflare Access, the checks the panel adds, the browser owner setup, verification, what remains |
 | [docs/CERTIFICATES.md](docs/CERTIFICATES.md) | **HTTPS**: managed domains, wildcard and per-hostname certificates, automatic HTTPS for new hostnames, automatic renewal, rollback on a refused certificate, logs and monitoring |
 | [docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md) | **How hosting works**: what happens when an application is created for a domain and deployed; domains, DNS, PHP-FPM, Nginx, MySQL, environment, deployment, rollback, workers, scheduler, logs, backups, capacity, deletion, security, HTTPS later, production checklist |
 | [docs/V1-ACCEPTANCE.md](docs/V1-ACCEPTANCE.md) | The V1 acceptance test (26 items) and its results on the server |

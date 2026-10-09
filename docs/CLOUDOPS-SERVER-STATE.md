@@ -675,3 +675,21 @@ through Cloudflare (Full strict), `http://` redirects to `https://`, the origin 
 Cloudflare Origin ECC certificate, an unknown name is refused at the handshake. V1 acceptance
 (agent 0.9.0): **26 PASS, 0 BLOCKED, 0 FAIL**.
 
+---
+
+## Stage 1 — the panel online behind Cloudflare Access · agent 0.9.1 (2026-10-09)
+
+Details, checks and undo: `docs/PANEL-ACCESS.md`. Agent 0.9.1 (SHA-256
+`98d8e350477ab9b143d09fa5cd149712c20e0a964671029870a9e7ef85acd840`): a certificate loaded by any
+CloudOps site (the panel's too) is renewed through `nginx -t` and a reload. Panel release
+`20261009T002410Z`.
+
+| Change | State | Undo |
+|---|---|---|
+| `/etc/cloudops/nginx/sites/_panel-public.conf` | `https://panel.abdocloud.com` with `zone-abdocloud.com`, HTTP → HTTPS, Cloudflare real IP, `CLOUDOPS_PUBLIC` (the panel requires Access) | delete, `nginx -t`, reload |
+| Panel `.env` | `CLOUDOPS_PANEL_HOSTNAME=panel.abdocloud.com`, `APP_URL=https://panel.abdocloud.com`, `CLOUDOPS_OWNER_EMAILS` (3), `CLOUDOPS_ACCESS_TEAM_DOMAIN=spring-wind-cba6.cloudflareaccess.com`, `CLOUDOPS_ACCESS_AUD` | remove the lines, `artisan optimize` |
+| Panel database | the owner account (created in the browser 00:26 UTC, 2FA on) | `DELETE FROM users` (then set up again) |
+| Cloudflare (owner) | DNS `panel` A 51.170.131.166 proxied; Zero Trust team, One-time PIN, Access application + policy Owner | delete in Cloudflare |
+
+Not changed: `/etc/nginx`, the firewall, applications, certificates.
+

@@ -6,7 +6,7 @@ not counted as done.
 
 | # | Item | Status | Evidence |
 |---|---|---|---|
-| 1 | Cloudflare Access policy reviewed | **BLOCKED** (Phase 8: no panel hostname yet) | The panel verifies the Access JWT itself once configured (`VerifyCloudflareAccess`, unit-tested: wrong key, audience, issuer, expiry, unknown key id, `alg` other than RS256 all refused) |
+| 1 | Cloudflare Access policy reviewed | Done (2026-10-09) | Application **CloudOps panel** on `panel.abdocloud.com`, policy **Owner** (Allow, Include Emails: the owner's three addresses), One-time PIN; the panel re-checks the Access token on every request through the public site and refuses everything while Access is not configured; direct-to-origin requests refused with no, forged or team-signed non-application tokens (`PANEL-ACCESS.md`) |
 | 2 | Webhook signature, replay and rate-limit tests | Done | `integration-webhook.sh` 29/29 on the server; `WebhookTest` (CI): bad, missing and foreign signatures, unknown application answered alike, replayed delivery refused, 30/min limit, no session or CSRF |
 | 3 | `open_basedir` per pool | Done | Every application pool: its own directory (`integration-m2.sh`, `acceptance-v1.sh` item 3); the panel pool: the panel tree, the agent socket and the MySQL socket |
 | 4 | Resource limits on every CloudOps unit | Done | `cloudops-agent` 2 GiB / 150 % / 512 tasks; `cloudops-php8.3-fpm` (all application pools) 6 GiB / 180 % / 2048 tasks — the running master's cgroup `memory.max` is 6442450944; `cloudops-panel-fpm` 1 GiB / 100 % / 256; `cloudops-panel-worker` and `-scheduler` 512 MiB / 100 % / 64; application workers 512 MiB / 50 % / 64 |
