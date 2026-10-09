@@ -58,23 +58,23 @@ type Workers struct {
 
 // Application is one application record.
 type Application struct {
-	Slug           string     `json:"slug"`
-	Type           string     `json:"type"`
-	PHPVersion     string     `json:"php_version"`
-	NodeVersion    *string    `json:"node_version"`
-	Hostnames      []string   `json:"hostnames"`
-	DocumentRoot   string     `json:"document_root"`
-	HealthPath     string     `json:"health_path"`
+	Slug         string   `json:"slug"`
+	Type         string   `json:"type"`
+	PHPVersion   string   `json:"php_version"`
+	NodeVersion  *string  `json:"node_version"`
+	Hostnames    []string `json:"hostnames"`
+	DocumentRoot string   `json:"document_root"`
+	HealthPath   string   `json:"health_path"`
 	// Source is "upload" for a website deployed from its uploaded files; empty (or "git") for
 	// a Git repository, which Repository then names. Repository is null for an upload website.
-	Source     string      `json:"source,omitempty"`
-	Repository *Repository `json:"repository"`
-	LinuxUser  string      `json:"linux_user"`
-	CreatedAt      string     `json:"created_at"`
-	CurrentRelease *string    `json:"current_release"`
-	Database       *Database  `json:"database"`
-	Workers        Workers    `json:"workers"`
-	Scheduler      bool       `json:"scheduler"`
+	Source         string      `json:"source,omitempty"`
+	Repository     *Repository `json:"repository"`
+	LinuxUser      string      `json:"linux_user"`
+	CreatedAt      string      `json:"created_at"`
+	CurrentRelease *string     `json:"current_release"`
+	Database       *Database   `json:"database"`
+	Workers        Workers     `json:"workers"`
+	Scheduler      bool        `json:"scheduler"`
 	// TLS: hostnames with a certificate (Phase 8). Absent until the first one.
 	TLS map[string]Certificate `json:"tls,omitempty"`
 }

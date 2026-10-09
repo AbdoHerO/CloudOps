@@ -41,8 +41,9 @@ r=$(call filesystem.list "{\"slug\":\"$SLUG\",\"area\":\"live\"}")
 check "list the live version (placeholder release)" "ok \"\$r\" && [[ \$(field 'len(r[\"entries\"])' <<<\"\$r\") -ge 1 ]]"
 r=$(call filesystem.list "{\"slug\":\"$SLUG\",\"area\":\"source\"}")
 check "source area absent before the first upload" "ok \"\$r\" && [[ \$(field 'r[\"exists\"]' <<<\"\$r\") == False ]]"
-out=$("$AGENT" files-helper </dev/null 2>&1)
-check "the files helper refuses to run as root" "[[ \$out == *'never runs as root'* ]]"
+refused=no
+[[ $("$AGENT" files-helper </dev/null 2>&1) == *'never runs as root'* ]] && refused=yes
+check "the files helper refuses to run as root" "[[ $refused == yes ]]"
 
 echo "== F1 upload, read, edit with conflict detection"
 work=$(mktemp -d)
