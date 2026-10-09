@@ -393,6 +393,24 @@ class Agent
         return $this->run('tls.renew', $force ? ['force' => true] : []);
     }
 
+    /** The File Manager operations (filesystem.*), run by the agent as the website's own user. */
+    public const FILE_OPS = ['list', 'stat', 'read', 'write', 'upload', 'download', 'mkdir', 'rename', 'move', 'copy', 'delete', 'search', 'archive', 'extract'];
+
+    /**
+     * filesystem.<op> on one area of a website (source, live, storage, logs).
+     *
+     * @param  array<string, mixed>  $params
+     * @return array<string, mixed>
+     */
+    public function files(string $op, string $slug, string $area, array $params = []): array
+    {
+        if (! in_array($op, self::FILE_OPS, true)) {
+            throw new \InvalidArgumentException("unknown file operation {$op}");
+        }
+
+        return $this->run('filesystem.'.$op, ['slug' => $slug, 'area' => $area] + $params);
+    }
+
     /**
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>

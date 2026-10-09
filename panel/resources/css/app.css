@@ -43,6 +43,15 @@
     --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.05);
     --shadow: 0 1px 3px rgb(16 24 40 / 0.06), 0 1px 2px rgb(16 24 40 / 0.04);
     --shadow-lg: 0 12px 32px -8px rgb(16 24 40 / 0.18), 0 4px 8px -4px rgb(16 24 40 / 0.08);
+    --hl-keyword: #7c3aed;
+    --hl-string: #047857;
+    --hl-comment: #6b7280;
+    --hl-number: #b45309;
+    --hl-function: #2563eb;
+    --hl-type: #0e7490;
+    --hl-tag: #be123c;
+    --hl-property: #a16207;
+    --hl-meta: #9333ea;
     color-scheme: light;
 }
 
@@ -77,6 +86,15 @@
         --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
         --shadow: 0 1px 3px rgb(0 0 0 / 0.35);
         --shadow-lg: 0 16px 40px -10px rgb(0 0 0 / 0.6);
+        --hl-keyword: #c4b5fd;
+        --hl-string: #86efac;
+        --hl-comment: #8b93ab;
+        --hl-number: #fdba74;
+        --hl-function: #93c5fd;
+        --hl-type: #67e8f9;
+        --hl-tag: #fda4af;
+        --hl-property: #fcd34d;
+        --hl-meta: #d8b4fe;
         color-scheme: dark;
     }
 }
@@ -589,6 +607,13 @@
         margin-top: 2px;
         accent-color: var(--brand);
     }
+    .check-box {
+        width: 16px;
+        height: 16px;
+        vertical-align: middle;
+        accent-color: var(--brand);
+        cursor: pointer;
+    }
     .form-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -892,6 +917,147 @@
         color: var(--brand);
     }
 
+    /* ---- menus and the file manager ------------------------------------------------------- */
+    details.menu {
+        position: relative;
+    }
+    details.menu > summary {
+        list-style: none;
+    }
+    details.menu > summary::-webkit-details-marker {
+        display: none;
+    }
+    .menu-list {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 4px);
+        z-index: 30;
+        display: grid;
+        min-width: 196px;
+        padding: 5px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        background: var(--surface);
+        box-shadow: var(--shadow-lg);
+    }
+    details.menu.menu-up .menu-list {
+        top: auto;
+        bottom: calc(100% + 4px);
+    }
+    .menu-item {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        width: 100%;
+        padding: 7px 10px;
+        border-radius: 7px;
+        color: var(--text);
+        font-size: 13px;
+        text-align: left;
+        white-space: nowrap;
+    }
+    .menu-item:hover {
+        background: var(--surface-3);
+        color: var(--text);
+    }
+    .menu-item.danger {
+        color: var(--bad-text);
+    }
+    .menu-sep {
+        height: 1px;
+        margin: 4px 2px;
+        background: var(--line);
+    }
+    .crumbs {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 2px;
+        min-width: 0;
+        font-size: 13.5px;
+    }
+    .crumbs a,
+    .crumbs span {
+        padding: 3px 6px;
+        border-radius: 6px;
+    }
+    .crumbs a {
+        color: var(--text-2);
+    }
+    .crumbs a:hover {
+        background: var(--surface-3);
+        color: var(--text);
+    }
+    .crumbs .sep {
+        padding: 0;
+        color: var(--text-3);
+    }
+    .selection-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 16px;
+        background: var(--brand-soft);
+        border-bottom: 1px solid var(--line);
+        color: var(--brand-text);
+        font-size: 13px;
+    }
+    .file-row td:first-child,
+    .file-head th:first-child {
+        width: 42px;
+        padding-right: 0;
+    }
+    .file-row.is-selected td {
+        background: color-mix(in srgb, var(--brand-soft) 60%, transparent);
+    }
+    .file-icon {
+        flex: none;
+        color: var(--text-3);
+    }
+    .file-icon.is-dir {
+        color: var(--brand);
+    }
+    .uploads {
+        display: grid;
+        gap: 8px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+        background: var(--surface-2);
+    }
+    .upload-item {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px 12px;
+        align-items: center;
+        font-size: 13px;
+    }
+    .upload-item progress {
+        grid-column: 1 / -1;
+    }
+    [data-file-manager].is-dropping {
+        outline: 2px dashed var(--brand);
+        outline-offset: -6px;
+    }
+    .drop-hint {
+        display: none;
+    }
+    [data-file-manager].is-dropping .drop-hint {
+        display: grid;
+    }
+    .editor-shell {
+        min-height: 420px;
+        border-top: 1px solid var(--line);
+    }
+    .cm-host {
+        display: block;
+    }
+    .editor-shell textarea {
+        min-height: 60vh;
+        border: 0;
+        border-radius: 0;
+    }
+
     /* ---- wizards and choices ------------------------------------------------------------ */
     .wizard-nav {
         display: flex;
@@ -1005,7 +1171,10 @@
 
     /* ---- dialogs and menus -------------------------------------------------------------- */
     dialog.modal {
+        /* Tailwind's reset removes the browser's margin: auto that centres a modal dialog */
+        margin: auto;
         width: min(480px, calc(100vw - 32px));
+        max-height: calc(100vh - 32px);
         padding: 0;
         border: 1px solid var(--line);
         border-radius: 16px;

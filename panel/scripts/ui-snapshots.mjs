@@ -6,6 +6,7 @@
 //   3. node scripts/ui-snapshots.mjs /tmp/ui-html /tmp/ui-shots [page ...]
 import { createServer } from 'node:http';
 import { readFile, readdir, mkdir } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { chromium } from 'playwright-core';
 
@@ -16,13 +17,18 @@ if (!htmlDir || !out) {
 }
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const roots = { '/build/': 'public/build/', '/html/': `${htmlDir}/` };
+const CSP = readFileSync('app/Http/Middleware/SecurityHeaders.php', 'utf8').match(/CSP = "([^"]+)"/)[1];
 const server = createServer(async (req, res) => {
     const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replaceAll('\\', '/');
     const prefix = Object.keys(roots).find((p) => path.startsWith(p));
     try {
         if (!prefix || path.includes('..')) throw new Error('not found');
         const body = await readFile(roots[prefix] + path.slice(prefix.length));
-        res.writeHead(200, { 'content-type': types[extname(path)] || 'application/octet-stream' });
+        const headers = { 'content-type': types[extname(path)] || 'application/octet-stream' };
+        // Pages get the panel's own Content-Security-Policy, so anything it would block shows
+        // up here as an error (an inline style injected by a library, for example).
+        if (extname(path) === '.html') headers['content-security-policy'] = CSP;
+        res.writeHead(200, headers);
         res.end(body);
     } catch {
         res.writeHead(404);
@@ -54,6 +60,15 @@ for (const v of variants) {
             problems.push(`${name}${v.suffix}: horizontal overflow`);
         }
         await page.screenshot({ path: join(out, `${name}${v.suffix}.png`), fullPage: true });
+        // Every dialog of the page opens centred and entirely on screen.
+        const misplaced = await page.evaluate(() => [...document.querySelectorAll('dialog')].flatMap((d) => {
+            d.showModal();
+            const r = d.getBoundingClientRect();
+            d.close();
+            const centred = Math.abs(r.left + r.width / 2 - window.innerWidth / 2) < 2 && r.top >= 0 && r.bottom <= window.innerHeight;
+            return centred ? [] : [d.id || d.className];
+        }));
+        misplaced.forEach((id) => problems.push(`${name}${v.suffix}: dialog ${id} is not centred on screen`));
         await page.close();
     }
     await context.close();

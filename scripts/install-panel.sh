@@ -181,7 +181,9 @@ pm = ondemand
 pm.max_children = 4
 pm.process_idle_timeout = 30s
 pm.max_requests = 500
-request_terminate_timeout = 120s
+# File Manager transfers (an upload handed to the agent, a download streamed back) can take
+# minutes; ordinary pages answer in milliseconds.
+request_terminate_timeout = 600s
 catch_workers_output = yes
 decorate_workers_output = no
 clear_env = yes
@@ -196,6 +198,9 @@ php_admin_value[sys_temp_dir] = $ROOT/shared/tmp
 php_admin_value[session.save_path] = $ROOT/shared/tmp
 php_admin_value[memory_limit] = 256M
 php_admin_value[max_execution_time] = 60
+# File Manager uploads arrive in chunks of 8 MiB (raw request bodies).
+php_admin_value[post_max_size] = 12M
+php_admin_value[upload_max_filesize] = 12M
 EOF
   chmod 0644 "$FPM_CONF.tmp"
   "$FPM_BIN" --test --fpm-config "$FPM_CONF.tmp" >/dev/null 2>&1 || { rm -f "$FPM_CONF.tmp"; die "php-fpm --test refused the panel pool"; }
@@ -312,7 +317,7 @@ server {
     index index.php;
     charset utf-8;
     server_tokens off;
-    client_max_body_size 1m;
+    client_max_body_size 12m;
     disable_symlinks if_not_owner;
 
     access_log /var/log/cloudops/panel-access.log;
@@ -339,7 +344,7 @@ server {
         # The loopback site is not behind Cloudflare Access (the panel skips that check here).
         fastcgi_param CLOUDOPS_LOOPBACK 1;
         fastcgi_hide_header X-Powered-By;
-        fastcgi_read_timeout 120s;
+        fastcgi_read_timeout 600s;
     }
 
     location ~ \.php\$ {
@@ -441,7 +446,7 @@ server {
     index index.php;
     charset utf-8;
     server_tokens off;
-    client_max_body_size 1m;
+    client_max_body_size 12m;
     disable_symlinks if_not_owner;
 
     access_log /var/log/cloudops/panel-public-access.log;
@@ -468,7 +473,7 @@ server {
         # Through this site the panel requires a valid Cloudflare Access token on every request.
         fastcgi_param CLOUDOPS_PUBLIC 1;
         fastcgi_hide_header X-Powered-By;
-        fastcgi_read_timeout 120s;
+        fastcgi_read_timeout 600s;
     }
 
     location ~ \.php\$ {

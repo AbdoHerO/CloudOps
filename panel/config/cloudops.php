@@ -51,4 +51,17 @@ return [
         'per_minute' => (int) env('CLOUDOPS_WEBHOOKS_PER_MINUTE', 30),
     ],
 
+    /*
+    | File Manager (M5). Uploads and downloads pass through the transfer folder, private to the
+    | panel user (0700), which the agent also checks. Uploads arrive in chunks; abandoned ones
+    | are removed after a few hours (cloudops:files-clean).
+    */
+    'files' => [
+        'transfer_dir' => env('CLOUDOPS_TRANSFER_DIR', '/srv/cloudops/panel/shared/transfer'),
+        'chunk_bytes' => 8 * 1024 * 1024,
+        // Must not exceed the agent's files_max_upload_mb (default 1024).
+        'max_upload_bytes' => (int) env('CLOUDOPS_FILES_MAX_UPLOAD_MB', 1024) * 1024 * 1024,
+        'editor_bytes' => 2 * 1024 * 1024,
+    ],
+
 ];

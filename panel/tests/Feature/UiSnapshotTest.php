@@ -73,6 +73,24 @@ function previewAnswer(string $operation, array $params): array
         ], 'destination' => ['kind' => 'local', 'off_server' => false]],
         'app.env.read' => ['exists' => true, 'masked_keys' => ['APP_KEY', 'DB_PASSWORD', 'MAIL_PASSWORD'], 'content' => "APP_NAME=Shop\nAPP_ENV=production\nAPP_KEY=***\nAPP_DEBUG=false\nAPP_URL=https://shop.abdocloud.com\n\nDB_CONNECTION=mysql\nDB_HOST=localhost\nDB_DATABASE=co_shop\nDB_USERNAME=co_shop\nDB_PASSWORD=***\n\nMAIL_MAILER=smtp\nMAIL_HOST=smtp.example.com\nMAIL_PASSWORD=***\nQUEUE_CONNECTION=database\n"],
         'deploy.read' => ['deployment' => [], 'log' => ['08:15:00 == fetch', '08:15:02 HEAD is now at 4e1c2d9 Add checkout page', '08:15:03 == composer', '08:15:21 Generating optimized autoload files', '08:15:22 == npm_build', '08:15:38 ✓ built in 4.12s', '08:15:41 == switch', '08:15:42 live: 20261009T081500Z']],
+        'filesystem.list' => $slug === 'blog'
+            ? ['area' => 'source', 'path' => '', 'exists' => false, 'entries' => [], 'total' => 0, 'truncated' => false]
+            : ['area' => (string) $params['area'], 'path' => (string) ($params['path'] ?? ''), 'exists' => true, 'total' => 9, 'offset' => 0, 'limit' => 200, 'truncated' => false, 'entries' => [
+                ['name' => 'Console', 'type' => 'dir', 'size' => 0, 'modified' => '2026-10-08T12:00:00Z', 'mode' => '0750'],
+                ['name' => 'Http', 'type' => 'dir', 'size' => 0, 'modified' => '2026-10-09T08:15:00Z', 'mode' => '0750'],
+                ['name' => 'Models', 'type' => 'dir', 'size' => 0, 'modified' => '2026-10-07T16:30:00Z', 'mode' => '0750'],
+                ['name' => '.env', 'type' => 'file', 'size' => 1024, 'modified' => '2026-10-09T08:15:00Z', 'mode' => '0600', 'protected' => true],
+                ['name' => 'helpers.php', 'type' => 'file', 'size' => 4210, 'modified' => '2026-10-09T08:15:00Z', 'mode' => '0640', 'editable' => true],
+                ['name' => 'logo.png', 'type' => 'file', 'size' => 48211, 'modified' => '2026-10-06T10:10:00Z', 'mode' => '0640'],
+                ['name' => 'release-notes.md', 'type' => 'file', 'size' => 1800, 'modified' => '2026-10-05T09:00:00Z', 'mode' => '0640', 'editable' => true],
+                ['name' => 'site-backup.zip', 'type' => 'file', 'size' => 9437184, 'modified' => '2026-10-04T18:20:00Z', 'mode' => '0640'],
+                ['name' => 'storage', 'type' => 'link', 'size' => 18, 'modified' => '2026-10-09T08:15:00Z', 'mode' => '0777', 'target' => '../../shared/storage'],
+            ]],
+        'filesystem.read' => ['path' => (string) $params['path'], 'size' => 612, 'modified' => '2026-10-09T08:15:00Z', 'sha256' => str_repeat('ab', 32),
+            'content' => implode("\n", ['<?php', '', 'namespace App\Http;', '', 'use Illuminate\Foundation\Http\Kernel as HttpKernel;', '', '/**',
+                " * The application's HTTP kernel.", ' */', 'class Kernel extends HttpKernel', '{', '    protected $middleware = [',
+                '        \App\Http\Middleware\TrustProxies::class,', '        \Illuminate\Http\Middleware\HandleCors::class,', '    ];', '',
+                '    public function greet(string $name): string', '    {', '        return "Hello, {$name}!";', '    }', '}', ''])],
         default => throw new RuntimeException("preview: no sample for {$operation}"),
     };
 }
@@ -135,6 +153,8 @@ it('renders every page for visual review', function () {
         'workers' => '/applications/shop/workers', 'logs' => '/applications/shop/logs', 'backups' => '/applications/shop/backups',
         'settings' => '/applications/shop/settings', 'https' => '/https', 'activity' => '/activity',
         'job-running' => "/jobs/{$running->id}", 'job-failed' => "/jobs/{$failed->id}",
+        'files' => '/applications/shop/files?area=source&path=app', 'files-empty' => '/applications/blog/files',
+        'editor' => '/applications/shop/files/edit?area=source&path=app/Http/Kernel.php',
     ] as $name => $url) {
         $save($name, $this->get($url)->assertOk()->getContent());
     }

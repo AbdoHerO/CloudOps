@@ -21,6 +21,10 @@ final class HostingJobs
         'domain.secure' => SecureDomain::class,
         'certificates.renew' => RenewCertificates::class,
         'certificate.issue' => IssueCertificate::class,
+        'file.copy' => FileOperation::class,
+        'file.delete' => FileOperation::class,
+        'file.archive' => FileOperation::class,
+        'file.extract' => FileOperation::class,
     ];
 
     /**

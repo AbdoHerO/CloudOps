@@ -10,6 +10,7 @@ use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DomainController;
 use App\Http\Controllers\EnvironmentController;
+use App\Http\Controllers\FileController;
 use App\Http\Controllers\JobController;
 use App\Http\Controllers\LogController;
 use App\Http\Controllers\SettingsController;
@@ -84,6 +85,24 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/applications/{application:slug}/scheduler', [WorkerController::class, 'scheduler'])->name('workers.scheduler');
 
     Route::get('/applications/{application:slug}/logs', [LogController::class, 'show'])->name('logs.show');
+
+    // File Manager (M5): every operation runs in the agent as the website's own user.
+    Route::prefix('/applications/{application:slug}/files')->name('files.')->group(function (): void {
+        Route::get('/', [FileController::class, 'index'])->name('index');
+        Route::get('/edit', [FileController::class, 'edit'])->name('edit');
+        Route::put('/content', [FileController::class, 'save'])->name('save');
+        Route::get('/download', [FileController::class, 'download'])->name('download');
+        Route::post('/folder', [FileController::class, 'mkdir'])->name('mkdir');
+        Route::post('/file', [FileController::class, 'createFile'])->name('create');
+        Route::post('/rename', [FileController::class, 'rename'])->name('rename');
+        Route::post('/move', [FileController::class, 'move'])->name('move');
+        Route::post('/upload', [FileController::class, 'uploadForm'])->name('upload');
+        Route::post('/uploads', [FileController::class, 'uploadStart'])->name('uploads.start');
+        Route::post('/uploads/{upload}', [FileController::class, 'uploadChunk'])->name('uploads.chunk');
+        Route::post('/uploads/{upload}/finish', [FileController::class, 'uploadFinish'])->name('uploads.finish');
+        Route::delete('/uploads/{upload}', [FileController::class, 'uploadCancel'])->name('uploads.cancel');
+        Route::post('/{operation}', [FileController::class, 'job'])->whereIn('operation', ['copy', 'delete', 'archive', 'extract'])->name('job');
+    });
     Route::post('/applications/{application:slug}/certificates', [CertificateController::class, 'store'])->name('certificates.store');
     Route::get('/applications/{application:slug}/backups', [BackupController::class, 'index'])->name('backups.index');
     Route::post('/applications/{application:slug}/backups', [BackupController::class, 'store'])->name('backups.store');

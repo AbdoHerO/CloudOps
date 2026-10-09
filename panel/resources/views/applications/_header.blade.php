@@ -6,6 +6,7 @@
     $tabs = array_filter([
         'overview' => ['Overview', 'house', route('applications.show', $application)],
         'deployments' => ['Deployments', 'rocket', route('deployments.index', $application)],
+        'files' => ['Files', 'folder-open', route('files.index', $application)],
         'domains' => ['Domains', 'globe', route('domains.index', $application)],
         'environment' => ['Environment', 'key-round', route('environment.edit', $application)],
         'database' => ['Database', 'database', route('databases.show', $application)],

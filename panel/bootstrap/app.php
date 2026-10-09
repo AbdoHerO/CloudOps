@@ -24,6 +24,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(prepend: [VerifyCloudflareAccess::class, SecureSessionCookie::class], append: [SecurityHeaders::class]);
         $middleware->redirectGuestsTo(fn (): string => route('login'));
         $middleware->redirectUsersTo(fn (): string => route('dashboard'));
+        // File contents (the File Manager's editor, the .env editor) are saved byte for byte.
+        $middleware->trimStrings(except: ['content']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

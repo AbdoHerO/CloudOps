@@ -45,6 +45,20 @@ const SAMPLES = [
     'backup.list' => ['slug' => 'shop'],
     'backup.restore' => ['slug' => 'shop', 'backup_id' => '20261008T120000Z', 'confirm' => 'shop'],
     'cert.issue' => ['slug' => 'shop', 'hostname' => 'shop.example.com', 'method' => 'origin_ca'],
+    'filesystem.list' => ['slug' => 'shop', 'area' => 'source', 'path' => 'app', 'offset' => 0, 'limit' => 200, 'sort' => 'name'],
+    'filesystem.stat' => ['slug' => 'shop', 'area' => 'live', 'path' => 'public/index.php'],
+    'filesystem.read' => ['slug' => 'shop', 'area' => 'source', 'path' => 'index.php'],
+    'filesystem.write' => ['slug' => 'shop', 'area' => 'source', 'path' => 'index.php', 'transfer' => '0123456789abcdef0123456789abcdef', 'expected_sha256' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'],
+    'filesystem.upload' => ['slug' => 'shop', 'area' => 'storage', 'path' => 'app/public/logo.png', 'transfer' => '0123456789abcdef0123456789abcdef', 'overwrite' => false, 'parents' => true],
+    'filesystem.download' => ['slug' => 'shop', 'area' => 'logs', 'path' => 'deploy-1.log', 'transfer' => '0123456789abcdef0123456789abcdef'],
+    'filesystem.mkdir' => ['slug' => 'shop', 'area' => 'source', 'path' => 'public/images'],
+    'filesystem.rename' => ['slug' => 'shop', 'area' => 'source', 'path' => 'about.html', 'name' => 'about-us.html'],
+    'filesystem.move' => ['slug' => 'shop', 'area' => 'source', 'paths' => ['about-us.html'], 'to' => 'public'],
+    'filesystem.copy' => ['slug' => 'shop', 'area' => 'source', 'paths' => ['public/a.css'], 'to' => 'public'],
+    'filesystem.delete' => ['slug' => 'shop', 'area' => 'source', 'paths' => ['old', 'tmp.txt']],
+    'filesystem.search' => ['slug' => 'shop', 'area' => 'source', 'path' => '', 'query' => 'kernel'],
+    'filesystem.archive' => ['slug' => 'shop', 'area' => 'source', 'paths' => ['app'], 'to' => 'backup.zip'],
+    'filesystem.extract' => ['slug' => 'shop', 'area' => 'source', 'path' => 'site.zip', 'to' => 'site', 'overwrite' => false, 'strip_root' => true, 'parents' => true],
 ];
 
 it('has a sample for every implemented operation', function () {

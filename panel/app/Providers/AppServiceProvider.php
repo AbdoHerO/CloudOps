@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Agent\AgentClient;
+use App\Files\Transfers;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -16,6 +17,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(AgentClient::class, fn (): AgentClient => AgentClient::fromConfig());
+        $this->app->bind(Transfers::class, fn (): Transfers => Transfers::fromConfig());
     }
 
     /**

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="same-origin">
     <meta name="color-scheme" content="light dark">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'CloudOps') · CloudOps</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
@@ -13,7 +14,7 @@
 @php
     $nav = [
         ['Dashboard', 'layout-dashboard', route('dashboard'), request()->routeIs('dashboard')],
-        ['Websites', 'layers', route('applications.index'), request()->routeIs('applications.*', 'deployments.*', 'domains.index', 'environment.*', 'databases.*', 'workers.*', 'logs.*', 'backups.*', 'settings.*')],
+        ['Websites', 'layers', route('applications.index'), request()->routeIs('applications.*', 'deployments.*', 'domains.index', 'environment.*', 'databases.*', 'workers.*', 'logs.*', 'backups.*', 'settings.*', 'files.*')],
         ['Domains & SSL', 'shield-check', route('https.index'), request()->routeIs('https.*')],
         ['Activity', 'activity', route('jobs.index'), request()->routeIs('jobs.*')],
     ];
