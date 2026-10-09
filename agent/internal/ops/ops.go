@@ -5,6 +5,7 @@ package ops
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/certs"
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
 	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
+	"github.com/AbdoHerO/CloudOps/agent/internal/files"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/mysql"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
@@ -81,13 +83,17 @@ type Deps struct {
 	// KeepOwner leaves the owner of the state files the agent writes unchanged instead of
 	// root:root (unit tests run unprivileged).
 	KeepOwner bool
+	// Transfers hands File Manager uploads and downloads to and from the panel (TransferDir).
+	Transfers Transfers
+	// FilesHelperPath overrides FilesHelper (tests run a test binary).
+	FilesHelperPath string
 
 	appMu sync.Mutex // serialises application mutations
 }
 
 // Registry returns every implemented handler.
 func Registry(d *Deps) map[string]Handler {
-	return map[string]Handler{
+	ops := map[string]Handler{
 		"system.prerequisites.read": d.prerequisites,
 		"nginx.hostnames.read":      d.hostnamesRead,
 		"app.list":                  d.appList,
@@ -122,11 +128,24 @@ func Registry(d *Deps) map[string]Handler {
 		"tls.zone.add":              d.tlsZoneAdd,
 		"tls.renew":                 d.tlsRenew,
 	}
+	for op := range files.Ops {
+		ops["filesystem."+op] = d.filesOp(op)
+	}
+	return ops
+}
+
+// Transfers hands File Manager data between the panel and the agent.
+type Transfers interface {
+	// Open opens an upload the caller wrote, with its size.
+	Open(callerUID uint32, id string) (io.ReadCloser, int64, error)
+	// Create makes a new download for the caller; finish(true) hands it over and returns the
+	// result, finish(false) removes it.
+	Create(callerUID, callerGID uint32, id string) (io.Writer, func(ok bool) (any, error), error)
 }
 
 // Binaries returns the absolute paths the handlers may run. The runner refuses everything else.
 func Binaries(cfg config.Config) []string {
-	bins := []string{"/usr/bin/systemctl", "/usr/bin/ss", "/usr/bin/dpkg-query", nginx.Binary, sshKeygen, deploy.Git, deploy.Node, deploy.Chmod, mysql.Client, mysql.Dumper, backup.Tar, Journalctl}
+	bins := []string{"/usr/bin/systemctl", "/usr/bin/ss", "/usr/bin/dpkg-query", nginx.Binary, sshKeygen, deploy.Git, deploy.Node, deploy.Chmod, mysql.Client, mysql.Dumper, backup.Tar, Journalctl, FilesHelper}
 	bins = append(bins, users.Binaries...)
 	for _, v := range cfg.PHPVersions {
 		bins = append(bins, "/usr/bin/php"+v, phpfpm.Binary(v))

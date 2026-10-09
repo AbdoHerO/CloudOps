@@ -39,6 +39,14 @@ type Config struct {
 	TLSRenewBeforeDays int `json:"tls_renew_before_days,omitempty"`
 	// RootAllowed lets uid 0 call operations with the "root" role (owner CLI). Default true.
 	RootAllowed *bool `json:"root_allowed,omitempty"`
+	// TransferDir is where the panel hands File Manager uploads to the agent and receives
+	// downloads: a folder private to the panel user (0700). Default
+	// /srv/cloudops/panel/shared/transfer.
+	TransferDir string `json:"transfer_dir,omitempty"`
+	// FilesMaxUploadMB and FilesMaxExtractMB bound one uploaded file and what one archive may
+	// expand to (defaults 1024 and 2048).
+	FilesMaxUploadMB  int `json:"files_max_upload_mb,omitempty"`
+	FilesMaxExtractMB int `json:"files_max_extract_mb,omitempty"`
 }
 
 // Defaults returns the production defaults.
@@ -56,6 +64,7 @@ func Defaults() Config {
 		MaxConnections:     16,
 		PHPVersions:        []string{"8.3"},
 		RootAllowed:        &t,
+		TransferDir:        "/srv/cloudops/panel/shared/transfer",
 	}
 }
 
@@ -88,7 +97,7 @@ func Parse(b []byte) (Config, error) {
 // Validate checks the configuration.
 func (c Config) Validate() error {
 	var errs []string
-	for name, p := range map[string]string{"socket_path": c.SocketPath, "audit_log": c.AuditLog, "state_dir": c.StateDir, "apps_root": c.AppsRoot} {
+	for name, p := range map[string]string{"socket_path": c.SocketPath, "audit_log": c.AuditLog, "state_dir": c.StateDir, "apps_root": c.AppsRoot, "transfer_dir": c.TransferDir} {
 		if !path.IsAbs(p) || path.Clean(p) != p {
 			errs = append(errs, name+" must be a clean absolute path")
 		}
@@ -128,6 +137,9 @@ func (c Config) Validate() error {
 	}
 	if c.DeployMinFreeMB < 0 || c.DeployMinFreeMB > 1<<30 {
 		errs = append(errs, "deploy_min_free_mb must be between 0 and 1073741824")
+	}
+	if c.FilesMaxUploadMB < 0 || c.FilesMaxUploadMB > 65536 || c.FilesMaxExtractMB < 0 || c.FilesMaxExtractMB > 65536 {
+		errs = append(errs, "files_max_upload_mb and files_max_extract_mb must be between 0 (default) and 65536")
 	}
 	if c.MaxConnections < 1 || c.MaxConnections > 256 {
 		errs = append(errs, "max_connections must be between 1 and 256")

@@ -647,6 +647,283 @@
       "additionalProperties": false,
       "required": ["total_bytes", "free_bytes"],
       "properties": { "total_bytes": { "type": "integer", "minimum": 0 }, "free_bytes": { "type": "integer", "minimum": 0 } }
+    },
+    "fsArea": { "type": "string", "enum": ["source", "live", "storage", "logs"] },
+    "fsPath": { "type": "string", "maxLength": 4096 },
+    "fsPaths": { "type": "array", "minItems": 1, "maxItems": 1000, "items": { "$ref": "#/$defs/fsPath" } },
+    "fsName": { "type": "string", "minLength": 1, "maxLength": 255 },
+    "transferId": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "fsEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "size", "modified", "mode"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 255 },
+        "path": { "$ref": "#/$defs/fsPath" },
+        "type": { "type": "string", "enum": ["dir", "file", "link", "other"] },
+        "size": { "type": "integer", "minimum": 0 },
+        "modified": { "type": "string", "maxLength": 32 },
+        "mode": { "type": "string", "pattern": "^[0-7]{4}$" },
+        "protected": { "type": "boolean" },
+        "target": { "type": "string", "maxLength": 520 },
+        "editable": { "type": "boolean" }
+      }
+    },
+    "fsPathList": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/fsPath" } },
+    "filesystem.list.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "path": { "$ref": "#/$defs/fsPath" },
+        "offset": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "sort": { "type": "string", "enum": ["name", "size", "modified"] }
+      }
+    },
+    "filesystem.list.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["area", "path", "exists", "entries", "total", "truncated"],
+      "properties": {
+        "area": { "$ref": "#/$defs/fsArea" },
+        "path": { "$ref": "#/$defs/fsPath" },
+        "exists": { "type": "boolean" },
+        "entries": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/fsEntry" } },
+        "total": { "type": "integer", "minimum": 0 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1 },
+        "truncated": { "type": "boolean" },
+        "read_only": { "type": "boolean" }
+      }
+    },
+    "filesystem.stat.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "path": { "$ref": "#/$defs/fsPath" }
+      }
+    },
+    "filesystem.stat.result": { "$ref": "#/$defs/fsEntry" },
+    "filesystem.read.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area", "path"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "path": { "$ref": "#/$defs/fsPath" }
+      }
+    },
+    "filesystem.read.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "size", "modified"],
+      "properties": {
+        "path": { "$ref": "#/$defs/fsPath" },
+        "size": { "type": "integer", "minimum": 0 },
+        "modified": { "type": "string", "maxLength": 32 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "content": { "type": "string", "maxLength": 16777216 },
+        "binary": { "type": "boolean" },
+        "too_large": { "type": "boolean" }
+      }
+    },
+    "filesystem.write.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area", "path", "transfer"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "path": { "$ref": "#/$defs/fsPath" },
+        "transfer": { "$ref": "#/$defs/transferId" },
+        "expected_sha256": { "$ref": "#/$defs/sha256" },
+        "overwrite": { "type": "boolean" }
+      }
+    },
+    "fsWritten": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "size", "sha256", "replaced"],
+      "properties": {
+        "path": { "$ref": "#/$defs/fsPath" },
+        "size": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "replaced": { "type": "boolean" }
+      }
+    },
+    "filesystem.write.result": { "$ref": "#/$defs/fsWritten" },
+    "filesystem.upload.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area", "path", "transfer"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "path": { "$ref": "#/$defs/fsPath" },
+        "transfer": { "$ref": "#/$defs/transferId" },
+        "overwrite": { "type": "boolean" },
+        "parents": { "type": "boolean" }
+      }
+    },
+    "filesystem.upload.result": { "$ref": "#/$defs/fsWritten" },
+    "filesystem.download.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area", "transfer"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "path": { "$ref": "#/$defs/fsPath" },
+        "transfer": { "$ref": "#/$defs/transferId" }
+      }
+    },
+    "filesystem.download.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transfer", "size"],
+      "properties": {
+        "transfer": { "$ref": "#/$defs/transferId" },
+        "size": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "filesystem.mkdir.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area", "path"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "path": { "$ref": "#/$defs/fsPath" },
+        "parents": { "type": "boolean" }
+      }
+    },
+    "fsPathResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": { "path": { "$ref": "#/$defs/fsPath" } }
+    },
+    "filesystem.mkdir.result": { "$ref": "#/$defs/fsPathResult" },
+    "filesystem.rename.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area", "path", "name"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "path": { "$ref": "#/$defs/fsPath" },
+        "name": { "$ref": "#/$defs/fsName" }
+      }
+    },
+    "filesystem.rename.result": { "$ref": "#/$defs/fsPathResult" },
+    "fsSelectionTo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area", "paths", "to"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "paths": { "$ref": "#/$defs/fsPaths" },
+        "to": { "$ref": "#/$defs/fsPath" }
+      }
+    },
+    "filesystem.move.params": { "$ref": "#/$defs/fsSelectionTo" },
+    "filesystem.move.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["moved"],
+      "properties": { "moved": { "$ref": "#/$defs/fsPathList" } }
+    },
+    "filesystem.copy.params": { "$ref": "#/$defs/fsSelectionTo" },
+    "filesystem.copy.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["copied", "skipped"],
+      "properties": { "copied": { "$ref": "#/$defs/fsPathList" }, "skipped": { "type": "integer", "minimum": 0 } }
+    },
+    "filesystem.delete.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area", "paths"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "paths": { "$ref": "#/$defs/fsPaths" }
+      }
+    },
+    "filesystem.delete.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deleted"],
+      "properties": { "deleted": { "$ref": "#/$defs/fsPathList" } }
+    },
+    "filesystem.search.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area", "query"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "path": { "$ref": "#/$defs/fsPath" },
+        "query": { "type": "string", "minLength": 1, "maxLength": 100 }
+      }
+    },
+    "filesystem.search.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["query", "path", "results", "truncated"],
+      "properties": {
+        "query": { "type": "string", "maxLength": 100 },
+        "path": { "$ref": "#/$defs/fsPath" },
+        "results": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/fsEntry" } },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "filesystem.archive.params": { "$ref": "#/$defs/fsSelectionTo" },
+    "filesystem.archive.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "size", "entries", "skipped"],
+      "properties": {
+        "path": { "$ref": "#/$defs/fsPath" },
+        "size": { "type": "integer", "minimum": 0 },
+        "entries": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "filesystem.extract.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "area", "path", "to"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "area": { "$ref": "#/$defs/fsArea" },
+        "path": { "$ref": "#/$defs/fsPath" },
+        "to": { "$ref": "#/$defs/fsPath" },
+        "overwrite": { "type": "boolean" },
+        "parents": { "type": "boolean" },
+        "strip_root": { "type": "boolean" }
+      }
+    },
+    "filesystem.extract.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["to", "files", "folders", "bytes", "skipped"],
+      "properties": {
+        "to": { "$ref": "#/$defs/fsPath" },
+        "files": { "type": "integer", "minimum": 0 },
+        "folders": { "type": "integer", "minimum": 0 },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "array", "maxItems": 20000, "items": { "type": "string", "maxLength": 4200 } }
+      }
     }
   }
 }

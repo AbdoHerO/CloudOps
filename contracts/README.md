@@ -3,6 +3,8 @@
 **Status (Phase 3): DESIGNED and machine-validated.** Every schema compiles, every example in
 `examples/` is checked by the agent's test suite, and the catalogue is the agent's allowlist.
 Operations become `implemented` one by one in later phases; the catalogue records which.
+Phases 14 to 22 are the hosting-platform milestones M4 to M12 (phase = milestone + 10): the
+`filesystem.*` operations of the File Manager are phase 15 (M5).
 
 These files are the single source of truth. The Go agent embeds them (a test fails if its
 embedded copy differs from this directory); the Laravel panel's tests validate every request it

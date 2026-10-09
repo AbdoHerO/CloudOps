@@ -490,6 +490,9 @@ apply() {
   # The web server may traverse to public/ (group $WEB_GROUP, x only) and read nothing else.
   install -d -m 0710 -o "$PANEL_USER" -g "$WEB_GROUP" "$ROOT" "$ROOT/releases"
   install -d -m 0750 -o "$PANEL_USER" -g "$PANEL_USER" "$ROOT/shared" "$ROOT/shared/tmp" "$ROOT/.cache" "$ROOT/.cache/composer"
+  # File Manager uploads and downloads pass through here; the agent refuses it unless it is
+  # private to the panel user (0700).
+  install -d -m 0700 -o "$PANEL_USER" -g "$PANEL_USER" "$ROOT/shared/transfer"
   local d
   for d in app/public app/private framework/cache/data framework/sessions framework/views framework/testing logs; do
     install -d -m 0750 -o "$PANEL_USER" -g "$PANEL_USER" "$ROOT/shared/storage/$d"

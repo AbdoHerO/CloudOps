@@ -30,6 +30,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
 	"github.com/AbdoHerO/CloudOps/agent/internal/contracts"
 	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
+	filemgr "github.com/AbdoHerO/CloudOps/agent/internal/files"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/manifest"
 	"github.com/AbdoHerO/CloudOps/agent/internal/mysql"
@@ -53,6 +54,9 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "files-helper":
+		// Started by the agent as a website's own user for one File Manager operation.
+		os.Exit(filemgr.Main(os.Stdin, os.Stdout, os.Stderr))
 	case "serve":
 		err = serve(os.Args[2:])
 	case "call":
@@ -140,6 +144,7 @@ func serve(args []string) error {
 		Users: users.Manager{Runner: runner, Own: own},
 	}
 	deps.MySQL = mysql.Admin{Runner: runner}
+	deps.Transfers = ops.TransferDir{Dir: cfg.TransferDir}
 	deps.Workers = workers.Manager{Runner: runner, FS: files}
 	deps.Certs = certs.OriginCA{ValidityDays: cfg.TLSValidityDays}
 	deps.CertStore = certs.Store{FS: files}

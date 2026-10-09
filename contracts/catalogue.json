@@ -214,6 +214,90 @@
       "summary": "Renew every certificate within the renewal window (or all, with force), issue missing ones, bring every site up to date (nginx -t first; a rejected certificate is replaced by the previous one) and remove certificates nothing uses. Run daily by cloudops-tls-renew.timer.",
       "phase": 8, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 900, "secret_params": [], "idempotency": "Idempotent: with nothing due, nothing changes."
+    },
+    {
+      "name": "filesystem.list",
+      "summary": "List a folder of one website area (source, live, storage, logs), folders first, paged. Run by the files helper as the website's own user; every path stays inside the area (openat2 RESOLVE_BENEATH, no symlinks). Protected files are listed as protected.",
+      "phase": 15, "status": "implemented", "mutating": false, "roles": ["panel"],
+      "timeout_seconds": 30, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "filesystem.stat",
+      "summary": "Describe one file or folder of a website area.",
+      "phase": 15, "status": "implemented", "mutating": false, "roles": ["panel"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "filesystem.read",
+      "summary": "Read a text file for the editor (up to the editor limit) with its SHA-256; a binary or larger file is described, not returned. Protected files (.env, keys, credentials) are refused.",
+      "phase": 15, "status": "implemented", "mutating": false, "roles": ["panel"],
+      "timeout_seconds": 30, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "filesystem.write",
+      "summary": "Save a text file from the editor: the content comes from a panel transfer file; with expected_sha256 the save is refused if the file changed since it was opened. Written to a temporary file then renamed: never truncated.",
+      "phase": 15, "status": "implemented", "mutating": true, "roles": ["panel"],
+      "timeout_seconds": 120, "secret_params": [], "idempotency": "Idempotent for the same content."
+    },
+    {
+      "name": "filesystem.upload",
+      "summary": "Store an uploaded file (from a panel transfer file) in a website area, creating parent folders on request; an existing file is a conflict unless overwrite. Temporary file then rename: a failed upload leaves nothing.",
+      "phase": 15, "status": "implemented", "mutating": true, "roles": ["panel"],
+      "timeout_seconds": 900, "secret_params": [], "idempotency": "Not idempotent without overwrite (the second upload is a conflict)."
+    },
+    {
+      "name": "filesystem.download",
+      "summary": "Copy a file, or a folder as a ZIP, into a new panel transfer file for the browser to download. Protected files are refused or left out of the ZIP.",
+      "phase": 15, "status": "implemented", "mutating": false, "roles": ["panel"],
+      "timeout_seconds": 900, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "filesystem.mkdir",
+      "summary": "Create a folder (0750, owned by the website user).",
+      "phase": 15, "status": "implemented", "mutating": true, "roles": ["panel"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "Not idempotent: an existing folder is a conflict."
+    },
+    {
+      "name": "filesystem.rename",
+      "summary": "Rename a file or folder in place; never onto an existing name and never to a protected name.",
+      "phase": 15, "status": "implemented", "mutating": true, "roles": ["panel"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "Not idempotent."
+    },
+    {
+      "name": "filesystem.move",
+      "summary": "Move files and folders to another folder of the same area; never over an existing name, never a folder into itself.",
+      "phase": 15, "status": "implemented", "mutating": true, "roles": ["panel"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "Not idempotent."
+    },
+    {
+      "name": "filesystem.copy",
+      "summary": "Copy files and folders within an area (symlinks, special and protected files skipped), within the entry, size and free-space limits.",
+      "phase": 15, "status": "implemented", "mutating": true, "roles": ["panel"],
+      "timeout_seconds": 600, "secret_params": [], "idempotency": "Not idempotent: copies next to the original get a new name."
+    },
+    {
+      "name": "filesystem.delete",
+      "summary": "Delete files and folders (a symlink, never its target). Refused as a whole if any item holds a protected file.",
+      "phase": 15, "status": "implemented", "mutating": true, "roles": ["panel"],
+      "timeout_seconds": 600, "secret_params": [], "idempotency": "Idempotent in effect (a second call finds nothing)."
+    },
+    {
+      "name": "filesystem.search",
+      "summary": "Find files and folders by name below a folder of an area (case-insensitive; at most 200 results, 50000 names visited).",
+      "phase": 15, "status": "implemented", "mutating": false, "roles": ["panel"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "filesystem.archive",
+      "summary": "Create a ZIP of a selection in the area (symlinks, special and protected files left out), within the limits.",
+      "phase": 15, "status": "implemented", "mutating": true, "roles": ["panel"],
+      "timeout_seconds": 900, "secret_params": [], "idempotency": "Not idempotent: an existing archive name is a conflict."
+    },
+    {
+      "name": "filesystem.extract",
+      "summary": "Extract a ZIP of the area into a folder of the area. Every member is checked first: no absolute or parent path, only folders and regular files, protected files skipped, zip bombs and lying sizes refused. Into a new folder it is all or nothing.",
+      "phase": 15, "status": "implemented", "mutating": true, "roles": ["panel"],
+      "timeout_seconds": 900, "secret_params": [], "idempotency": "Not idempotent without overwrite (existing files are a conflict)."
     }
   ]
 }
