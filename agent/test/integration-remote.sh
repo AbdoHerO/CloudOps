@@ -27,12 +27,40 @@ fail() { printf '  [FAIL] %s\n' "$*"; FAILED=$((FAILED + 1)); }
 [[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 2; }
 artisan() { (cd /srv/cloudops/panel/current && setpriv --reuid=cloudops --regid=cloudops --init-groups env -i PATH=/usr/bin:/bin HOME=/srv/cloudops/panel /usr/bin/php8.3 artisan "$@"); }
 
+AGENT=/usr/local/sbin/cloudops-agent
+AUDIT=/var/log/cloudops/agent-audit.log
+call() { setpriv --reuid=cloudops --regid=cloudops --init-groups "$AGENT" call "$@" 2>/dev/null; }
+field() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
+
+echo "== Without any credential =="
+out=$(call backup.remote.key '{}')
+ID=$(field 'd["result"]["identity"]' <<<"$out")
+RCPT=$(field 'd["result"]["recipient"]' <<<"$out")
+[[ $ID == AGE-SECRET-KEY-1* && $RCPT == age1* ]] && pass "backup.remote.key makes an age key pair (not printed)" || fail "key: ${out:0:80}"
+back=$(call backup.remote.key "{\"identity\":\"$ID\"}")
+[[ $(field 'd["result"]["recipient"]' <<<"$back") == "$RCPT" && $back != *"$ID"* ]] && pass "  ... a recovery key typed back gives the same public key, and is not returned" || fail "check key"
+if grep -qF "$ID" "$AUDIT"; then fail "  ... the key is in the agent audit log"; else pass "  ... the key is not in the agent audit log (masked)"; fi
+unset ID
+ACCOUNT=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+KEYID=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+FAKE=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+out=$(call backup.remote.test "{\"endpoint\":\"https://$ACCOUNT.r2.cloudflarestorage.com\",\"bucket\":\"cloudops-backups\",\"region\":\"auto\",\"prefix\":\"cloudops/check/\",\"access_key_id\":\"$KEYID\",\"secret_access_key\":\"$FAKE\"}")
+msg=$(field 'd["error"]["message"]' <<<"$out")
+[[ $(field 'd["error"]["code"]' <<<"$out") == precondition_failed && $msg == *"Account ID"* && $out != *"$FAKE"* ]] &&
+  pass "an unknown R2 account is refused by Cloudflare, in plain words: $msg" || fail "unknown account: ${out:0:200}"
+last=$(grep '"backup.remote.test"' "$AUDIT" | tail -n 1)
+[[ $last == *'"secret_access_key":"***"'* && $last == *'"access_key_id":"***"'* && $last != *"$FAKE"* ]] && pass "  ... the agent audit log masks the credentials as ***" || fail "  ... audit: ${last:0:200}"
+out=$(call backup.remote.test "{\"endpoint\":\"https://evil.example.com\",\"bucket\":\"cloudops-backups\",\"region\":\"auto\",\"prefix\":\"cloudops/check/\",\"access_key_id\":\"$KEYID\",\"secret_access_key\":\"$FAKE\"}")
+[[ $(field 'd["error"]["code"]' <<<"$out") == invalid_params ]] && pass "an endpoint that is not Cloudflare R2's is refused before anything is sent" || fail "foreign endpoint: ${out:0:200}"
+unset FAKE KEYID
+
 configured=$(artisan tinker --execute='echo App\Models\BackupStorage::current()->isConfigured() && App\Models\BackupStorage::current()->hasKey() ? "yes" : "no";' 2>/dev/null | tail -n 1)
 if [[ $configured != yes ]]; then
   printf '  [blkd] R2 is not configured in the panel (Settings → Backup storage): the owner enters the bucket and the API token\n'
   echo
-  echo "Remote backup integration: $PASSED passed, $FAILED failed (blocked: not configured)"
-  exit 0
+  echo "Remote backup integration: $PASSED passed, $FAILED failed (the live part is blocked: not configured)"
+  ((FAILED == 0))
+  exit
 fi
 
 echo "== The check, against the real bucket =="

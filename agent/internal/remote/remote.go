@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -51,6 +52,7 @@ var (
 	ErrAuth        = errors.New("the storage refused the credentials (check the Access Key ID, the secret and the token's bucket permission)")
 	ErrBucket      = errors.New("the bucket does not exist or the token does not reach it")
 	ErrUnreachable = errors.New("the storage could not be reached")
+	ErrAccount     = errors.New("the R2 endpoint refused the connection: check the Account ID (or the endpoint)")
 	ErrIntegrity   = errors.New("the remote copy does not match its checksums")
 	ErrNotFound    = errors.New("no such backup in the remote storage")
 	ErrKey         = errors.New("the backup encryption key does not open this backup")
@@ -157,6 +159,11 @@ func classify(err error) error {
 		return ErrNotFound
 	}
 	if resp.StatusCode == 0 {
+		// Cloudflare refuses the TLS handshake for an account id it does not know.
+		var alert tls.AlertError
+		if errors.As(err, &alert) {
+			return ErrAccount
+		}
 		return ErrUnreachable
 	}
 	return ErrFailed

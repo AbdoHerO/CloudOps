@@ -33,6 +33,8 @@ func remoteFail(err error) *protocol.Error {
 		return fail(protocol.CodeConflict, remote.ErrExists.Error())
 	case errors.Is(err, remote.ErrIntegrity), errors.Is(err, backup.ErrCorrupt):
 		return fail(protocol.CodeOperationFailed, remote.ErrIntegrity.Error())
+	case errors.Is(err, remote.ErrAccount):
+		return fail(protocol.CodePreconditionFailed, err.Error())
 	case errors.Is(err, remote.ErrUnreachable), errors.Is(err, remote.ErrFailed):
 		return fail(protocol.CodeOperationFailed, err.Error())
 	}
