@@ -63,6 +63,14 @@ existing infrastructure tool, and must coexist safely with everything already ru
 
 ## Current status
 
+**2026-10-09:** V1 acceptance 26/26; HTTPS live; the panel at https://panel.abdocloud.com behind
+Cloudflare Access (`docs/PANEL-ACCESS.md`). The owner authorised the hosting-platform master plan
+(`docs/CLOUDOPS-HOSTING-PLATFORM-MASTER-PLAN.md`, milestones M4–M12 in `docs/04-roadmap.md`) to be
+worked autonomously on the CloudOps server, including the removal of test applications; the
+production server keeps no test fixture (suites run through `agent/test/run-server-suites.sh`).
+
+Earlier status (2026-10-08):
+
 Phases 0–7, 9 and 10 done, Phases 8, 11 and 13 partly, Phase 12 blocked (2026-10-08); V1
 acceptance 24 of 26 (`docs/V1-ACCEPTANCE.md`), hardening in `docs/HARDENING-CHECKLIST.md`: decisions approved, host bootstrap,
 repository and CI, contracts, the agent (M1), panel ↔ agent, application provisioning (M2),

@@ -693,3 +693,30 @@ CloudOps site (the panel's too) is renewed through `nginx -t` and a reload. Pane
 
 Not changed: `/etc/nginx`, the firewall, applications, certificates.
 
+---
+
+## Test fixtures removed · agent 0.9.2 (2026-10-09)
+
+Owner's authorisation of 2026-10-09 (remove test applications). Inventory first: the only
+application was `test-laravel` (the development fixture); no other application, user, database,
+pool, site or unit existed.
+
+| Removed | How |
+|---|---|
+| `test-laravel` with its Linux user `co-test-laravel`, directory and releases, PHP-FPM pool, Nginx site, logrotate entry, database `co_test_laravel` and its user, deployment records, local backups, logs, panel record (and its deployments, health checks, backup runs) | `agent/test/fixture-test-laravel.sh remove`: worker/scheduler off, `db.delete`, `app.delete` with `delete_backups`, panel record; it checks nothing is left |
+| Its read-only deploy key on the GitHub repository (id 165738011) | GitHub API (owner's gh login) |
+| Development leftovers in `/home/ubuntu`: `cloudops-test` (old test binaries), `lt` (unit test staging), `paneldev`, `scaffold` (fixture build workspace and caches), 1.3 GB | `rm -rf` |
+
+Kept: CloudOps itself (agent, panel, units), the managed domain `abdocloud.com` and its
+certificate `zone-abdocloud.com`, `/home/ubuntu/cloudops-install` (the install bundle) and
+`/home/ubuntu/cloudops-bootstrap` (the host bootstrap record).
+
+`abdocloud.com` and `www.abdocloud.com` were bound to `test-laravel`. Agent 0.9.2 (SHA-256
+`6b6c6720553d3cbd5f75a18cb4b50a5caae0aa3b061e978fa02e892293629002`) adds the parked page: a
+managed domain's apex and www that no application serves show a neutral "coming soon" page over
+HTTPS (`/etc/cloudops/nginx/sites/~parked.conf`, `/etc/cloudops/parked/index.html`). After the
+removal both names answer 200 with that page through Cloudflare. Verified afterwards: no `co-`
+user, `co_` database or user, pool, application site, worker unit, cron entry, deployment record
+or backup remains; `nginx -t` passes; the panel answers. The CloudOps PHP-FPM master is stopped
+while no application exists and starts with the next one.
+

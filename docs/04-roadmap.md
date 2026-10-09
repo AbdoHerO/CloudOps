@@ -234,9 +234,51 @@ desktop app closed. **From here on the server is no longer disposable.**
 
 ---
 
+## Hosting platform — M4 to M12 (owner's authorisation of 2026-10-09)
+
+The owner's master plan (`docs/CLOUDOPS-HOSTING-PLATFORM-MASTER-PLAN.md`) turns CloudOps into a
+browser-only hosting panel for non-technical users. The owner authorised working through it
+autonomously on 2026-10-09, including the removal of test applications from the server. These
+milestones extend the V1 architecture; they do not replace it (panel → Unix socket → agent with
+allowlisted, schema-validated operations; per-application isolation; CloudForge owns the host).
+
+### Baseline and gap analysis (2026-10-09)
+
+| Area | Existing | Missing / to extend |
+|---|---|---|
+| Domains | One managed domain (`abdocloud.com`) in the agent (`tls.zone.add`), zone + wildcard Origin CA certificate, automatic HTTPS, renewal, parked page for apex/www without a website | A Managed Domain resource in the panel (states, verification, nameservers), several independent domains each with its own narrow Cloudflare token, DNS visibility and safe DNS management, hostname ↔ application bindings from the domain side |
+| Files | Nothing in the browser | The File Manager (M5): agent `fs.*` operations running as the application user, sandboxed, uploads/downloads, archives, editor, protected files |
+| Applications | Create (Git source), deploy with rollback, environment (masked), database, workers, scheduler, logs, backups, delete cascade | ZIP/upload source, type and document-root detection, guided wizard, deploy from uploaded files |
+| Jobs | Queued deployments and backup runs | A general job model with progress for uploads, extraction, imports, certificates, DNS |
+| UX | Server-rendered pages, minimal stylesheet, no script | A design system and a redesigned panel; script allowed from the panel's own origin only (`script-src 'self'`), still no inline script |
+| Audit | Agent audit log, panel audit events | A browsable activity log with human-readable events |
+| Tenancy | One owner | Resources prepared for hosting accounts (no full multi-user yet) |
+| Backups | Run, list, restore (checksums) | Delete, safety backup before restore, file/environment metadata |
+| Test fixture | `test-laravel` permanently on the server | **Done 2026-10-09:** removed; suites create a disposable fixture (`run-server-suites.sh`) |
+
+### Milestones
+
+| Milestone | Goal | Status |
+|---|---|---|
+| M4 Multi-Domain | Independent managed domains: add, verify, DNS view and safe edits, hostnames ↔ applications, per-domain certificates, parked pages | in progress (parked page done) |
+| M5 File Manager | Browser file management confined to one application, as its Linux user | planned |
+| M6 Application Import | Create a website from a ZIP or Git with a guided wizard; detection; deploy from uploaded files | planned |
+| M7 Hosting Jobs | Long operations as jobs with progress | planned |
+| M8 Hosting UX | Redesigned panel (design system), simplified dashboard, human error messages | in progress |
+| M9 Audit | Activity log in the panel | planned |
+| M10 Isolation | Hosting-account ownership of domains and applications; cross-app/domain tests | planned |
+| M11 Backup Integration | Delete backups, safety backup before restore | planned |
+| M12 Full Hosting Acceptance | The non-technical user test of the master plan, section 52, end to end | planned |
+
+Each milestone ships with its contracts, tests (unit, contract, security, server end-to-end),
+documentation and an entry in `CLOUDOPS-SERVER-STATE.md` for any server change.
+
+---
+
 ## After V1
 
-Not scheduled in the approved V1 phases.
+Not scheduled in the approved V1 phases (M4–M12 above take over the file manager, DNS records
+and importing applications).
 
 | Item | Notes |
 |---|---|
