@@ -912,3 +912,65 @@ so nothing is copied until the first one exists.
 - Turn off-server copies off, or disconnect, in the panel; nothing in R2 is deleted.
 - Or reinstall agent 0.13.0 and the previous panel release. The `backup_storage` table is ignored
   by the older code.
+
+## A new recovery key · agent 0.14.3, panel release 20261009T144438Z (2026-10-09)
+
+The owner asked for **Make a new recovery key**: password-confirmed, shown once, with the copies
+made before it staying readable with their own key until the retention removes them.
+
+| Change | Where |
+|---|---|
+| Agent 0.14.2 → 0.14.3 (SHA-256 `783998cc49a048dc7c47b412a775e34b7b65bb6bc29971352fffb7595f17471d`): `backup.remote.list` names each copy's key (`recipient`); `backup.remote.test` can also encrypt and decrypt with a new key | `/usr/local/sbin/cloudops-agent` (install-agent.sh, verified) |
+| Panel release `20261009T144438Z` (commit `167ef17`, tarball SHA-256 `0139dd5052b55a1216fc468a22e3bc6c001fdff413157a0d57cbd8cfa8600f93`): the new-key workflow, kept previous keys, key per copy on the Backups page | `/srv/cloudops/panel` (install-panel.sh, verified) |
+| Migration `create_backup_keys_table`: the `backup_keys` table (previous keys, encrypted with `APP_KEY`) and the `pending_*` and key-count columns of `backup_storage` | panel database (only added: nothing existing changed) |
+
+**The owner's key was not touched.** Before and after the install and every suite, it is the
+same:
+
+- public half `…qsgxmpp9`, and the same private half (compared by a hash on the server, never
+  printed);
+- no previous key kept, no new key waiting;
+- storage *operational*, copies on.
+
+The agent was installed before the panel: the older panel ignores the new `recipient` field.
+
+**Every suite on 0.14.3** (`run-server-suites.sh`, 14:45–14:57 UTC):
+
+| Suite | Result |
+|---|---|
+| m1 / m2 / panel / m3 | 40/40, 60/60, 13/13, 72/72 |
+| webhook / db / workers / backup | 29/29, 46/46, 40/40, 56/56 |
+| remote (live, with the new-key drill) / auth | **32/32**, 57/57 |
+| tls / dns / files / import | 59/59, 25/25, 45/45, 25/25 |
+| acceptance / hosting | 53/53 checks (26 PASS, 0 BLOCKED), 123/123 |
+
+**The new-key drill, live against `cloudops-backups` (14:48 UTC):**
+
+- It runs inside a database transaction that is always rolled back.
+- It uses a throwaway key made for the drill; the owner's key becomes the "previous" key only
+  inside that transaction.
+
+| Step | Result |
+|---|---|
+| A copy of the test website made with the owner's key | `20261009T144818Z`, listed complete, naming `…qsgxmpp9` |
+| A new key made, proven through the bucket (a test object encrypted, read back, decrypted), put in use | pass; the previous key kept for 1 copy |
+| A copy made with the new key | `20261009T144827Z`, encrypted to the new key |
+| The copy made **before** brought back with the **previous** key and restored | database yes, files yes, safety backup `20261009T144835Z` first |
+| The copy made **after** brought back with the **new** key and restored | database yes, files yes, safety backup `20261009T144837Z` first |
+| Afterwards | the drill's copy deleted from R2; the rollback left the saved key unchanged, with no previous or pending key added |
+
+**Found and fixed: test copies left in the bucket.**
+
+- The suites after `remote` back up `test-laravel` through the panel. With copies on, the
+  worker uploaded two of those backups to R2 (14:49 and 14:52 UTC).
+- The fixture was removed, but those two copies stayed.
+- `fixture-test-laravel.sh remove` now deletes the fixture's R2 copies, by exact id under
+  `backups/test-laravel/`, and checks that none is left. It deleted those two; the folder holds 0
+  objects.
+
+**Undo:**
+
+- Reinstall agent 0.14.2 and panel release `20261009T121843Z`. The new table and columns are
+  ignored by the older code.
+- A new key the owner puts in use stays usable with the older code only as the current key: the
+  older panel does not read `backup_keys`.

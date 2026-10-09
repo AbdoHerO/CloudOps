@@ -130,6 +130,10 @@ lists the bucket again first. It refuses when:
 
 You can also keep a previous key indefinitely: it does no harm.
 
+Copies of a website deleted from CloudOps stay in R2: deleting a website never deletes its
+off-server copies. They count too. Today they can be deleted only in Cloudflare's dashboard
+(R2 → the bucket → `<folder>backups/<website>/`).
+
 **Showing the keys again.** *Show the recovery key* (with your password) shows the current key
 and every previous key kept. A new key waiting for confirmation is never shown again.
 
@@ -280,6 +284,17 @@ At about 20 MB per website backup and 14 copies kept, a few websites stay well i
        back and restored;
      - the saved keys are checked unchanged afterwards.
   6. the secret and the recovery key searched for in logs, the journal, the database and files.
+
+### Live verification of a new recovery key (2026-10-09, 14:48 UTC)
+
+The new-key drill passed against `cloudops-backups` (`remote` 32/32, agent 0.14.3):
+
+- The copy made before a new key was brought back with the previous key and restored.
+- The copy made after it was brought back with the new key and restored.
+- The owner's saved key was unchanged afterwards: the drill runs in a transaction that is rolled
+  back.
+
+Details: [CLOUDOPS-SERVER-STATE.md](CLOUDOPS-SERVER-STATE.md), last section.
 
 ### Live verification (2026-10-09)
 

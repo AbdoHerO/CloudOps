@@ -71,8 +71,8 @@ production server keeps no test fixture (suites run through `agent/test/run-serv
 
 Master plan, end of 2026-10-09:
 
-- **Done and installed:** M4–M12 and off-server backups. Agent 0.14.2 and panel release
-  `20261009T121843Z` run on the server, and every server suite passes
+- **Done and installed:** M4–M12, off-server backups and the new-recovery-key workflow. Agent
+  0.14.3 and panel release `20261009T144438Z` run on the server, and every server suite passes
   (`docs/CLOUDOPS-SERVER-STATE.md`, last section).
 - **Cloudflare DNS:** connected for `abdocloud.com`, with the owner's zone-only token. Verified
   live: `dns` 25/25, acceptance 26/26.
@@ -81,6 +81,8 @@ Master plan, end of 2026-10-09:
   - The credentials are entered in Settings → Backup storage, encrypted at rest, and sent to the
     agent per call as secret parameters.
   - Backups are encrypted with age before upload; the recovery key is the owner's.
+  - The owner can make a new recovery key. Previous keys are kept (`backup_keys`, encrypted)
+    until no copy names them, and each copy names its key (`recipient`).
   - Never print, log or commit those credentials or the recovery key.
 - **Open:** inviting people from the browser (`cloudops:user:create` on the server today).
 - **Security model:** `docs/SECURITY-MODEL.md`. **Domains:** `docs/MULTI-DOMAIN.md`.

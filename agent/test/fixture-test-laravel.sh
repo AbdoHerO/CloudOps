@@ -9,7 +9,8 @@
 # repository, runs the suites and removes both.
 #
 #   fixture-test-laravel.sh create    prints "DEPLOY_KEY test-laravel <public key>"
-#   fixture-test-laravel.sh remove    workers, scheduler, database, application, backups,
+#   fixture-test-laravel.sh remove    workers, scheduler, database, application, backups (also
+#                                     its off-server copies in R2),
 #                                     panel record: nothing left (checked)
 # Run as root on the CloudOps server.
 # =============================================================================================
@@ -46,8 +47,13 @@ remove() {
     [[ $(call app.delete "{\"slug\":\"$SLUG\",\"confirm\":\"$SLUG\",\"delete_backups\":true}" | ok_of) == True ]] || { echo "app.delete failed" >&2; exit 1; }
   fi
   mysql --protocol=socket -uroot cloudops_panel -e "DELETE FROM applications WHERE slug='$SLUG'"
+  # Its off-server copies (R2), made when the suites back it up through the panel with copies on:
+  # each one deleted by exact id, under backups/<slug>/ only.
+  local r2
+  r2=$(artisan tinker --execute='$s = App\Models\BackupStorage::current(); if (! $s->isConfigured()) { echo "r2 none"; return; } $a = app(App\Agent\Agent::class); foreach ($a->remoteList($s->params(), "'"$SLUG"'")["objects"] as $o) { $a->remoteDelete($s->params(), "'"$SLUG"'", $o["id"]); } echo "r2 left ".count($a->remoteList($s->params(), "'"$SLUG"'")["objects"]);' 2>&1 | tail -n 1)
   # Nothing of the fixture may remain.
   local left=()
+  [[ $r2 == "r2 none" || $r2 == "r2 left 0" ]] || left+=("off-server copies (${r2:0:80})")
   getent passwd "co-$SLUG" >/dev/null && left+=("linux user")
   [[ -e /srv/cloudops/apps/$SLUG ]] && left+=("directory")
   [[ -e /etc/cloudops/php/8.3/pool.d/$SLUG.conf ]] && left+=("pool")
