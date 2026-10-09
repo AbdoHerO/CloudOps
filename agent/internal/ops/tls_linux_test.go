@@ -229,6 +229,13 @@ func TestZoneRemoveRefusesWhileAWebsiteServesAHostnameUnderIt(t *testing.T) {
 	if _, perr := call("example.com", "example.com"); perr == nil || perr.Code != protocol.CodeConflict || !strings.Contains(perr.Message, "shop.example.com") {
 		t.Fatalf("a domain a website still uses: %v", perr)
 	}
+	// the panel's own public site serves with other.org's certificate: refused while it does
+	must(t, os.MkdirAll(d.Nginx.Dir(), 0o755))
+	must(t, os.WriteFile(d.Nginx.Dir()+"/_panel-public.conf", []byte("ssl_certificate /etc/cloudops/certs/zone-other.org/live/cert.pem;\n"), 0o644))
+	if _, perr := call("other.org", "other.org"); perr == nil || perr.Code != protocol.CodeConflict || !strings.Contains(perr.Message, "_panel-public.conf") {
+		t.Fatalf("a domain whose certificate the panel uses: %v", perr)
+	}
+	must(t, os.Remove(d.Nginx.Dir()+"/_panel-public.conf"))
 	res, perr := call("other.org", "other.org")
 	if perr != nil || res.(map[string]any)["removed"] != true {
 		t.Fatalf("remove = %v, %v", res, perr)

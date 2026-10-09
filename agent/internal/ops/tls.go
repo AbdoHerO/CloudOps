@@ -513,6 +513,24 @@ func (d *Deps) tlsZoneAdd(ctx context.Context, call Call) (any, *protocol.Error)
 	return map[string]any{"zone": p.Zone, "run": run}, nil
 }
 
+// siteUsing names the CloudOps site file that serves with certificate cert, or "".
+func (d *Deps) siteUsing(cert string) string {
+	entries, err := os.ReadDir(d.Nginx.Dir())
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".conf") {
+			continue
+		}
+		b, err := fsx.ReadNoFollow(d.Nginx.Dir()+"/"+e.Name(), 1<<20)
+		if err == nil && strings.Contains(string(b), "/"+cert+"/") {
+			return e.Name()
+		}
+	}
+	return ""
+}
+
 // tlsZoneRemove stops managing a domain (M4): it leaves the managed domains, and its certificate
 // goes with the next reconciliation (nothing uses it). Refused while a website still serves a
 // hostname under it: that website would fall back to HTTP.
@@ -551,6 +569,11 @@ func (d *Deps) tlsZoneRemove(ctx context.Context, call Call) (any, *protocol.Err
 				return nil, fail(protocol.CodeConflict, "the website "+a.Slug+" still serves "+h+": remove that hostname first")
 			}
 		}
+	}
+	// The panel's own public site serves with the zone certificate too: removing the zone would
+	// let the certificate expire under it.
+	if site := d.siteUsing(certs.ZoneCertName(p.Zone)); site != "" {
+		return nil, fail(protocol.CodeConflict, "the CloudOps site "+site+" uses this domain's certificate")
 	}
 	rest := slices.DeleteFunc(slices.Clone(zones), func(z string) bool { return z == p.Zone })
 	if err := d.saveZones(rest); err != nil {

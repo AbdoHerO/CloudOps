@@ -175,6 +175,21 @@ func TestRecordsMarksWhatCloudOpsMade(t *testing.T) {
 	}
 }
 
+func TestAKeptTokenThatNowReachesMoreDomainsIsNotUsed(t *testing.T) {
+	f := newFake("myshop.com", "client.ma") // widened at Cloudflare after it was connected
+	f.add("A", "www.myshop.com", "51.170.131.166", true)
+	c := client(t, f)
+	if _, err := c.Records(context.Background(), "myshop.com"); !errors.Is(err, ErrBroad) {
+		t.Fatalf("Records with a widened token: %v, want ErrBroad", err)
+	}
+	if _, _, err := c.Set(context.Background(), "myshop.com", Want{Name: "shop.myshop.com", Type: "A", Content: "51.170.131.166"}); !errors.Is(err, ErrBroad) {
+		t.Fatalf("Set with a widened token: %v, want ErrBroad", err)
+	}
+	if _, err := c.Zone(context.Background(), "myshop.com"); !errors.Is(err, ErrBroad) {
+		t.Fatalf("Zone with a widened token: %v, want ErrBroad", err)
+	}
+}
+
 func TestSetCreatesUpdatesAndLeavesOtherRecordsAlone(t *testing.T) {
 	ctx := context.Background()
 	f := newFake("myshop.com")

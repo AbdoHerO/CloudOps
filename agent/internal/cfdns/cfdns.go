@@ -19,7 +19,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -295,8 +294,10 @@ func (c Client) Zone(ctx context.Context, zone string) (Zone, error) {
 	return c.lookup(ctx, token, zone)
 }
 
+// lookup finds zone with the kept token, and checks again, on every use, that the token still
+// reaches nothing else (a token widened at Cloudflare after it was connected stops working).
 func (c Client) lookup(ctx context.Context, token, zone string) (Zone, error) {
-	e, err := c.do(ctx, token, http.MethodGet, "/zones?name="+url.QueryEscape(zone), nil)
+	e, err := c.do(ctx, token, http.MethodGet, "/zones?per_page=50", nil)
 	if err != nil {
 		return Zone{}, err
 	}
@@ -306,6 +307,9 @@ func (c Client) lookup(ctx context.Context, token, zone string) (Zone, error) {
 	}
 	for _, z := range zones {
 		if z.Name == zone && idRe.MatchString(z.ID) {
+			if len(zones) > 1 || e.ResultInfo.TotalCount > 1 {
+				return Zone{}, ErrBroad
+			}
 			return z.zone(), nil
 		}
 	}

@@ -89,6 +89,9 @@ func (m Manager) owner() (int, int) {
 
 func (m Manager) sitesDir() string { return or(m.SitesDir, SitesDir) }
 
+// Dir is the folder of the CloudOps sites.
+func (m Manager) Dir() string { return m.sitesDir() }
+
 // References reports whether a CloudOps site file (an application's, or the panel's public site
 // written by install-panel.sh) loads the certificate directory dir.
 func (m Manager) References(dir string) bool {

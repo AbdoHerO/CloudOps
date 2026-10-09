@@ -133,6 +133,8 @@ func (d *Deps) dnsZoneStatus(ctx context.Context, call Call) (any, *protocol.Err
 			switch {
 			case errors.Is(err, cfdns.ErrUnreachable):
 				entry["token"] = "unreachable"
+			case errors.Is(err, cfdns.ErrBroad):
+				entry["token"] = "broad"
 			case err != nil:
 				entry["token"] = "refused"
 			default:
