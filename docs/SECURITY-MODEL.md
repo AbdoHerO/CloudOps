@@ -168,6 +168,27 @@ website's processes cannot read another's files, socket or database. Deployments
   - `Secure`, `HttpOnly`, `SameSite=Strict` cookies.
 - **Repository:** `scripts/secret-scan.sh` runs before every commit and in CI.
 
+## Backup storage credentials and backup encryption
+
+- **Credentials encrypted at rest.** The R2 Access Key ID and Secret Access Key are entered in
+  Settings → Backup storage (administrators only) and stored with Laravel's encrypter. The key,
+  `APP_KEY`, is in the panel's private `.env`, separate from the database.
+- **Never shown back or leaked.**
+  - The key is shown by its last four characters; the secret never.
+  - Neither is in an API response, a log, an audit entry or a refused form's session.
+  - Neither ever goes to the browser, the File Manager or a website.
+- **Passed to the agent per call**, as secret parameters that are masked in its audit log. The
+  agent never stores them and sends them only to an R2 endpoint (any other host is refused).
+- **Replaced only after a real test.** New settings take effect only after a real test passes; a
+  failure keeps the working ones; an empty field keeps the saved key.
+- **Backups encrypted before they leave the server**, with age (X25519).
+  - The agent needs only the public key to encrypt.
+  - The private key is the owner's **recovery key**: shown once, kept by the owner, and stored
+    encrypted in the panel to verify and bring back copies. Showing it again needs the password.
+  - Without it, the copies cannot be read by anyone.
+- **Deletes are exact.** Remote deletes name one backup's two objects. Nothing outside the
+  configured folder is written or deleted. Disabling or disconnecting deletes nothing.
+
 ## Recovery
 
 - **Deployments** switch atomically and roll back automatically when the new release fails its
@@ -181,5 +202,6 @@ website's processes cannot read another's files, socket or database. Deployments
 
 - **Host firewall and Nginx installation:** CloudForge's. CloudOps reads and writes neither.
 - **Cloudflare zones, registrars, the cloud security list:** the owner's.
-- **Off-server backups:** not configured yet (decision D-23). Backups live on the server, and the
-  panel says so.
+- **Off-server backups:** in the owner's Cloudflare R2 bucket (D-23,
+  [BACKUPS-OFF-SERVER.md](BACKUPS-OFF-SERVER.md)). CloudOps writes and deletes only under its
+  folder, and never makes the bucket public.

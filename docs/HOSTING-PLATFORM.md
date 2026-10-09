@@ -226,5 +226,7 @@ caller and outcome) is unchanged and separate; the panel's `audit_events` table 
   panel's dialog.
 - Unchanged: checksums on every part, `tar` running as the website user, and the atomic swap of
   `shared/`.
-- Still open (D-23): no off-server destination. Backups live on the server only, and the panel
-  says so.
+- **Off-server copies (D-23):** every backup can be encrypted on the server (age) and copied to
+  the owner's private Cloudflare R2 bucket. The credentials are managed in Settings → Backup
+  storage, encrypted at rest. The website's Backups page shows the copies and can check one or
+  bring one back. See [BACKUPS-OFF-SERVER.md](BACKUPS-OFF-SERVER.md).

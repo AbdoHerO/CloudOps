@@ -46,6 +46,7 @@ final class AuthorizeWebsite
         'certificates.*' => 'operate',
         'backups.index' => 'view',
         'backups.destroy' => 'delete',
+        'backups.remote.destroy' => 'delete',
         'backups.*' => 'operate',
         'jobs.show' => 'view',
         'jobs.status' => 'view',

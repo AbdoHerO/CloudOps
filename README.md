@@ -49,6 +49,7 @@ The documents below are the source of truth for the project.
 | [docs/HOSTING-PLATFORM.md](docs/HOSTING-PLATFORM.md) | **The hosting platform (M4–M12)**: design system, hosting jobs, websites from a ZIP, audit log, hosting accounts, managed domains, backups |
 | [docs/FILE-MANAGER.md](docs/FILE-MANAGER.md) | The File Manager: areas, operations, the sandbox, limits, tests |
 | [docs/MULTI-DOMAIN.md](docs/MULTI-DOMAIN.md) | Independent managed domains: onboarding, states, Cloudflare DNS with one zone-only token per domain, addresses, isolation |
+| [docs/BACKUPS-OFF-SERVER.md](docs/BACKUPS-OFF-SERVER.md) | **Off-server backups** to Cloudflare R2: panel-managed credentials (encrypted), backups encrypted on the server, the recovery key, restoring, losing the server, usage |
 | [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md) | **The security model**: root boundary, application, people and domain isolation, filesystem sandbox, archives, Cloudflare credentials, secrets |
 | [docs/HARDENING-CHECKLIST.md](docs/HARDENING-CHECKLIST.md) | Phase 13 checklist and the security properties, each with its evidence |
 | [docs/04-roadmap.md](docs/04-roadmap.md) | **The approved phase plan**: Phases 0–13, milestones M1–M3, exit criteria, what comes after V1, the CloudForge track |

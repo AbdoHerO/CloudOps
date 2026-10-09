@@ -20,6 +20,7 @@
     ];
     if (auth()->user()->is_admin) {
         $nav[] = ['Accounts', 'users', route('accounts.index'), request()->routeIs('accounts.*')];
+        $nav[] = ['Settings', 'settings', route('storage.show'), request()->routeIs('storage.*')];
     }
     $busy = \App\Http\Controllers\JobController::running();
 @endphp

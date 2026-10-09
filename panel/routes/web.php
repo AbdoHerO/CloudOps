@@ -6,6 +6,7 @@ use App\Http\Controllers\AuditController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\SetupController;
 use App\Http\Controllers\BackupController;
+use App\Http\Controllers\BackupStorageController;
 use App\Http\Controllers\CertificateController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseController;
@@ -76,6 +77,19 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/{account}/members', [AccountController::class, 'addMember'])->name('members.store');
         Route::delete('/{account}/members/{user}', [AccountController::class, 'removeMember'])->name('members.destroy');
         Route::delete('/{account}', [AccountController::class, 'destroy'])->name('destroy');
+    });
+
+    // Settings → Backup storage (D-23): the off-server R2 bucket; administrators only.
+    Route::prefix('/settings/backup-storage')->name('storage.')->middleware('can:admin')->group(function (): void {
+        Route::get('/', [BackupStorageController::class, 'show'])->name('show');
+        Route::post('/test', [BackupStorageController::class, 'test'])->name('test')->middleware('throttle:10,1');
+        Route::post('/', [BackupStorageController::class, 'save'])->name('save')->middleware('throttle:10,1');
+        Route::post('/key/confirm', [BackupStorageController::class, 'confirmKey'])->name('key.confirm');
+        Route::post('/key/reveal', [BackupStorageController::class, 'revealKey'])->name('key.reveal')->middleware('throttle:5,1');
+        Route::post('/key/import', [BackupStorageController::class, 'importKey'])->name('key.import')->middleware('throttle:5,1');
+        Route::post('/toggle', [BackupStorageController::class, 'toggle'])->name('toggle');
+        Route::put('/limits', [BackupStorageController::class, 'limits'])->name('limits');
+        Route::delete('/', [BackupStorageController::class, 'disconnect'])->name('disconnect');
     });
 
     Route::get('/activity', [JobController::class, 'index'])->name('jobs.index');
@@ -154,4 +168,9 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/applications/{application:slug}/backups', [BackupController::class, 'store'])->name('backups.store');
     Route::post('/applications/{application:slug}/backups/restore', [BackupController::class, 'restore'])->name('backups.restore');
     Route::delete('/applications/{application:slug}/backups', [BackupController::class, 'destroy'])->name('backups.destroy');
+    // Off-server copies (R2) of this website's backups.
+    Route::post('/applications/{application:slug}/backups/remote/upload', [BackupController::class, 'uploadRemote'])->name('backups.remote.upload');
+    Route::post('/applications/{application:slug}/backups/remote/verify', [BackupController::class, 'verifyRemote'])->name('backups.remote.verify');
+    Route::post('/applications/{application:slug}/backups/remote/fetch', [BackupController::class, 'fetchRemote'])->name('backups.remote.fetch');
+    Route::delete('/applications/{application:slug}/backups/remote', [BackupController::class, 'destroyRemote'])->name('backups.remote.destroy');
 });

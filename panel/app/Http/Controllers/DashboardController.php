@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
+use App\Models\BackupStorage;
 use App\Models\Deployment;
 use App\Monitoring\ConflictScanner;
 use App\Support\Access;
@@ -43,7 +44,21 @@ final class DashboardController
             }
         }
 
+        // Off-server backups (D-23), for the administrator: missing, failing or near a limit.
+        $storageNotes = [];
+        if ($admin) {
+            $storage = BackupStorage::current();
+            $storageNotes = match ($storage->state()) {
+                'not_configured' => ['Backups are kept on this server only: connect Cloudflare R2 in Settings → Backup storage.'],
+                'error' => ['Off-server backups need attention: '.($storage->last_error ?? $storage->last_test_message ?? 'the last test failed.')],
+                'disabled' => ['Off-server copies of backups are turned off.'],
+                default => [],
+            };
+            $storageNotes = [...$storageNotes, ...$storage->warnings()];
+        }
+
         return view('dashboard', [
+            'storageNotes' => $storageNotes,
             'host' => $host,
             'capacity' => $capacity,
             'tls' => $tls,

@@ -6,10 +6,21 @@
 @php
     $sorted = collect($backups ?? [])->sortByDesc('id')->values();
     $latest = $sorted->first();
+    $copies = collect($remote ?? [])->keyBy('id');
+    $complete = $copies->where('complete', true);
+    $offServer = $storage->canUpload();
+    $localIds = $sorted->pluck('id')->all();
 @endphp
 
-@if (! $destination['off_server'])
-    <x-alert tone="warn" class="mb-5" title="Backups are kept on this server only.">They would be lost with the server. Add an off-server destination (S3-compatible storage or SFTP) before relying on them for production.</x-alert>
+@if ($offServer)
+    <x-alert tone="info" class="mb-5" title="Every backup is also copied off the server.">Encrypted on this server, then stored in your private Cloudflare R2 bucket ({{ $storage->bucket }}): {{ $complete->count() }} {{ $complete->count() === 1 ? 'copy' : 'copies' }} of this website, the newest {{ $storage->retention }} kept.</x-alert>
+@elseif (auth()->user()->is_admin)
+    <x-alert tone="warn" class="mb-5" title="Backups are kept on this server only.">They would be lost with the server. Connect your Cloudflare R2 bucket in <a href="{{ route('storage.show') }}">Settings → Backup storage</a> to keep an encrypted copy off the server.</x-alert>
+@else
+    <x-alert tone="warn" class="mb-5" title="Backups are kept on this server only.">They would be lost with the server. The administrator can turn on off-server copies.</x-alert>
+@endif
+@if ($remoteError)
+    <x-alert tone="bad" class="mb-5" title="The off-server copies could not be listed.">{{ $remoteError }}</x-alert>
 @endif
 
 <div class="stats">
@@ -29,9 +40,9 @@
         <div class="stat-note">older ones are deleted automatically</div>
     </div>
     <div class="stat">
-        <div class="stat-label"><x-icon :name="$destination['off_server'] ? 'cloud' : 'hard-drive'" :size="15" /> Stored</div>
-        <div class="stat-value text-[17px]">{{ $destination['off_server'] ? 'Off the server' : 'On this server' }}</div>
-        <div class="stat-note">{{ $destination['kind'] }}</div>
+        <div class="stat-label"><x-icon :name="$offServer ? 'cloud' : 'hard-drive'" :size="15" /> Stored</div>
+        <div class="stat-value text-[17px]">{{ $offServer ? 'Here and in R2' : 'On this server' }}</div>
+        <div class="stat-note">{{ $offServer ? 'encrypted off-server copies' : 'no off-server copy yet' }}</div>
     </div>
 </div>
 
@@ -55,7 +66,7 @@
     @else
         <div class="table-wrap">
             <table class="table">
-                <thead><tr><th>Backup</th><th>Contents</th><th>Size</th><th>Checksum</th><th class="text-right">Restore</th></tr></thead>
+                <thead><tr><th>Backup</th><th>Contents</th><th>Size</th><th class="hidden md:table-cell">Checksum</th><th>Off-server</th><th class="text-right">Restore</th></tr></thead>
                 <tbody>
                 @foreach ($sorted as $b)
                     <tr>
@@ -66,7 +77,24 @@
                         </td>
                         <td class="soft">{{ $b['database'] ? 'Database and files' : 'Files' }} <span class="text-xs muted">· {{ $b['location'] }}</span></td>
                         <td class="soft">{{ number_format($b['size_bytes'] / 1048576, 1) }} MiB</td>
-                        <td><span class="mono text-xs muted" title="{{ $b['sha256'] }}">{{ substr($b['sha256'], 0, 12) }}…</span></td>
+                        <td class="hidden md:table-cell"><span class="mono text-xs muted" title="{{ $b['sha256'] }}">{{ substr($b['sha256'], 0, 12) }}…</span></td>
+                        <td>
+                            @if ($complete->has($b['id']))
+                                <x-badge tone="ok"><x-icon name="cloud" :size="12" /> In R2</x-badge>
+                            @elseif ($offServer)
+                                @can('operate', $application)
+                                    <form method="POST" action="{{ route('backups.remote.upload', $application) }}" class="inline">
+                                        @csrf
+                                        <input type="hidden" name="backup_id" value="{{ $b['id'] }}">
+                                        <button type="submit" class="btn btn-ghost btn-sm" data-loading="Copying…"><x-icon name="cloud-upload" :size="14" /> Copy to R2</button>
+                                    </form>
+                                @else
+                                    <span class="text-xs muted">not copied</span>
+                                @endcan
+                            @else
+                                <span class="text-xs muted">—</span>
+                            @endif
+                        </td>
                         <td class="text-right">
                             <div class="flex justify-end gap-2">
                                 @can('operate', $application)
@@ -96,6 +124,61 @@
     @endif
 </div>
 
+@if ($remote !== null && $copies->isNotEmpty())
+<div class="section card">
+    <div class="card-head"><div><h2>Off-server copies</h2><p class="mt-1 text-[13px] soft">In Cloudflare R2, encrypted. Check one (download, decrypt and compare every checksum, changing nothing), or bring it back to this server to restore it.</p></div></div>
+    <div class="table-wrap">
+        <table class="table">
+            <thead><tr><th>Backup</th><th>Contents</th><th>Size</th><th>Copied</th><th class="text-right"></th></tr></thead>
+            <tbody>
+            @foreach ($copies->sortByDesc('id') as $c)
+                <tr>
+                    <td>
+                        <div class="font-medium">{{ $c['created_at'] ? substr(str_replace('T', ' ', (string) $c['created_at']), 0, 16).' UTC' : $c['id'] }}
+                            @if (! $c['complete'])<x-badge tone="warn">Incomplete upload</x-badge>@endif
+                            @if (($c['label'] ?? '') === 'safety')<x-badge tone="info">Before a restore</x-badge>@endif</div>
+                        <div class="mono text-xs muted">{{ $c['id'] }}</div>
+                    </td>
+                    <td class="soft">{{ $c['database'] ? 'Database and files' : 'Files' }}</td>
+                    <td class="soft">{{ number_format($c['size_bytes'] / 1048576, 1) }} MiB</td>
+                    <td class="soft">{{ $c['uploaded_at'] ? \Illuminate\Support\Carbon::parse((string) $c['uploaded_at'])->diffForHumans() : '—' }}</td>
+                    <td class="text-right">
+                        <div class="flex justify-end gap-2">
+                            @if ($c['complete'])
+                                @can('operate', $application)
+                                    <form method="POST" action="{{ route('backups.remote.verify', $application) }}">
+                                        @csrf
+                                        <input type="hidden" name="backup_id" value="{{ $c['id'] }}">
+                                        <button type="submit" class="btn btn-secondary btn-sm" data-loading="Checking…"><x-icon name="shield-check" :size="14" /> Check</button>
+                                    </form>
+                                    @unless (in_array($c['id'], $localIds, true))
+                                        <form method="POST" action="{{ route('backups.remote.fetch', $application) }}">
+                                            @csrf
+                                            <input type="hidden" name="backup_id" value="{{ $c['id'] }}">
+                                            <button type="submit" class="btn btn-secondary btn-sm" data-loading="Bringing back…"><x-icon name="cloud-download" :size="14" /> Bring back</button>
+                                        </form>
+                                    @endunless
+                                @endcan
+                            @endif
+                            @can('delete', $application)
+                                <form method="POST" action="{{ route('backups.remote.destroy', $application) }}" data-confirm="The copy in R2 of {{ $c['id'] }} is deleted for good. Local backups are not affected." data-confirm-title="Delete this off-server copy?" data-confirm-label="Delete" data-confirm-danger data-confirm-type="{{ $application->slug }}">
+                                    @csrf
+                                    @method('DELETE')
+                                    <input type="hidden" name="backup_id" value="{{ $c['id'] }}">
+                                    <input type="hidden" name="confirm_delete" value="" data-confirm-field>
+                                    <button type="submit" class="btn btn-ghost btn-sm btn-icon" aria-label="Delete the off-server copy of {{ $c['id'] }}"><x-icon name="trash-2" :size="14" /></button>
+                                </form>
+                            @endcan
+                        </div>
+                    </td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table>
+    </div>
+</div>
+@endif
+
 @if ($backupRuns->isNotEmpty())
 <div class="section card">
     <div class="card-head"><h2>Recent activity</h2><span class="text-xs muted">backups and restores</span></div>
@@ -109,7 +192,7 @@
                     <td>{{ $run->kind === 'restore' ? 'Restore' : 'Backup' }} @if ($run->backup_id)<span class="mono text-xs muted">{{ $run->backup_id }}</span>@endif</td>
                     <td><x-status :value="$run->status" /></td>
                     <td class="soft">{{ $run->requested_by }}</td>
-                    <td class="max-w-[360px] text-[13px] soft">{{ $run->message }}</td>
+                    <td class="max-w-[360px] text-[13px] soft">{{ $run->message }}@if ($run->remote_status === 'uploaded')<span class="block text-xs text-ok">copied to R2, encrypted</span>@elseif ($run->remote_status === 'failed')<span class="block text-xs text-bad">off-server copy failed: {{ $run->remote_message }}</span>@endif</td>
                 </tr>
             @endforeach
             </tbody>

@@ -14,7 +14,7 @@ const icons = [
     'trash-2', 'triangle-alert', 'unlink', 'upload', 'user', 'users', 'workflow', 'x', 'zap', 'move',
     'scissors', 'clipboard', 'save', 'undo-2', 'calendar-clock', 'gauge', 'network', 'at-sign', 'pause',
     'shield-alert', 'file-up', 'folder-up', 'code', 'mail', 'package', 'wand-sparkles', 'circle-dashed', 'loader-circle',
-    'user-plus', 'user-minus', 'arrow-right-left',
+    'user-plus', 'user-minus', 'arrow-right-left', 'cloud-upload', 'cloud-download', 'cloud-off', 'hard-drive-download',
 ];
 const src = 'node_modules/lucide-static/icons';
 for (const old of readdirSync('resources/icons')) {

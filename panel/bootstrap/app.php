@@ -33,7 +33,7 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Never put a secret back into the session after a refused form (a Cloudflare token).
-        $exceptions->dontFlash(['current_password', 'password', 'password_confirmation', 'token']);
+        $exceptions->dontFlash(['current_password', 'password', 'password_confirmation', 'token', 'access_key_id', 'secret_access_key', 'identity']);
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*', 'hooks/*') || $request->expectsJson(),
         );

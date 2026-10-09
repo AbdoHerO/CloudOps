@@ -10,6 +10,7 @@
     $attention = collect($capacity['warnings'] ?? [])
         ->merge($unhealthy->map(fn ($a) => $a->label().' is not answering correctly: '.$a->healthChecks->first()->detail))
         ->merge($findings ?? [])
+        ->merge($storageNotes ?? [])
         ->merge(collect($host['checks'] ?? [])->filter(fn ($c) => $c['required'] && $c['status'] !== 'ok')->map(fn ($c) => "Server check {$c['name']}: {$c['detail']}"));
     $certs = collect($tls['certificates'] ?? []);
 @endphp

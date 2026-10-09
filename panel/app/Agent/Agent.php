@@ -465,6 +465,79 @@ class Agent
         $this->run('dns.record.delete', ['zone' => $zone, 'id' => $id]);
     }
 
+    /**
+     * backup.remote.key: a new backup encryption key, or the public recipient of a recovery key
+     * typed back (then no identity is returned).
+     *
+     * @return array{recipient: string, identity?: string}
+     */
+    public function remoteKey(#[\SensitiveParameter] ?string $identity = null): array
+    {
+        /** @var array{recipient: string, identity?: string} */
+        return $this->run('backup.remote.key', $identity === null ? [] : ['identity' => $identity]);
+    }
+
+    /**
+     * backup.remote.test: real, scoped requests against the storage (a test object written, read,
+     * listed and deleted). $remote holds the credentials: secret parameters, masked by the agent.
+     *
+     * @param  array{endpoint: string, bucket: string, region: string, prefix: string, access_key_id: string, secret_access_key: string}  $remote
+     * @return array{steps: list<array{name: string, ok: bool, duration_ms: int}>, bytes: int, duration_ms: int}
+     */
+    public function remoteTest(#[\SensitiveParameter] array $remote): array
+    {
+        /** @var array{steps: list<array{name: string, ok: bool, duration_ms: int}>, bytes: int, duration_ms: int} */
+        return $this->run('backup.remote.test', $remote);
+    }
+
+    /**
+     * @param  array{endpoint: string, bucket: string, region: string, prefix: string, access_key_id: string, secret_access_key: string}  $remote
+     * @return array<string, mixed> the remote object
+     */
+    public function remoteUpload(#[\SensitiveParameter] array $remote, string $recipient, string $slug, string $backupId): array
+    {
+        /** @var array<string, mixed> */
+        return $this->run('backup.remote.upload', $remote + ['recipient' => $recipient, 'slug' => $slug, 'backup_id' => $backupId])['object'];
+    }
+
+    /**
+     * @param  array{endpoint: string, bucket: string, region: string, prefix: string, access_key_id: string, secret_access_key: string}  $remote
+     * @return array{objects: list<array<string, mixed>>, usage: array{objects: int, bytes: int}}
+     */
+    public function remoteList(#[\SensitiveParameter] array $remote, ?string $slug = null): array
+    {
+        /** @var array{objects: list<array<string, mixed>>, usage: array{objects: int, bytes: int}} */
+        return $this->run('backup.remote.list', $remote + ($slug === null ? [] : ['slug' => $slug]));
+    }
+
+    /**
+     * @param  array{endpoint: string, bucket: string, region: string, prefix: string, access_key_id: string, secret_access_key: string}  $remote
+     * @return array<string, mixed> the remote object, verified
+     */
+    public function remoteVerify(#[\SensitiveParameter] array $remote, #[\SensitiveParameter] string $identity, string $slug, string $backupId): array
+    {
+        /** @var array<string, mixed> */
+        return $this->run('backup.remote.verify', $remote + ['identity' => $identity, 'slug' => $slug, 'backup_id' => $backupId])['object'];
+    }
+
+    /**
+     * @param  array{endpoint: string, bucket: string, region: string, prefix: string, access_key_id: string, secret_access_key: string}  $remote
+     * @return array<string, mixed> the local backup it became
+     */
+    public function remoteFetch(#[\SensitiveParameter] array $remote, #[\SensitiveParameter] string $identity, string $slug, string $backupId): array
+    {
+        /** @var array<string, mixed> */
+        return $this->run('backup.remote.fetch', $remote + ['identity' => $identity, 'slug' => $slug, 'backup_id' => $backupId])['backup'];
+    }
+
+    /**
+     * @param  array{endpoint: string, bucket: string, region: string, prefix: string, access_key_id: string, secret_access_key: string}  $remote
+     */
+    public function remoteDelete(#[\SensitiveParameter] array $remote, string $slug, string $backupId): void
+    {
+        $this->run('backup.remote.delete', $remote + ['slug' => $slug, 'backup_id' => $backupId, 'confirm' => $slug]);
+    }
+
     /** The File Manager operations (filesystem.*), run by the agent as the website's own user. */
     public const FILE_OPS = ['list', 'stat', 'read', 'write', 'upload', 'download', 'mkdir', 'rename', 'move', 'copy', 'delete', 'search', 'archive', 'extract', 'detect'];
 

@@ -10,8 +10,8 @@
 #   CLOUDOPS_SSH=ubuntu@<server> CLOUDOPS_SSH_KEY=<private key file> [GH=gh] \
 #     agent/test/run-server-suites.sh [suite ...]
 #
-# Suites (default: all, in this order): m1 m2 panel m3 webhook db workers backup auth tls dns files
-# import acceptance hosting. "hosting" runs run-integration-hosting.sh (its own two applications).
+# Suites (default: all, in this order): m1 m2 panel m3 webhook db workers backup remote auth tls dns
+# files import acceptance hosting. "remote" needs the R2 settings saved in the panel (else BLOCKED). "hosting" runs run-integration-hosting.sh (its own two applications).
 # =============================================================================================
 set -uo pipefail
 
@@ -22,7 +22,7 @@ REPO=${FIXTURE_REPO:-AbdoHerO/CloudOps}
 HERE=$(cd "$(dirname "$0")" && pwd)
 SSH=(ssh -i "$CLOUDOPS_SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes "$CLOUDOPS_SSH")
 SUITES=("$@")
-((${#SUITES[@]})) || SUITES=(m1 m2 panel m3 webhook db workers backup auth tls dns files import acceptance hosting)
+((${#SUITES[@]})) || SUITES=(m1 m2 panel m3 webhook db workers backup remote auth tls dns files import acceptance hosting)
 KEY_ID=""
 FAILED=()
 
@@ -42,7 +42,7 @@ trap cleanup EXIT
 
 needs_fixture=0
 for s in "${SUITES[@]}"; do
-  case $s in m3 | webhook | db | workers | backup | auth | files | acceptance | hosting) needs_fixture=1 ;; esac
+  case $s in m3 | webhook | db | workers | backup | remote | auth | files | acceptance | hosting) needs_fixture=1 ;; esac
 done
 if ((needs_fixture)); then
   OUT=$("${SSH[@]}" 'sudo bash ~/cloudops-tests/fixture-test-laravel.sh create') || { echo "$OUT"; exit 1; }

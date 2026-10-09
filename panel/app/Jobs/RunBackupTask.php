@@ -7,6 +7,7 @@ namespace App\Jobs;
 use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
+use App\Backups\RemoteBackups;
 use App\Models\BackupRun;
 use App\Support\Activity;
 use App\Support\Actor;
@@ -33,8 +34,9 @@ final class RunBackupTask implements ShouldQueue
         $this->onQueue('deployments');
     }
 
-    public function handle(Agent $agent): void
+    public function handle(Agent $agent, ?RemoteBackups $remote = null): void
     {
+        $remote ??= app(RemoteBackups::class);
         $claimed = BackupRun::query()->whereKey($this->runId)->where('status', 'pending')
             ->update(['status' => 'running', 'started_at' => now()]);
         if ($claimed === 0) {
@@ -59,6 +61,12 @@ final class RunBackupTask implements ShouldQueue
             $run->update(['status' => 'failed', 'finished_at' => now(), 'message' => mb_substr($e->getMessage(), 0, 500)]);
         }
         $run->refresh();
+        if ($run->kind === 'backup' && $run->status === 'successful') {
+            // The off-server copy (D-23), when it is set up: a failure is recorded on the run, the
+            // local backup stands either way.
+            Actor::actingAs($run->requested_by, fn () => $remote->upload($run));
+            $run->refresh();
+        }
         Actor::actingAs($run->requested_by, fn () => Activity::log($run->kind === 'restore' ? 'backup.restored' : 'backup.done',
             ($run->kind === 'restore' ? "Restore of {$run->backup_id}: " : 'Backup: ').$run->status.($run->message ? " ({$run->message})" : ''),
             $run->application, $run->status === 'successful' ? 'ok' : 'failed'));

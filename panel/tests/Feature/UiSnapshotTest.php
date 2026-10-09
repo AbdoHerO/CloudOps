@@ -5,6 +5,7 @@ use App\Domains\DnsCheck;
 use App\Domains\DomainChecker;
 use App\Models\ActivityEntry;
 use App\Models\Application;
+use App\Models\BackupStorage;
 use App\Models\Deployment;
 use App\Models\Domain;
 use App\Models\HostingAccount;
@@ -53,6 +54,9 @@ function previewAnswer(string $operation, array $params): array
             ['hostname' => 'blog.abdocloud.com', 'owner' => 'cloudops', 'file' => '/etc/cloudops/nginx/sites/blog.conf', 'slug' => 'blog'],
         ]],
         'system.capacity.read' => RecordingAgent::capacitySample(3),
+        'backup.remote.list' => ['objects' => array_map(fn (string $id): array => ['slug' => $slug, 'id' => $id, 'created_at' => substr($id, 0, 4).'-'.substr($id, 4, 2).'-'.substr($id, 6, 2).'T03:30:00Z',
+            'uploaded_at' => substr($id, 0, 4).'-'.substr($id, 4, 2).'-'.substr($id, 6, 2).'T03:31:00Z', 'size_bytes' => 19137024, 'sha256' => str_repeat('c', 64), 'database' => true, 'files' => true,
+            'complete' => true, 'key' => "cloudops/always-free-arm/backups/{$slug}/{$id}.tar.age"], ['20261009T033000Z', '20261008T033000Z', '20261001T033000Z']), 'usage' => ['objects' => 8, 'bytes' => 76548096]],
         'dns.zone.status' => ['zones' => array_map(fn (string $z): array => $z === 'abdocloud.com'
             ? ['zone' => $z, 'connected' => true, 'token' => 'ok', 'zone_id' => str_repeat('a', 32), 'status' => 'active', 'name_servers' => ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com']]
             : ['zone' => $z, 'connected' => false, 'token' => 'missing', 'zone_id' => null, 'status' => null, 'name_servers' => []], (array) ($params['zones'] ?? []))],
@@ -185,6 +189,12 @@ it('renders every page for visual review', function () {
     Domain::query()->create(['hosting_account_id' => $main->id, 'name' => 'abdocloud.com', 'dns_connected' => true, 'verified_at' => now()]);
     Domain::query()->create(['hosting_account_id' => $client->id, 'name' => 'myshop.example', 'status' => 'cloudflare_error',
         'message' => 'The domain uses other nameservers (ns1.registrar.example, ns2.registrar.example).', 'checked_at' => now()->subMinutes(12)]);
+    BackupStorage::query()->create(['provider' => 'r2', 'account_id' => str_repeat('a', 32), 'endpoint' => 'https://'.str_repeat('a', 32).'.r2.cloudflarestorage.com',
+        'bucket' => 'cloudops-backups', 'region' => 'auto', 'prefix' => 'cloudops/always-free-arm/', 'access_key_id' => 'a1b2c3d4e5f60718293a4b5c6d7e8f90', 'access_key_hint' => '8f90',
+        'secret_access_key' => str_repeat('s', 64), 'enabled' => true, 'connected_at' => now()->subDay(), 'last_test_at' => now()->subHours(3), 'last_test_ok' => true,
+        'last_test_message' => 'a 64 KiB test object was written, read back with a matching SHA-256, listed and deleted in 0.9 s.', 'last_upload_at' => now()->subHours(2),
+        'recipient' => 'age1'.str_repeat('q', 58), 'identity' => 'AGE-SECRET-KEY-1'.str_repeat('Q', 58), 'key_created_at' => now()->subDay(), 'key_confirmed_at' => now()->subDay(),
+        'usage_bytes' => 76548096, 'usage_objects' => 8, 'usage_checked_at' => now()->subMinutes(5), 'ops_month' => now()->format('Y-m'), 'class_a_ops' => 412, 'class_b_ops' => 1290]);
     $save = function (string $name, string $html) use ($out) {
         file_put_contents("{$out}/{$name}.html", $html);
     };
@@ -200,7 +210,7 @@ it('renders every page for visual review', function () {
         'files' => '/applications/shop/files?area=source&path=app', 'files-empty' => '/applications/blog/files',
         'editor' => '/applications/shop/files/edit?area=source&path=app/Http/Kernel.php',
         'import' => '/applications/import', 'import-review' => '/applications/import/'.$importId, 'audit' => '/activity/log', 'accounts' => '/accounts',
-        'domains-list' => '/domains', 'domain' => '/domains/abdocloud.com', 'domain-new' => '/domains/myshop.example',
+        'domains-list' => '/domains', 'storage' => '/settings/backup-storage', 'domain' => '/domains/abdocloud.com', 'domain-new' => '/domains/myshop.example',
     ] as $name => $url) {
         $save($name, $this->get($url)->assertOk()->getContent());
     }
