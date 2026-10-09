@@ -141,6 +141,12 @@ it('renders every page for visual review', function () {
         'error' => 'HTTPS could not be enabled for www.myshop.example. It cannot be done in the current state.', 'error_detail' => 'precondition_failed: www.myshop.example is not under a managed domain',
         'params' => ['hostname' => 'www.myshop.example'], 'requested_by' => "user:{$user->id}", 'started_at' => now()->subMinutes(5), 'finished_at' => now()->subMinutes(5)->addSeconds(3)]);
 
+    $importId = str_repeat('ab', 16);
+    \Illuminate\Support\Facades\Cache::put("import.{$importId}", ['user' => $user->id, 'name' => 'shop-main.zip', 'size' => 2457600, 'inspection' => [
+        'type' => 'laravel', 'document_root' => 'public', 'root' => 'shop-main', 'php' => '^8.2', 'framework' => '^12.0', 'name' => 'shop',
+        'composer' => true, 'package_json' => true, 'env_example' => true, 'database' => true, 'exposed_secrets' => ['.env'], 'entries' => 1342, 'bytes' => 9876543,
+        'notes' => ['node_modules/ is included: it is rebuilt on the server anyway, a smaller ZIP without it uploads faster.'],
+    ]]);
     $save = function (string $name, string $html) use ($out) {
         file_put_contents("{$out}/{$name}.html", $html);
     };
@@ -155,6 +161,7 @@ it('renders every page for visual review', function () {
         'job-running' => "/jobs/{$running->id}", 'job-failed' => "/jobs/{$failed->id}",
         'files' => '/applications/shop/files?area=source&path=app', 'files-empty' => '/applications/blog/files',
         'editor' => '/applications/shop/files/edit?area=source&path=app/Http/Kernel.php',
+        'import' => '/applications/import', 'import-review' => '/applications/import/'.$importId,
     ] as $name => $url) {
         $save($name, $this->get($url)->assertOk()->getContent());
     }
