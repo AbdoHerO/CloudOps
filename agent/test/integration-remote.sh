@@ -12,6 +12,8 @@
 #  - the local copy deleted, brought back from R2, and restored into test-laravel (a safety
 #    backup first);
 #  - the copy it made deleted from R2.
+# Then a backup is queued as the nightly one is, and the panel's worker must copy it to R2 by
+# itself (that copy is deleted too).
 # Then the secret and the recovery key are looked for in every log, the journal, the panel
 # database and the panel's files: they are held in shell variables and never printed.
 # Without saved settings the suite reports BLOCKED (the owner enters them in the panel).
@@ -70,6 +72,29 @@ printf '%s\n' "$out" | sed -n '/^  \[/p; /^Bucket /p'
 PASSED=$((PASSED + $(grep -c '^  \[pass\]' <<<"$out")))
 FAILED=$((FAILED + $(grep -c '^  \[FAIL\]' <<<"$out")))
 ((rc == 0)) || [[ $(grep -c '^  \[FAIL\]' <<<"$out") -gt 0 ]] || fail "the check stopped: ${out:0:300}"
+
+echo "== The panel's own path: a queued backup, copied off the server by the worker =="
+# What the nightly backups and "Back up now" do: RunBackupTask takes the backup, then RemoteBackups
+# copies it to R2 and records the outcome on the run.
+RUN=$(artisan cloudops:backup "$SLUG" 2>/dev/null | sed -n 's/.*queued (#\([0-9]*\)).*/\1/p')
+runstate() { artisan tinker --execute='$r = App\Models\BackupRun::find('"$RUN"'); echo $r->status." ".($r->remote_status ?? "-")." ".($r->backup_id ?? "-")." ".strlen((string) $r->remote_sha256);' 2>/dev/null | tail -n 1; }
+state=""
+if [[ -n $RUN ]]; then
+  for ((i = 0; i < 60; i++)); do
+    state=$(runstate)
+    [[ $state == *" uploaded "* || $state == *" failed "* || $state == *" skipped "* || $state == failed* ]] && break
+    sleep 3
+  done
+fi
+read -r st rst BID shalen <<<"$state"
+[[ $st == successful && $rst == uploaded && $shalen == 64 ]] &&
+  pass "a backup queued like the nightly one ($BID) was taken, then copied to R2 by the panel's worker, its SHA-256 recorded" ||
+  fail "the queued backup: run ${RUN:-none}, state '${state}'"
+if [[ $rst == uploaded ]]; then
+  got=$(artisan tinker --execute='$s = App\Models\BackupStorage::current(); foreach (app(App\Agent\Agent::class)->remoteList($s->params(), "'"$SLUG"'")["objects"] as $o) { if ($o["id"] === "'"$BID"'") { echo $o["complete"] ? "complete" : "incomplete"; } }' 2>/dev/null | tail -n 1)
+  [[ $got == complete ]] && pass "  ... and listed in R2 as complete" || fail "  ... listed as '${got}'"
+  artisan tinker --execute='$s = App\Models\BackupStorage::current(); app(App\Agent\Agent::class)->remoteDelete($s->params(), "'"$SLUG"'", "'"$BID"'");' >/dev/null 2>&1
+fi
 
 echo "== The bucket afterwards =="
 left=$(artisan tinker --execute='$s = App\Models\BackupStorage::current(); $l = app(App\Agent\Agent::class)->remoteList($s->params(), "test-laravel"); echo count($l["objects"]);' 2>/dev/null | tail -n 1)

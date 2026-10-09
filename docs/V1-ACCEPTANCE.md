@@ -22,9 +22,9 @@ fixture that fails after the switch. Part C checks the security boundary. An ite
 owner is **BLOCKED**, never passed.
 
 **Result (latest run): 26 PASS, 0 BLOCKED, 0 FAIL.** Every V1 acceptance item passes. Not part of
-these 26 items and still open: the live check of off-server backups (D-23: built and installed,
-waiting for the owner's R2 settings in the panel, `docs/BACKUPS-OFF-SERVER.md`), Cloudflare
-Access for a public panel hostname, and the first real application (Phase 12).
+these 26 items: off-server backups are done and verified live (D-23, `docs/BACKUPS-OFF-SERVER.md`),
+and the panel is public at `panel.abdocloud.com` behind Cloudflare Access (`docs/PANEL-ACCESS.md`).
+Still open: the first real application (Phase 12).
 
 | # | Item | Result | What was shown |
 |---|---|---|---|

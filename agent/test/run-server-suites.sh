@@ -12,6 +12,7 @@
 #
 # Suites (default: all, in this order): m1 m2 panel m3 webhook db workers backup remote auth tls dns
 # files import acceptance hosting. "remote" needs the R2 settings saved in the panel (else BLOCKED). "hosting" runs run-integration-hosting.sh (its own two applications).
+# Each suite's full output is kept on this workstation in /tmp/cloudops-suite-<suite>.out.
 # =============================================================================================
 set -uo pipefail
 
@@ -64,6 +65,7 @@ for s in "${SUITES[@]}"; do
     out=$("${SSH[@]}" "cd ~/cloudops-tests && sudo bash integration-$s.sh 2>&1")
     rc=$?
   fi
+  printf '%s\n' "$out" >"/tmp/cloudops-suite-$s.out"
   printf '%-10s rc=%s %s pass / %s fail\n' "$s" "$rc" "$(grep -cE '^\s*\[pass\]|  PASS  ' <<<"$out")" "$(grep -cE '^\s*\[FAIL\]|  FAIL  ' <<<"$out")"
   grep -E '^\s*\[FAIL\]|  FAIL  |BLOCKED' <<<"$out" | head -8
   ((rc == 0)) || FAILED+=("$s")

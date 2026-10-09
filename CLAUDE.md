@@ -71,11 +71,13 @@ production server keeps no test fixture (suites run through `agent/test/run-serv
 
 Master plan, end of 2026-10-09:
 
-- **Done and installed:** M4–M12. Agent 0.13.0 and panel release `20261009T082906Z` run on the
-  server, and every server suite passes (`docs/CLOUDOPS-SERVER-STATE.md`, last section).
+- **Done and installed:** M4–M12 and off-server backups. Agent 0.14.2 and panel release
+  `20261009T121843Z` run on the server, and every server suite passes
+  (`docs/CLOUDOPS-SERVER-STATE.md`, last section).
 - **Cloudflare DNS:** connected for `abdocloud.com`, with the owner's zone-only token. Verified
   live: `dns` 25/25, acceptance 26/26.
-- **Off-server backups (D-23):** to Cloudflare R2 (`docs/BACKUPS-OFF-SERVER.md`).
+- **Off-server backups (D-23):** to Cloudflare R2 (`docs/BACKUPS-OFF-SERVER.md`), connected by
+  the owner and verified live (`remote` 27/27).
   - The credentials are entered in Settings → Backup storage, encrypted at rest, and sent to the
     agent per call as secret parameters.
   - Backups are encrypted with age before upload; the recovery key is the owner's.

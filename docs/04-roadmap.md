@@ -193,7 +193,7 @@ As built: no custom cron lines; the Laravel scheduler runs the application's own
 **Exit:** a queued job is processed; a worker picks up new code after a deployment without
 dropping a job; jobs run as the application user; workers survive crashes.
 
-## Phase 11 — Logs, monitoring, backups, restore · *off-server backups built* (everything local verified, 44/44 and 40/40; D-23 decided 2026-10-10: Cloudflare R2, credentials managed in the panel, backups encrypted with age, [BACKUPS-OFF-SERVER.md](BACKUPS-OFF-SERVER.md); the live check runs once the owner saves the bucket's credentials)
+## Phase 11 — Logs, monitoring, backups, restore · *done* (everything local verified, 44/44 and 40/40; D-23 decided 2026-10-09: Cloudflare R2, credentials managed in the panel, backups encrypted with age, [BACKUPS-OFF-SERVER.md](BACKUPS-OFF-SERVER.md); verified live against the owner's bucket on 2026-10-09: `remote` 27/27, a real backup copied, brought back and restored)
 
 
 - Per-application Nginx and PHP-FPM logs with rotation; deployment logs, masked; agent audit-log

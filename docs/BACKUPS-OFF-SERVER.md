@@ -189,7 +189,24 @@ At about 20 MB per website backup and 14 copies kept, a few websites stay well i
   2. a wrong secret refused;
   3. a real backup copied, listed, verified, brought back and restored into the disposable test
      website, then deleted from R2;
-  4. the secret and the recovery key searched for in logs, the journal, the database and files.
+  4. a backup queued as the nightly one is, copied to R2 by the panel's worker, then deleted;
+  5. the secret and the recovery key searched for in logs, the journal, the database and files.
+
+### Live verification (2026-10-09)
+
+The owner entered the settings in the panel at 13:39 UTC. `remote` passed 27/27 against
+`cloudops-backups`:
+
+| Check (13:46–13:47 UTC, `run-server-suites.sh db remote`) | Result |
+|---|---|
+| Connection test: a 64 KiB object written, read back with a matching SHA-256, listed, deleted, gone | pass, 4 steps in 2.2 s |
+| A deliberately wrong secret | refused ("the storage refused the credentials…"); the saved settings unchanged |
+| A backup of the test website (database and files), copied encrypted | `cloudops/always-free-arm/backups/test-laravel/20261009T134654Z.tar.age`, 9 KiB, listed complete (data + metadata) |
+| Downloaded, decrypted with the recovery key, every checksum compared | pass, nothing written |
+| The local copy deleted, brought back from R2, restored into the test website | database yes, files yes, safety backup `20261009T134658Z` taken first |
+| A backup queued as the nightly one is (`cloudops:backup`) | taken, then copied to R2 by the panel's worker, its SHA-256 recorded on the run, listed complete |
+| Every copy made by the check | deleted from R2; the folder holds 0 objects afterwards |
+| The secret and the recovery key | in no log, not in the journal, not in the database in clear, not in the panel's files; masked as `***` in the agent audit log |
 
 ## Agent operations (phase 21)
 

@@ -883,16 +883,29 @@ The suite now asks the zone's own Cloudflare nameserver (from `dns.zone.status`)
 edge with `curl --resolve`. It evaluates each route only once. The re-run passed: the record was
 created at 12:56:41 and deleted at 12:56:47. The zone keeps its three original records only.
 
-**Waiting on the owner:** entering the R2 settings in Settings → Backup storage
-([BACKUPS-OFF-SERVER.md](BACKUPS-OFF-SERVER.md), "Setting up"). Then `run-server-suites.sh remote`
-runs the live check:
+**The owner's R2 settings (13:39 UTC):**
 
-1. the connection test;
-2. a wrong secret refused;
-3. a real backup of the test website uploaded, verified, brought back and restored, then deleted
-   from R2;
-4. the secret and the recovery key searched for in every log, the journal, the database and the
-   panel's files.
+- The owner entered them in Settings → Backup storage: bucket `cloudops-backups`, folder
+  `cloudops/always-free-arm/`, region `auto`.
+- The panel's test passed, and the settings were saved. The recovery key was shown once and
+  confirmed, and off-server copies were turned on.
+- The values never left the panel: nothing on the workstation or in Git holds them.
+
+**Live verification against the real bucket:** `remote` 27/27 (and `db` 46/46 before it).
+
+| Check (13:46–13:47 UTC, `run-server-suites.sh db remote`) | Result |
+|---|---|
+| Connection test: a 64 KiB object written, read back with a matching SHA-256, listed, deleted, gone | pass, 4 steps in 2.2 s |
+| A deliberately wrong secret | refused ("the storage refused the credentials…"); the saved settings unchanged |
+| A backup of the test website (database and files), copied encrypted | `cloudops/always-free-arm/backups/test-laravel/20261009T134654Z.tar.age`, 9 KiB, listed complete (data + metadata) |
+| Downloaded, decrypted with the recovery key, every checksum compared | pass, nothing written |
+| The local copy deleted, brought back from R2, restored into the test website | database yes, files yes, safety backup `20261009T134658Z` taken first |
+| A backup queued as the nightly one is (`cloudops:backup`) | taken, then copied to R2 by the panel's worker, its SHA-256 recorded on the run, listed complete |
+| Every copy made by the check | deleted from R2; the folder holds 0 objects afterwards |
+| The secret and the recovery key | in no log, not in the journal, not in the database in clear, not in the panel's files; masked as `***` in the agent audit log |
+
+State afterwards: storage *operational*, copies on, retention 14. The server has no website yet,
+so nothing is copied until the first one exists.
 
 **Undo:**
 

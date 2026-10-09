@@ -20,8 +20,9 @@ installation, Docker, Jenkins, Cloudflare zones) is CloudForge, the owner's exis
 > The agent (Go) and the panel (Laravel, sign-in with mandatory 2FA) provision applications,
 > deploy Laravel applications from Git with automatic rollback and signed webhooks, and manage
 > their MySQL databases, queue workers and scheduler, with logs, health checks and local backups
-> with a tested restore. Next: off-server backups (Phase 11, decision D-23: the owner chooses
-> the storage), then the first real application (Phase 12). Progress: [docs/04-roadmap.md](docs/04-roadmap.md);
+> with a tested restore, copied encrypted to the owner's Cloudflare R2 bucket
+> ([docs/BACKUPS-OFF-SERVER.md](docs/BACKUPS-OFF-SERVER.md)). Next: the first real application
+> (Phase 12). Progress: [docs/04-roadmap.md](docs/04-roadmap.md);
 > server changes: [docs/CLOUDOPS-SERVER-STATE.md](docs/CLOUDOPS-SERVER-STATE.md).
 
 ## Why
