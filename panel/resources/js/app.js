@@ -1,1 +1,214 @@
-//
+// CloudOps panel behaviour. Served from the panel's own origin (CSP script-src 'self'), no inline
+// script anywhere: pages declare behaviour with data-* attributes. Every page works without it;
+// these are enhancements (confirmations, menus, copy buttons, progress).
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+
+// Mobile navigation.
+const shell = $('[data-shell]');
+$$('[data-nav-toggle]').forEach((button) => {
+    button.addEventListener('click', () => {
+        const open = shell.toggleAttribute('data-nav-open');
+        button.setAttribute('aria-expanded', String(open));
+    });
+});
+document.addEventListener('click', (event) => {
+    if (shell?.hasAttribute('data-nav-open') && !event.target.closest('#sidebar, [data-nav-toggle]')) {
+        shell.removeAttribute('data-nav-open');
+    }
+});
+
+// Confirmation before a form is sent: data-confirm="text", optional data-confirm-title,
+// data-confirm-label, data-confirm-danger, data-confirm-type="<value to type>".
+const dialog = $('[data-confirm-dialog]');
+document.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.dataset.confirm || form.dataset.confirmed === '1' || !dialog) {
+        return;
+    }
+    event.preventDefault();
+    const expected = form.dataset.confirmType || '';
+    $('[data-confirm-title]', dialog).textContent = form.dataset.confirmTitle || 'Are you sure?';
+    $('[data-confirm-text]', dialog).textContent = form.dataset.confirm;
+    const ok = $('[data-confirm-ok]', dialog);
+    ok.textContent = form.dataset.confirmLabel || 'Confirm';
+    ok.className = 'btn ' + (form.dataset.confirmDanger !== undefined ? 'btn-danger' : 'btn-primary');
+    const typed = $('[data-confirm-typed]', dialog);
+    const input = $('[data-confirm-input]', dialog);
+    typed.hidden = expected === '';
+    input.value = '';
+    $('[data-confirm-expected]', dialog).textContent = expected;
+    ok.disabled = expected !== '';
+    input.oninput = () => {
+        ok.disabled = input.value !== expected;
+    };
+    dialog.onclose = () => {
+        if (dialog.returnValue === 'ok') {
+            // A typed confirmation is also sent with the form (the server checks it again).
+            const target = form.querySelector('[data-confirm-field]');
+            if (target) target.value = input.value;
+            form.dataset.confirmed = '1';
+            form.requestSubmit(event.submitter || undefined);
+        }
+    };
+    dialog.showModal();
+    (expected ? input : ok).focus();
+}, true);
+
+// Busy state for buttons that start long work (and no double submission).
+document.addEventListener('submit', (event) => {
+    if (event.defaultPrevented) return;
+    const button = event.submitter;
+    if (button instanceof HTMLButtonElement && button.dataset.loading !== undefined) {
+        button.disabled = true;
+        const spinner = document.createElement('span');
+        spinner.className = 'spinner';
+        button.prepend(spinner);
+        if (button.dataset.loading) button.lastChild.textContent = ' ' + button.dataset.loading;
+    }
+});
+
+// Copy to clipboard: data-copy="text" or data-copy-from="#id".
+$$('[data-copy], [data-copy-from]').forEach((button) => {
+    button.addEventListener('click', async () => {
+        const text = button.dataset.copy ?? $(button.dataset.copyFrom)?.textContent?.trim() ?? '';
+        try {
+            await navigator.clipboard.writeText(text);
+            const label = button.getAttribute('aria-label') || '';
+            button.setAttribute('data-copied', '');
+            button.setAttribute('aria-label', 'Copied');
+            setTimeout(() => {
+                button.removeAttribute('data-copied');
+                button.setAttribute('aria-label', label);
+            }, 1500);
+        } catch {
+            /* clipboard unavailable: the text stays selectable */
+        }
+    });
+});
+
+// Step-by-step forms: [data-wizard] holds [data-wizard-step] sections. Without this script all the
+// steps show at once and the form works the same; with it one step shows at a time and Continue
+// checks the step's fields first. data-wizard-start opens the step holding a server-side error.
+$$('[data-wizard]').forEach((form) => {
+    const steps = $$('[data-wizard-step]', form);
+    const nav = $$('[data-wizard-go]', form);
+    let current = 0;
+    let reached = 0;
+    const show = (index, scroll = true) => {
+        current = Math.max(0, Math.min(index, steps.length - 1));
+        reached = Math.max(reached, current);
+        steps.forEach((step, i) => step.toggleAttribute('data-active', i === current));
+        nav.forEach((button, i) => {
+            button.disabled = i > reached;
+            button.toggleAttribute('data-done', i < current);
+            if (i === current) button.setAttribute('aria-current', 'step');
+            else button.removeAttribute('aria-current');
+        });
+        refresh();
+        if (!scroll) return;
+        form.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        const first = $('input:not([type=hidden]):not([type=radio]), select, textarea', steps[current]);
+        if (first) first.focus({ preventScroll: true });
+    };
+    const valid = (index) => $$('input, select, textarea', steps[index]).every((field) => field.reportValidity());
+    $$('[data-wizard-next]', form).forEach((b) => b.addEventListener('click', () => valid(current) && show(current + 1)));
+    $$('[data-wizard-back]', form).forEach((b) => b.addEventListener('click', () => show(current - 1)));
+    nav.forEach((b, i) => b.addEventListener('click', () => show(i)));
+    form.addEventListener('submit', (event) => {
+        for (let i = 0; i < steps.length; i++) {
+            if (!$$('input, select, textarea', steps[i]).every((f) => f.checkValidity())) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                show(i);
+                valid(i);
+                return;
+            }
+        }
+    });
+    // Enter in a text field moves to the next step instead of submitting early.
+    form.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.matches('input') && current < steps.length - 1) {
+            event.preventDefault();
+            if (valid(current)) show(current + 1);
+        }
+    });
+
+    // The review lists what was entered; parts for one website type follow the chosen type.
+    function refresh() {
+        $$('[data-summary]', form).forEach((out) => {
+            const name = out.dataset.summary;
+            const fields = $$(`[name="${name}"]`, form);
+            let text = '';
+            for (const f of fields) {
+                if ((f.type === 'radio' || f.type === 'checkbox') && !f.checked) continue;
+                text = f.dataset.summaryLabel || (f.tagName === 'SELECT' ? f.selectedOptions[0]?.textContent : f.value) || '';
+            }
+            out.textContent = text.trim() || out.dataset.summaryEmpty || '—';
+        });
+        const type = $('[name="type"]:checked', form)?.value;
+        $$('[data-show-for-type]', form).forEach((el) => {
+            el.hidden = type !== undefined && el.dataset.showForType !== type;
+        });
+        $$('[data-fill-preview]', form).forEach((el) => {
+            el.textContent = $('#slug', form)?.value || 'my-site';
+        });
+    }
+    form.addEventListener('input', refresh);
+    form.addEventListener('change', refresh);
+
+    form.setAttribute('data-wizard-ready', '');
+    reached = Number(form.dataset.wizardStart || 0);
+    show(reached, false);
+});
+
+// An identifier suggested from a name until it is edited by hand: data-slug-source="#target".
+$$('[data-slug-source]').forEach((source) => {
+    const target = $(source.dataset.slugSource);
+    if (!target) return;
+    let manual = target.value !== '';
+    target.addEventListener('input', () => {
+        manual = target.value !== '';
+    });
+    source.addEventListener('input', () => {
+        if (manual) return;
+        target.value = source.value
+            .normalize('NFKD')
+            .replace(/[̀-ͯ]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^[^a-z]+/, '')
+            .slice(0, 26)
+            .replace(/-+$/, '');
+        target.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+});
+
+// Buttons that fill a field from a template: data-fill="#field" data-fill-template="{slug}.example.com".
+$$('[data-fill]').forEach((button) => {
+    button.addEventListener('click', () => {
+        const field = $(button.dataset.fill);
+        if (!field) return;
+        field.value = button.dataset.fillTemplate.replace('{slug}', $('#slug')?.value || 'my-site');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.focus();
+    });
+});
+
+// Status messages fade after a while.
+$$('[data-dismiss-after]').forEach((el) => {
+    setTimeout(() => el.remove(), Number(el.dataset.dismissAfter) * 1000);
+});
+
+// Pages that follow running work reload themselves while nothing is being typed.
+const reload = Number(document.body.dataset.autoreload || 0);
+if (reload > 0) {
+    setInterval(() => {
+        const active = document.activeElement;
+        const typing = active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName);
+        if (!typing && !dialog?.open) window.location.reload();
+    }, reload * 1000);
+}
+
+export { $, $$ };

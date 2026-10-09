@@ -31,8 +31,8 @@ it('shows the managed domains, certificates, hostnames and last run', function (
     ], tlsRun([['certificate' => 'zone-abdocloud.com', 'action' => 'renewed', 'detail' => 'valid for 365 days']])));
 
     $this->get('/https')->assertOk()
-        ->assertSee('abdocloud.com, *.abdocloud.com')->assertSee('2027-10-08')->assertSee('renewed automatically 30 days before')
-        ->assertSee('pending')->assertSee('not under a managed domain')->assertSee('valid for 365 days')
+        ->assertSee('abdocloud.com, *.abdocloud.com')->assertSee('2027-10-08')->assertSee('automatically, 30 days before')
+        ->assertSee('a.b.abdocloud.com · HTTPS pending')->assertSee('Not under a managed domain')->assertSee('shop.cloudops.internal')->assertSee('valid for 365 days')
         ->assertDontSee('PRIVATE KEY');
 });
 

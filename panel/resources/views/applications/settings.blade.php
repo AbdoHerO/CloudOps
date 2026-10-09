@@ -3,51 +3,80 @@
 @section('content')
 @include('applications._header')
 
-<section class="card">
-    <h2>Settings</h2>
-    <form method="POST" action="{{ route('settings.update', $application) }}">
+<div class="grid gap-5 lg:grid-cols-3">
+    <form method="POST" action="{{ route('settings.update', $application) }}" class="card lg:col-span-2">
         @csrf
         @method('PUT')
-        <label for="name">Display name</label>
-        <input id="name" name="name" value="{{ old('name', $application->name) }}" maxlength="80" placeholder="{{ $application->slug }}">
-
-        <label for="repository_url">Git repository</label>
-        <input id="repository_url" name="repository_url" value="{{ old('repository_url', $application->repository_url) }}" required maxlength="300">
-        <p class="muted">https://host/path (public) or git@github.com:owner/repo.git (private, with this application's deploy key). Never a URL with credentials in it.</p>
-
-        <label for="branch">Branch</label>
-        <input id="branch" name="branch" value="{{ old('branch', $application->repository_branch) }}" required maxlength="100">
-
-        <label for="health_path">Health check path</label>
-        <input id="health_path" name="health_path" value="{{ old('health_path', $application->health_path) }}" required maxlength="200">
-        <p class="muted">Requested before and after the switch to a new release; anything but a 2xx/3xx answer stops the deployment.</p>
-
-        <label class="check spaced"><input type="checkbox" name="migrate_on_deploy" value="1" @checked(old('migrate_on_deploy', $application->migrate_on_deploy))> webhook deployments run migrations</label>
-
-        <dl class="spaced">
-            <dt>Type</dt><dd>{{ $application->type }}</dd>
-            <dt>PHP</dt><dd>{{ $application->php_version }} <span class="muted">(pool {{ $application->slug }}, at most 5 PHP processes)</span></dd>
-            <dt>Document root</dt><dd class="mono">{{ $application->document_root }}</dd>
-        </dl>
-        <button type="submit">Save</button>
+        <div class="card-head">
+            <div>
+                <h2>General</h2>
+                <p class="mt-1 text-[13px] soft">Source changes apply from the next deployment.</p>
+            </div>
+        </div>
+        <div class="card-pad grid gap-5">
+            <div class="field">
+                <label class="label" for="name">Display name</label>
+                <input class="input" id="name" name="name" value="{{ old('name', $application->name) }}" maxlength="80" placeholder="{{ $application->slug }}">
+                <span class="help">Shown in the panel only. The website's identifier stays <span class="mono">{{ $application->slug }}</span>.</span>
+            </div>
+            <div class="form-grid">
+                <div class="field sm:col-span-2">
+                    <label class="label" for="repository_url">Git repository</label>
+                    <input class="input mono" id="repository_url" name="repository_url" value="{{ old('repository_url', $application->repository_url) }}" required maxlength="300">
+                    <span class="help">A public <span class="mono">https://</span> address, or <span class="mono">git@github.com:owner/repo.git</span> for a private repository (with this website's deploy key). Never an address containing a password.</span>
+                </div>
+                <div class="field">
+                    <label class="label" for="branch">Branch</label>
+                    <input class="input mono" id="branch" name="branch" value="{{ old('branch', $application->repository_branch) }}" required maxlength="100">
+                </div>
+                <div class="field">
+                    <label class="label" for="health_path">Health check page</label>
+                    <input class="input mono" id="health_path" name="health_path" value="{{ old('health_path', $application->health_path) }}" required maxlength="200">
+                    <span class="help">Checked before a new version goes live; an error answer stops the deployment.</span>
+                </div>
+            </div>
+            <label class="check"><input type="checkbox" name="migrate_on_deploy" value="1" @checked(old('migrate_on_deploy', $application->migrate_on_deploy))> <span>Update the database structure on automatic deployments (from Git pushes)</span></label>
+        </div>
+        <div class="card-foot">
+            <span class="text-xs muted">@error('settings'){{ $message }}@enderror</span>
+            <button type="submit" class="btn btn-primary" data-loading="Saving…"><x-icon name="save" :size="16" /> Save changes</button>
+        </div>
     </form>
-</section>
 
-<section class="card danger">
-    <h2>Delete the application</h2>
-    <p>Stops and removes its queue workers and scheduler, then its Linux user, files, PHP-FPM pool, Nginx site, logs, certificates and deployment records. It cannot be undone.</p>
-    <form method="POST" action="{{ route('applications.destroy', $application) }}">
+    <div class="card self-start">
+        <div class="card-head"><h2>Runtime</h2></div>
+        <dl class="kv card-pad">
+            <dt>Type</dt><dd>{{ $application->type === 'laravel' ? 'Laravel' : 'PHP' }}</dd>
+            <dt>PHP</dt><dd>{{ $application->php_version }}</dd>
+            <dt>Processes</dt><dd class="soft">at most 5 PHP processes</dd>
+            <dt>Public folder</dt><dd class="mono">{{ $application->document_root }}</dd>
+            <dt>Linux user</dt><dd class="mono">co-{{ $application->slug }}</dd>
+            <dt>Created</dt><dd class="soft">{{ $application->created_at?->format('Y-m-d') }}</dd>
+        </dl>
+    </div>
+</div>
+
+<div class="section card card-danger">
+    <div class="card-head">
+        <div>
+            <h2>Delete this website</h2>
+            <p class="mt-1 text-[13px] soft">Stops its workers and scheduler and removes its files, settings, logs, certificates and deployment history. This cannot be undone.</p>
+        </div>
+    </div>
+    <form method="POST" action="{{ route('applications.destroy', $application) }}" class="card-pad grid gap-4" data-confirm="{{ $application->label() }} and its files are removed from the server for good." data-confirm-title="Delete {{ $application->label() }}?" data-confirm-label="Delete for good" data-confirm-danger>
         @csrf
         @method('DELETE')
         @if ($record['database'] ?? null)
-            <label class="check"><input type="checkbox" name="drop_database" value="1"> also drop its database <span class="mono">{{ $record['database']['name'] }}</span> and all its data (required: an application with a database cannot be deleted otherwise)</label>
+            <label class="check"><input type="checkbox" name="drop_database" value="1"> <span>Also delete its database <span class="mono">{{ $record['database']['name'] }}</span> and all its data <span class="muted">(required: a website with a database cannot be deleted otherwise)</span></span></label>
         @endif
-        <label class="check spaced"><input type="checkbox" name="delete_backups" value="1"> also delete its local backups (otherwise they stay in /var/lib/cloudops/backups/{{ $application->slug }})</label>
-        <label for="confirm">Type <span class="mono">{{ $application->slug }}</span> to confirm</label>
-        <div class="actions">
-            <input id="confirm" name="confirm" required autocomplete="off">
-            <button type="submit" class="danger">Delete application</button>
+        <label class="check"><input type="checkbox" name="delete_backups" value="1"> <span>Also delete its backups <span class="muted">(otherwise they stay on the server)</span></span></label>
+        <div class="flex flex-wrap items-end gap-3">
+            <div class="field min-w-[240px] flex-1 sm:max-w-sm">
+                <label class="label" for="confirm">Type <span class="mono">{{ $application->slug }}</span> to confirm</label>
+                <input class="input" id="confirm" name="confirm" required autocomplete="off">
+            </div>
+            <button type="submit" class="btn btn-danger"><x-icon name="trash-2" :size="16" /> Delete website</button>
         </div>
     </form>
-</section>
+</div>
 @endsection

@@ -61,4 +61,63 @@ final class EnvironmentController
         return redirect()->route('environment.edit', $application)->with('status', 'Environment saved'
             .($written['refreshed'] ? '; the live release\'s configuration cache was rebuilt.' : '; it applies from the next deployment.'));
     }
+
+    /**
+     * Add or change one variable (the other values, secrets included, stay as they are).
+     */
+    public function set(Request $request, Application $application, Agent $agent): RedirectResponse
+    {
+        /** @var array{key: string, value: ?string} $data */
+        $data = $request->validate([
+            'key' => ['required', 'string', 'max:100', 'regex:/^[A-Z][A-Z0-9_]*$/'],
+            'value' => ['nullable', 'string', 'max:4000', 'not_regex:/[\r\n]/'],
+        ], ['key.regex' => 'Use capital letters, digits and underscores, starting with a letter (for example MAIL_HOST).']);
+        $value = (string) ($data['value'] ?? '');
+        if ($value === EnvFile::MASKED) {
+            return back()->withErrors(['value' => '*** stands for a hidden value; type the real value.']);
+        }
+        if ($data['key'] === 'APP_KEY') {
+            return back()->withErrors(['key' => 'APP_KEY was generated when the website was created and must not change: encrypted data and sessions depend on it.']);
+        }
+
+        return $this->apply($application, $agent, fn (string $content): string => EnvFile::set($content, [$data['key'] => EnvFile::quote($value)]),
+            "{$data['key']} saved");
+    }
+
+    public function unset(Request $request, Application $application, Agent $agent): RedirectResponse
+    {
+        /** @var array{key: string} $data */
+        $data = $request->validate(['key' => ['required', 'string', 'max:100', 'regex:/^[A-Z][A-Z0-9_]*$/']]);
+        if ($data['key'] === 'APP_KEY') {
+            return back()->withErrors(['key' => 'APP_KEY cannot be removed.']);
+        }
+
+        return $this->apply($application, $agent, fn (string $content): string => EnvFile::remove($content, $data['key']),
+            "{$data['key']} removed");
+    }
+
+    /**
+     * Change the masked .env and write it back (every KEY=*** keeps its value).
+     *
+     * @param  callable(string): string  $change
+     */
+    private function apply(Application $application, Agent $agent, callable $change, string $done): RedirectResponse
+    {
+        try {
+            $current = $agent->readEnvironment($application->slug);
+            $content = $change($current['content']);
+            $problem = EnvFile::problem($content, $current['masked_keys']);
+            if ($problem !== null) {
+                return back()->withErrors(['key' => $problem]);
+            }
+            $written = $agent->writeEnvironment($application->slug, $content, true);
+        } catch (AgentError $e) {
+            return back()->withErrors(['key' => "The agent refused: {$e->errorCode}: {$e->getMessage()}"]);
+        } catch (AgentException $e) {
+            return back()->withErrors(['key' => $e->getMessage()]);
+        }
+
+        return redirect()->route('environment.edit', $application)->with('status', $done
+            .($written['refreshed'] ? '. The website uses it now.' : '. It applies from the next deployment.'));
+    }
 }

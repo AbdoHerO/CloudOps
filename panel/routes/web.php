@@ -60,6 +60,8 @@ Route::middleware('auth')->group(function (): void {
 
     Route::get('/applications/{application:slug}/environment', [EnvironmentController::class, 'edit'])->name('environment.edit');
     Route::put('/applications/{application:slug}/environment', [EnvironmentController::class, 'update'])->name('environment.update');
+    Route::post('/applications/{application:slug}/environment/variable', [EnvironmentController::class, 'set'])->name('environment.set');
+    Route::delete('/applications/{application:slug}/environment/variable', [EnvironmentController::class, 'unset'])->name('environment.unset');
 
     Route::get('/applications/{application:slug}/settings', [SettingsController::class, 'edit'])->name('settings.edit');
     Route::put('/applications/{application:slug}/settings', [SettingsController::class, 'update'])->name('settings.update');

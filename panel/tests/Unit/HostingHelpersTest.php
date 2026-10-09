@@ -2,10 +2,28 @@
 
 use App\Applications\EnvFile;
 use App\Domains\DnsCheck;
+use Dotenv\Parser\Parser;
 
 it('sets variables in place and appends new ones', function () {
     expect(EnvFile::set("APP_NAME=a\nAPP_KEY=***\n", ['APP_NAME' => 'b', 'MAIL_HOST' => 'smtp']))->toBe("APP_NAME=b\nAPP_KEY=***\nMAIL_HOST=smtp\n")
         ->and(EnvFile::set('', ['A' => '1']))->toBe("A=1\n");
+});
+
+it('quotes a typed value so that Laravel reads it back unchanged', function (string $value) {
+    $entries = (new Parser)->parse('A='.EnvFile::quote($value)."\n");
+    expect($entries[0]->getValue()->get()->getChars())->toBe($value);
+})->with([
+    'plain' => 'smtp.example.com', 'empty' => '', 'spaces' => 'My Shop', 'hash' => 'pa#ss word', 'dollar' => 'a$b ${HOME}',
+    'single quote' => "it's here", 'everything' => 'it\'s "q" \\ $X', 'leading space' => ' x', 'equals' => 'a=b c',
+]);
+
+it('lists the variables of an .env and removes one', function () {
+    $env = "# comment\nAPP_NAME=Shop\nAPP_KEY=***\n\nMAIL_HOST=smtp\n";
+    expect(EnvFile::variables($env))->toBe([
+        ['key' => 'APP_NAME', 'value' => 'Shop', 'masked' => false], ['key' => 'APP_KEY', 'value' => '***', 'masked' => true],
+        ['key' => 'MAIL_HOST', 'value' => 'smtp', 'masked' => false],
+    ])->and(EnvFile::remove($env, 'MAIL_HOST'))->toBe("# comment\nAPP_NAME=Shop\nAPP_KEY=***\n\n")
+        ->and(EnvFile::remove("A=1\n", 'A'))->toBe('');
 });
 
 it('accepts only blank lines, comments and KEY=VALUE, and never drops APP_KEY', function () {

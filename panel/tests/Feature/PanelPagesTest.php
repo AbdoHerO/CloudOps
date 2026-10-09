@@ -35,14 +35,15 @@ it('shows the dashboard with the server state, applications and deployments', fu
     $this->agent->answer('system.prerequisites.read', hostReady())
         ->answer('nginx.hostnames.read', ['hostnames' => [['hostname' => 'shop.example.com', 'owner' => 'cloudops', 'file' => '/etc/cloudops/nginx/sites/shop.conf', 'slug' => 'shop']]])
         ->answer('system.prerequisites.read', hostReady())
-        ->answer('system.capacity.read', RecordingAgent::capacitySample(1, ['swap: 60% in use']));
+        ->answer('system.capacity.read', RecordingAgent::capacitySample(1, ['swap: 60% in use']))
+        ->answer('tls.status', RecordingAgent::tlsStatusSample([]));
     $this->get('/')->assertOk()->assertSee('Agent 0.3.0')->assertSee('ready')->assertSee('shop')
-        ->assertSee('Capacity')->assertSee('1 / 20')->assertSee('183 GiB')->assertSee('swap: 60% in use');
+        ->assertSee('Server resources')->assertSee('1 / 20')->assertSee('183 GiB')->assertSee('swap: 60% in use');
 });
 
 it('still renders the dashboard when the agent is down', function () {
     $this->agent->answer('system.prerequisites.read', new AgentError('internal', 'boom'));
-    $this->get('/')->assertOk()->assertSee('The agent is not reachable');
+    $this->get('/')->assertOk()->assertSee('The server agent is not reachable');
 });
 
 it('lists, shows and creates applications through the agent', function () {
@@ -53,8 +54,8 @@ it('lists, shows and creates applications through the agent', function () {
         ->answer('app.read', ['application' => ['slug' => 'shop', 'workers' => ['count' => 1, 'queues' => []], 'scheduler' => true,
             'database' => ['name' => 'co_shop', 'user' => 'co_shop'], 'tls' => []]]);
     $this->get('/applications/shop')->assertOk()
-        ->assertSee('ssh-ed25519')->assertSee('Roll back to 20261007T120000Z')->assertSee('/hooks/github/shop')
-        ->assertSee('Restart workers')->assertSee('co_shop')->assertSee('Edit environment')
+        ->assertSee('ssh-ed25519')->assertSee('Roll back to the previous version')->assertSee('20261007T120000Z')->assertSee('/hooks/github/shop')
+        ->assertSee('Restart workers')->assertSee('co_shop')->assertSee('Connection details')
         ->assertDontSee($this->shop->webhook_secret);
 
     $this->agent->answer('app.create', ['application' => [
@@ -95,7 +96,7 @@ it('queues Deploy now and shows the deployment with its log', function () {
     expect($deployment->migrate)->toBeTrue()->and($deployment->trigger)->toBe('manual');
     Queue::assertPushed(RunDeployment::class);
 
-    $this->get("/deployments/{$deployment->id}")->assertOk()->assertSee('pending')->assertSee('refreshes every 5 seconds');
+    $this->get("/deployments/{$deployment->id}")->assertOk()->assertSee('Queued')->assertSee('refreshes every 5 seconds');
 
     $deployment->update(['status' => 'rolled_back', 'agent_deployment_id' => '20261008T130000Z', 'error_step' => 'post_switch_health',
         'error_message' => 'post-switch health check failed: status 500', 'steps' => [['name' => 'fetch', 'status' => 'ok', 'duration_ms' => 900]]]);

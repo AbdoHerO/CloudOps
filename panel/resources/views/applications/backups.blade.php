@@ -3,61 +3,102 @@
 @section('content')
 @include('applications._header')
 
-<section class="card">
-    <h2>Backups <form method="POST" action="{{ route('backups.store', $application) }}" class="inline">@csrf<button type="submit" class="small">Back up now</button></form></h2>
-    <p class="muted">The database (mysqldump) and <span class="mono">shared/</span> (the .env and storage), every night at 03:30 and on demand, each part checked by SHA-256; the 7 newest are kept.</p>
-    @if (! $destination['off_server'])
-        <p class="warn"><strong>Backups are kept on this server only</strong> (destination: {{ $destination['kind'] }}). They do not survive the loss of the server: an off-server destination (S3-compatible storage or SFTP) is needed before production use (decision D-23).</p>
+@php
+    $sorted = collect($backups ?? [])->sortByDesc('id')->values();
+    $latest = $sorted->first();
+@endphp
+
+@if (! $destination['off_server'])
+    <x-alert tone="warn" class="mb-5" title="Backups are kept on this server only.">They would be lost with the server. Add an off-server destination (S3-compatible storage or SFTP) before relying on them for production.</x-alert>
+@endif
+
+<div class="stats">
+    <div class="stat">
+        <div class="stat-label"><x-icon name="history" :size="15" /> Latest backup</div>
+        <div class="stat-value text-[17px]">{{ $latest ? \Illuminate\Support\Carbon::parse((string) $latest['created_at'])->diffForHumans() : 'None yet' }}</div>
+        <div class="stat-note">{{ $latest ? substr(str_replace('T', ' ', (string) $latest['created_at']), 0, 16).' UTC' : 'Make the first one now' }}</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label"><x-icon name="calendar-clock" :size="15" /> Schedule</div>
+        <div class="stat-value text-[17px]">Every night</div>
+        <div class="stat-note">at 03:30, and whenever you click Back up now</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label"><x-icon name="layers" :size="15" /> Kept</div>
+        <div class="stat-value text-[17px]">{{ $sorted->count() }} of 7</div>
+        <div class="stat-note">older ones are deleted automatically</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label"><x-icon :name="$destination['off_server'] ? 'cloud' : 'hard-drive'" :size="15" /> Stored</div>
+        <div class="stat-value text-[17px]">{{ $destination['off_server'] ? 'Off the server' : 'On this server' }}</div>
+        <div class="stat-note">{{ $destination['kind'] }}</div>
+    </div>
+</div>
+
+<div class="section card">
+    <div class="card-head">
+        <div>
+            <h2>Backups</h2>
+            <p class="mt-1 text-[13px] soft">Each backup holds the database and the website's settings and uploaded files (<span class="mono">shared/</span>), every part checked by SHA-256.</p>
+        </div>
+        <form method="POST" action="{{ route('backups.store', $application) }}">
+            @csrf
+            <button type="submit" class="btn btn-primary" data-loading="Starting…"><x-icon name="archive" :size="16" /> Back up now</button>
+        </form>
+    </div>
+    @if ($backups === null)
+        <x-empty icon="archive" title="Backups could not be listed">The server agent did not answer; try again in a moment.</x-empty>
+    @elseif ($sorted->isEmpty())
+        <x-empty icon="archive" title="No backup yet">The first nightly backup runs at 03:30. You can also make one right now.</x-empty>
     @else
-        <p class="good">Copied off the server to {{ $destination['kind'] }}.</p>
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Backup</th><th>Contents</th><th>Size</th><th>Checksum</th><th class="text-right">Restore</th></tr></thead>
+                <tbody>
+                @foreach ($sorted as $b)
+                    <tr>
+                        <td>
+                            <div class="font-medium">{{ substr(str_replace('T', ' ', (string) $b['created_at']), 0, 16) }} UTC</div>
+                            <div class="mono text-xs muted">{{ $b['id'] }}</div>
+                        </td>
+                        <td class="soft">{{ $b['database'] ? 'Database and files' : 'Files' }} <span class="text-xs muted">· {{ $b['location'] }}</span></td>
+                        <td class="soft">{{ number_format($b['size_bytes'] / 1048576, 1) }} MiB</td>
+                        <td><span class="mono text-xs muted" title="{{ $b['sha256'] }}">{{ substr($b['sha256'], 0, 12) }}…</span></td>
+                        <td class="text-right">
+                            <form method="POST" action="{{ route('backups.restore', $application) }}" data-confirm="The live database and files are replaced by this backup from {{ substr(str_replace('T', ' ', (string) $b['created_at']), 0, 16) }} UTC. Changes made since then are lost." data-confirm-title="Restore this backup?" data-confirm-label="Restore over the live data" data-confirm-danger data-confirm-type="{{ $application->slug }}">
+                                @csrf
+                                <input type="hidden" name="backup_id" value="{{ $b['id'] }}">
+                                <input type="hidden" name="confirm_restore" value="" data-confirm-field>
+                                <button type="submit" class="btn btn-secondary btn-sm"><x-icon name="rotate-ccw" :size="14" /> Restore</button>
+                            </form>
+                        </td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
     @endif
-    @if ($backups !== null && count($backups) === 0)
-        <p class="muted">No backup yet.</p>
-    @elseif ($backups)
-        @php $latest = collect($backups)->sortByDesc('id')->first(); @endphp
-        <p>Latest backup: <span class="mono">{{ $latest['id'] }}</span> ({{ substr((string) $latest['created_at'], 0, 16) }} UTC, {{ number_format($latest['size_bytes'] / 1048576, 1) }} MiB).
-            <span class="muted">Retention: the 7 newest are kept; older ones are deleted automatically after each backup.</span></p>
-        <table>
-            <thead><tr><th>Backup</th><th>Contents</th><th>Size</th><th>SHA-256</th><th>Restore</th></tr></thead>
+</div>
+
+@if ($backupRuns->isNotEmpty())
+<div class="section card">
+    <div class="card-head"><h2>Recent activity</h2><span class="text-xs muted">backups and restores</span></div>
+    <div class="table-wrap">
+        <table class="table">
+            <thead><tr><th>When</th><th>What</th><th>Status</th><th>By</th><th>Result</th></tr></thead>
             <tbody>
-            @foreach ($backups as $b)
+            @foreach ($backupRuns as $run)
                 <tr>
-                    <td class="mono">{{ $b['id'] }}</td>
-                    <td>{{ $b['database'] ? 'database, ' : '' }}files · {{ $b['location'] }}</td>
-                    <td>{{ number_format($b['size_bytes'] / 1048576, 1) }} MiB</td>
-                    <td class="mono muted">{{ substr($b['sha256'], 0, 12) }}…</td>
-                    <td>
-                        <form method="POST" action="{{ route('backups.restore', $application) }}" class="inline">
-                            @csrf
-                            <input type="hidden" name="backup_id" value="{{ $b['id'] }}">
-                            <input name="confirm_restore" placeholder="type {{ $application->slug }}" autocomplete="off" required aria-label="confirm restore">
-                            <button type="submit" class="small danger">Restore over the live data</button>
-                        </form>
-                    </td>
+                    <td class="soft" title="{{ $run->created_at?->format('Y-m-d H:i') }} UTC">{{ $run->created_at?->diffForHumans() }}</td>
+                    <td>{{ $run->kind === 'restore' ? 'Restore' : 'Backup' }} @if ($run->backup_id)<span class="mono text-xs muted">{{ $run->backup_id }}</span>@endif</td>
+                    <td><x-status :value="$run->status" /></td>
+                    <td class="soft">{{ $run->requested_by }}</td>
+                    <td class="max-w-[360px] text-[13px] soft">{{ $run->message }}</td>
                 </tr>
             @endforeach
             </tbody>
         </table>
-    @endif
-</section>
-
-@if ($backupRuns->isNotEmpty())
-<section class="card">
-    <h2>Recent backup and restore runs</h2>
-    <table>
-        <thead><tr><th>Requested</th><th>By</th><th>Kind</th><th>Status</th><th>Result</th></tr></thead>
-        <tbody>
-        @foreach ($backupRuns as $run)
-            <tr>
-                <td class="muted">{{ $run->created_at?->format('Y-m-d H:i') }}</td>
-                <td class="muted">{{ $run->requested_by }}</td>
-                <td>{{ $run->kind }} @if ($run->backup_id)<span class="mono">{{ $run->backup_id }}</span>@endif</td>
-                <td><span @class(['pill', 'good' => $run->status === 'successful', 'bad' => $run->status === 'failed', 'wait' => in_array($run->status, ['pending', 'running'], true)])>{{ $run->status }}</span></td>
-                <td class="muted">{{ $run->message }}</td>
-            </tr>
-        @endforeach
-        </tbody>
-    </table>
-</section>
+    </div>
+</div>
 @endif
 @endsection

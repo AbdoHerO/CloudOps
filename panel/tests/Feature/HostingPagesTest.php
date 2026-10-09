@@ -162,7 +162,7 @@ it('refuses domain changes the agent or the rules do not allow', function () {
 it('edits the environment masked and keeps the secrets on the server', function () {
     $masked = "APP_NAME=Shop\nAPP_KEY=***\nDB_PASSWORD=***\n";
     $this->agent->answer('app.env.read', ['exists' => true, 'content' => $masked, 'masked_keys' => ['APP_KEY', 'DB_PASSWORD']]);
-    $this->get('/applications/shop/environment')->assertOk()->assertSee('APP_KEY=***')->assertSee('Masked: ');
+    $this->get('/applications/shop/environment')->assertOk()->assertSee('APP_KEY=***')->assertSee('Hidden: ');
 
     $this->agent->answer('app.env.read', ['exists' => true, 'content' => $masked, 'masked_keys' => ['APP_KEY', 'DB_PASSWORD']])
         ->answer('app.env.write', ['bytes' => 64, 'refreshed' => true]);
@@ -177,9 +177,39 @@ it('edits the environment masked and keeps the secrets on the server', function 
     expect(array_count_values(opsCalled($this->agent))['app.env.write'])->toBe(1);
 });
 
+it('adds, changes and removes one setting and keeps the hidden values', function () {
+    $masked = "APP_NAME=Shop\nAPP_KEY=***\nDB_PASSWORD=***\nMAIL_HOST=old\n";
+    $read = ['exists' => true, 'content' => $masked, 'masked_keys' => ['APP_KEY', 'DB_PASSWORD']];
+
+    $this->agent->answer('app.env.read', $read);
+    $this->get('/applications/shop/environment')->assertOk()->assertSee('MAIL_HOST')->assertSee('hidden')->assertSee('Remove MAIL_HOST')
+        ->assertDontSee('Remove APP_KEY');
+
+    $this->agent->answer('app.env.read', $read)->answer('app.env.write', ['bytes' => 64, 'refreshed' => true]);
+    $this->post('/applications/shop/environment/variable', ['key' => 'MAIL_HOST', 'value' => 'smtp.example.com'])
+        ->assertRedirect('/applications/shop/environment')->assertSessionHas('status', 'MAIL_HOST saved. The website uses it now.');
+    expect($this->agent->calls[2]['params'])->toBe(['slug' => 'shop', 'content' => "APP_NAME=Shop\nAPP_KEY=***\nDB_PASSWORD=***\nMAIL_HOST=smtp.example.com\n", 'preserve_masked' => true]);
+
+    $this->agent->answer('app.env.read', $read)->answer('app.env.write', ['bytes' => 64, 'refreshed' => false]);
+    $this->post('/applications/shop/environment/variable', ['key' => 'MAIL_FROM_NAME', 'value' => 'My Shop'])->assertSessionHas('status');
+    expect($this->agent->calls[4]['params']['content'])->toEndWith("MAIL_HOST=old\nMAIL_FROM_NAME='My Shop'\n");
+
+    $this->agent->answer('app.env.read', $read)->answer('app.env.write', ['bytes' => 64, 'refreshed' => true]);
+    $this->delete('/applications/shop/environment/variable', ['key' => 'MAIL_HOST'])->assertSessionHas('status', 'MAIL_HOST removed. The website uses it now.');
+    expect($this->agent->calls[6]['params']['content'])->toBe("APP_NAME=Shop\nAPP_KEY=***\nDB_PASSWORD=***\n");
+
+    $before = count($this->agent->calls);
+    $this->post('/applications/shop/environment/variable', ['key' => 'APP_KEY', 'value' => 'base64:x'])->assertSessionHasErrors('key');
+    $this->delete('/applications/shop/environment/variable', ['key' => 'APP_KEY'])->assertSessionHasErrors('key');
+    $this->post('/applications/shop/environment/variable', ['key' => 'DB_PASSWORD', 'value' => '***'])->assertSessionHasErrors('value');
+    $this->post('/applications/shop/environment/variable', ['key' => 'lower', 'value' => 'x'])->assertSessionHasErrors('key');
+    $this->post('/applications/shop/environment/variable', ['key' => 'A', 'value' => "x\nAPP_DEBUG=true"])->assertSessionHasErrors('value');
+    expect(count($this->agent->calls))->toBe($before);
+});
+
 it('saves settings through the agent and refuses a repository with credentials', function () {
     $this->agent->answer('app.read', ['application' => agentApplication()]);
-    $this->get('/applications/shop/settings')->assertOk()->assertSee('git@github.com:example/shop.git')->assertSee('Delete application');
+    $this->get('/applications/shop/settings')->assertOk()->assertSee('git@github.com:example/shop.git')->assertSee('Delete website');
 
     $this->agent->answer('app.update', ['application' => agentApplication()]);
     $this->put('/applications/shop/settings', [
@@ -239,8 +269,8 @@ it('shows deployments with actor, duration and rollback', function () {
     $this->agent->answer('deploy.list', ['current_release' => '20261008T120000Z', 'releases' => ['20261007T120000Z', '20261008T120000Z'], 'deployments' => []]);
 
     $this->get('/applications/shop/deployments')->assertOk()
-        ->assertSee('user:7')->assertSee('webhook:github')->assertSee('3 min 05 s')->assertSee('42 s')
-        ->assertSee('Roll back to this')->assertSee('live');
+        ->assertSee('A former user')->assertSee('GitHub push')->assertSee('3 min 05 s')->assertSee('42 s')
+        ->assertSee('Roll back to this')->assertSee('Live')->assertDontSee('user:7');
 });
 
 it('rolls back to the previous release when none is named', function () {
@@ -255,7 +285,7 @@ it('rolls back to the previous release when none is named', function () {
 
 it('renders the database, workers, backups and logs pages', function () {
     $this->agent->answer('db.status', ['exists' => true, 'database' => 'co_shop', 'user' => 'co_shop', 'tables' => 12, 'size_bytes' => 3145728]);
-    $this->get('/applications/shop/database')->assertOk()->assertSee('co_shop')->assertSee('3306')->assertSee('Reset password')->assertSee('Drop database');
+    $this->get('/applications/shop/database')->assertOk()->assertSee('co_shop')->assertSee('3306')->assertSee('Reset password')->assertSee('Delete database');
 
     $this->agent->answer('worker.status', ['workers' => [['unit' => 'cloudops-shop-worker@1.service', 'active' => 'active']], 'scheduler' => true])
         ->answer('app.read', ['application' => agentApplication(['workers' => ['count' => 1, 'queues' => ['emails']]])]);
@@ -264,15 +294,15 @@ it('renders the database, workers, backups and logs pages', function () {
     $this->agent->answer('backup.list', ['backups' => [['id' => '20261008T030000Z', 'slug' => 'shop', 'created_at' => '2026-10-08T03:00:00Z',
         'database' => true, 'files' => true, 'size_bytes' => 2097152, 'sha256' => str_repeat('a', 64), 'location' => 'local']],
         'destination' => ['kind' => 'local', 'off_server' => false]]);
-    $this->get('/applications/shop/backups')->assertOk()->assertSee('20261008T030000Z')->assertSee('kept on this server only')->assertSee('D-23');
+    $this->get('/applications/shop/backups')->assertOk()->assertSee('20261008T030000Z')->assertSee('kept on this server only')->assertSee('Back up now');
 
     $this->agent->answer('logs.read', ['lines' => ['GET /up 200'], 'truncated' => false]);
     $this->get('/applications/shop/logs')->assertOk()->assertSee('GET /up 200')->assertSee('Deployments');
 });
 
 it('warns on the create form when the server is at its application limit', function () {
-    $this->agent->answer('system.capacity.read', RecordingAgent::capacitySample(20));
-    $this->get('/applications/create')->assertOk()->assertSee('configured for 20 applications');
+    $this->agent->answer('system.capacity.read', RecordingAgent::capacitySample(20))->answer('tls.status', RecordingAgent::tlsStatusSample([]));
+    $this->get('/applications/create')->assertOk()->assertSee('set up for 20 websites')->assertSee('my-site</span>.abdocloud.com', false);
 });
 
 it('never shows a deployment history of another application', function () {
@@ -282,6 +312,6 @@ it('never shows a deployment history of another application', function () {
     ]);
     $other->deployments()->create(['status' => 'failed', 'trigger' => 'manual', 'ref' => 'main', 'requested_by' => 'user:99']);
     $this->agent->answer('deploy.list', ['current_release' => null, 'releases' => [], 'deployments' => []]);
-    $this->get('/applications/shop/deployments')->assertOk()->assertDontSee('user:99');
+    $this->get('/applications/shop/deployments')->assertOk()->assertDontSee('A former user');
     expect(Deployment::query()->count())->toBe(1);
 });

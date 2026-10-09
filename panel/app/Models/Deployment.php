@@ -34,6 +34,32 @@ class Deployment extends Model
 {
     public const FINISHED = ['successful', 'failed', 'rolled_back'];
 
+    /** What each step of the agent's pipeline does, in plain words. */
+    public const STEPS = [
+        'fetch' => 'Download the code',
+        'validate' => 'Check the files',
+        'link_shared' => 'Connect settings and storage',
+        'environment' => 'Prepare the environment',
+        'composer' => 'Install PHP packages',
+        'npm_ci' => 'Install front-end packages',
+        'npm_build' => 'Build the front end',
+        'storage_link' => 'Link public storage',
+        'migrate' => 'Update the database',
+        'optimize' => 'Optimise',
+        'permissions' => 'Set file permissions',
+        'pre_switch_health' => 'Test the new version',
+        'switch' => 'Put the new version online',
+        'workers' => 'Restart background workers',
+        'post_switch_health' => 'Check the live website',
+        'revert' => 'Bring the previous version back',
+        'cleanup' => 'Remove old versions',
+    ];
+
+    public static function stepLabel(string $step): string
+    {
+        return self::STEPS[$step] ?? ucfirst(str_replace('_', ' ', $step));
+    }
+
     /**
      * @return array<string, string>
      */
@@ -56,6 +82,28 @@ class Deployment extends Model
         $seconds = max(0, (int) $this->started_at->diffInSeconds($this->finished_at));
 
         return $seconds < 60 ? "{$seconds} s" : sprintf('%d min %02d s', intdiv($seconds, 60), $seconds % 60);
+    }
+
+    /**
+     * Who started it, in words: the owner's name, "GitHub push", "Command line"...
+     */
+    public function actorLabel(): string
+    {
+        static $names = [];
+        $by = (string) $this->requested_by;
+        if (str_starts_with($by, 'user:')) {
+            $id = (int) substr($by, 5);
+            $names[$id] ??= User::query()->whereKey($id)->value('name') ?? 'A former user';
+
+            return (string) $names[$id];
+        }
+
+        return match (true) {
+            str_starts_with($by, 'webhook:') => (['github' => 'GitHub', 'gitlab' => 'GitLab'][substr($by, 8)] ?? ucfirst(substr($by, 8))).' push',
+            str_starts_with($by, 'cli:') => 'Command line',
+            $by === 'scheduler' => 'Scheduled',
+            default => $by !== '' ? $by : 'Unknown',
+        };
     }
 
     /**

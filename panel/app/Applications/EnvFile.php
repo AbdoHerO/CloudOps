@@ -41,6 +41,54 @@ final class EnvFile
     }
 
     /**
+     * The variables of an .env, in order, for display: key, value (*** for a masked secret) and
+     * whether the value is masked.
+     *
+     * @return list<array{key: string, value: string, masked: bool}>
+     */
+    public static function variables(string $content): array
+    {
+        $out = [];
+        foreach (explode("\n", $content) as $line) {
+            if (preg_match(self::LINE, rtrim($line, "\r"), $m) === 1) {
+                $out[] = ['key' => $m[1], 'value' => $m[2], 'masked' => $m[2] === self::MASKED];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * A value as typed in the panel, written so that Laravel reads it back unchanged: plain when
+     * it is made of safe characters, otherwise single-quoted (literal), or double-quoted with
+     * escapes when it contains a single quote.
+     */
+    public static function quote(string $value): string
+    {
+        if (preg_match('~^[A-Za-z0-9_./:@+,-]*$~', $value) === 1) {
+            return $value;
+        }
+        if (! str_contains($value, "'")) {
+            return "'{$value}'";
+        }
+
+        return '"'.strtr($value, ['\\' => '\\\\', '"' => '\\"', '$' => '\\$']).'"';
+    }
+
+    /**
+     * Remove a variable's line(s).
+     */
+    public static function remove(string $content, string $key): string
+    {
+        $lines = array_values(array_filter(
+            $content === '' ? [] : explode("\n", rtrim($content, "\n")),
+            fn (string $line): bool => ! (preg_match(self::LINE, $line, $m) === 1 && $m[1] === $key),
+        ));
+
+        return $lines === [] ? '' : implode("\n", $lines)."\n";
+    }
+
+    /**
      * Set each variable: the existing line is replaced in place, a new one is appended.
      *
      * @param  array<string, string>  $vars

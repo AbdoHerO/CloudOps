@@ -42,13 +42,15 @@ final class ApplicationController
     public function create(Agent $agent): View
     {
         $capacity = null;
+        $zones = [];
         try {
             $capacity = $agent->capacity();
+            $zones = $agent->tlsStatus()['zones'];
         } catch (AgentException) {
-            // The form works without it; the agent refuses beyond its limits anyway.
+            // The form works without them; the agent refuses beyond its limits anyway.
         }
 
-        return view('applications.create', ['capacity' => $capacity]);
+        return view('applications.create', ['capacity' => $capacity, 'zones' => $zones]);
     }
 
     public function store(Request $request, Provisioner $provisioner): RedirectResponse

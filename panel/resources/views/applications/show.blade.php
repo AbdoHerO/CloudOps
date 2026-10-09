@@ -6,81 +6,163 @@
 @php
     $primary = $application->primaryHostname();
     $workerCount = (int) ($record['workers']['count'] ?? 0);
+    $tls = is_array($record['tls'] ?? null) ? $record['tls'] : [];
+    $published = $application->status === 'deployed';
 @endphp
 
-<section class="card">
-    <h2>Status
-        @if ($health)<span @class(['pill', 'good' => $health->healthy, 'bad' => ! $health->healthy])>{{ $health->healthy ? 'healthy' : 'unhealthy' }}</span>@endif
-    </h2>
-    @if ($health && ! $health->healthy)
-        <p class="bad">Last check {{ $health->checked_at->diffForHumans() }}: {{ $health->detail }}</p>
-    @endif
-    <dl>
-        <dt>Primary domain</dt><dd>@if ($primary)<a class="mono" href="http://{{ $primary }}/" rel="noreferrer">{{ $primary }}</a> <span class="muted">(HTTP until HTTPS is set up)</span>@else — @endif</dd>
-        <dt>Live release</dt><dd class="mono">{{ $currentRelease ?? 'none yet' }}</dd>
-        <dt>Last deployment</dt><dd>
-            @if ($lastDeployment)
-                <a href="{{ route('deployments.show', $lastDeployment) }}">#{{ $lastDeployment->id }}</a>
-                <span @class(['pill', 'good' => $lastDeployment->status === 'successful', 'bad' => in_array($lastDeployment->status, ['failed', 'rolled_back'], true), 'wait' => in_array($lastDeployment->status, ['pending', 'running'], true)])>{{ $lastDeployment->status }}</span>
-                <span class="muted">{{ $lastDeployment->trigger }} by {{ $lastDeployment->requested_by }}, {{ $lastDeployment->created_at?->diffForHumans() }}</span>
-            @else <span class="muted">none</span> @endif
-        </dd>
-        <dt>Source</dt><dd><span class="mono">{{ $application->repository_url }}</span> · branch <span class="mono">{{ $application->repository_branch }}</span></dd>
-        <dt>Database</dt><dd>@if ($record['database'] ?? null)<span class="mono">{{ $record['database']['name'] }}</span>@else<span class="muted">none</span>@endif</dd>
-        @if ($application->type === 'laravel')
-            <dt>Workers</dt><dd>{{ $workerCount }} queue worker(s) · scheduler {{ ($record['scheduler'] ?? false) ? 'on' : 'off' }}
-                @if ($application->initial_workers || $application->initial_scheduler)<span class="muted">(chosen at creation: they start after the first successful deployment)</span>@endif</dd>
-        @endif
-    </dl>
-</section>
+<div class="stats">
+    <div class="stat">
+        <div class="stat-label"><x-icon name="activity" :size="15" /> Health</div>
+        <div class="mt-2">
+            @if ($health)
+                <x-badge :tone="$health->healthy ? 'ok' : 'bad'">{{ $health->healthy ? 'Healthy' : 'Not responding correctly' }}</x-badge>
+                <div class="stat-note mt-2">checked {{ $health->checked_at->diffForHumans() }}</div>
+            @else
+                <x-badge>Not checked yet</x-badge>
+                <div class="stat-note mt-2">checked every 5 minutes once published</div>
+            @endif
+        </div>
+    </div>
+    <div class="stat">
+        <div class="stat-label"><x-icon name="lock" :size="15" /> HTTPS</div>
+        <div class="mt-2">
+            @if ($primary && isset($tls[$primary]))
+                <x-badge tone="ok">Secure</x-badge><div class="stat-note mt-2">until {{ substr((string) $tls[$primary]['not_after'], 0, 10) }}, renewed automatically</div>
+            @else
+                <x-badge tone="warn">Not secured</x-badge><div class="stat-note mt-2"><a href="{{ route('domains.index', $application) }}">Domains</a> shows how</div>
+            @endif
+        </div>
+    </div>
+    <div class="stat">
+        <div class="stat-label"><x-icon name="rocket" :size="15" /> Live version</div>
+        <div class="mt-2 text-[15px] font-semibold">{{ $currentRelease ? (\App\Support\Release::time($currentRelease)?->diffForHumans() ?? $currentRelease) : 'Not published yet' }}</div>
+        <div class="stat-note mono">{{ $currentRelease ?? '—' }}</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label"><x-icon name="database" :size="15" /> Database</div>
+        <div class="mt-2">
+            @if ($record['database'] ?? null)
+                <x-badge tone="ok">Connected</x-badge><div class="stat-note mono mt-2">{{ $record['database']['name'] }}</div>
+            @else
+                <x-badge>None</x-badge><div class="stat-note mt-2"><a href="{{ route('databases.show', $application) }}">Create one</a></div>
+            @endif
+        </div>
+    </div>
+</div>
 
-<section class="card">
-    <h2>Actions</h2>
-    <div class="actions">
-        <form method="POST" action="{{ route('deployments.store', $application) }}" class="inline">
+@if ($health && ! $health->healthy)
+    <x-alert tone="bad" class="section" title="Your website is not responding correctly.">The last check, {{ $health->checked_at->diffForHumans() }}, said: {{ $health->detail }}. <a href="{{ route('logs.show', $application) }}">Open the logs</a> to see why.</x-alert>
+@endif
+
+@unless ($published)
+    <div class="section card">
+        <div class="card-head"><h2>Publish your website</h2><span class="text-xs muted">3 steps</span></div>
+        <ol class="card-pad grid gap-5">
+            <li class="flex gap-4">
+                <span class="grid h-7 w-7 flex-none place-items-center rounded-full bg-brand-soft text-[13px] font-semibold text-brand">1</span>
+                <div class="min-w-0 flex-1">
+                    <div class="font-medium">Give CloudOps read access to your repository</div>
+                    <p class="mt-1 soft">In your Git provider, add this key as a <strong>read-only deploy key</strong> (GitHub: repository → Settings → Deploy keys → Add). It lets this server download your code and nothing else.</p>
+                    @if ($deployKey)
+                        <div class="mt-3 flex items-start gap-2">
+                            <pre class="code-block mono min-w-0 flex-1" id="deploy-key">{{ $deployKey['public_key'] }}</pre>
+                            <button type="button" class="btn btn-secondary btn-sm" data-copy-from="#deploy-key" aria-label="Copy the deploy key"><x-icon name="copy" :size="14" /> Copy</button>
+                        </div>
+                    @endif
+                    <p class="mt-2 text-xs muted">A public repository over https:// needs no key.</p>
+                </div>
+            </li>
+            <li class="flex gap-4">
+                <span class="grid h-7 w-7 flex-none place-items-center rounded-full bg-brand-soft text-[13px] font-semibold text-brand">2</span>
+                <div class="min-w-0 flex-1">
+                    <div class="font-medium">Point your domain to this server</div>
+                    <p class="mt-1 soft">The <a href="{{ route('domains.index', $application) }}">Domains</a> page shows the DNS record to create and checks it for you.</p>
+                </div>
+            </li>
+            <li class="flex gap-4">
+                <span class="grid h-7 w-7 flex-none place-items-center rounded-full bg-brand-soft text-[13px] font-semibold text-brand">3</span>
+                <div class="min-w-0 flex-1">
+                    <div class="font-medium">Deploy</div>
+                    <p class="mt-1 soft">CloudOps downloads branch <span class="mono">{{ $application->repository_branch }}</span>, installs it, checks it works, and only then puts it online.</p>
+                    <form method="POST" action="{{ route('deployments.store', $application) }}" class="mt-3">
+                        @csrf
+                        <button type="submit" class="btn btn-primary" data-loading="Starting…"><x-icon name="rocket" :size="16" /> Deploy now</button>
+                    </form>
+                </div>
+            </li>
+        </ol>
+    </div>
+@endunless
+
+<div class="section grid gap-5 lg:grid-cols-3">
+    <div class="card lg:col-span-2">
+        <div class="card-head"><h2>Deploy a new version</h2></div>
+        <form method="POST" action="{{ route('deployments.store', $application) }}" class="card-pad grid gap-4">
             @csrf
-            <label class="check"><input type="checkbox" name="migrate" value="1"> run migrations</label>
-            <label class="check"><input type="checkbox" name="skip_assets" value="1"> skip the npm build</label>
-            <button type="submit">Deploy now</button>
+            <p class="soft">Builds branch <span class="mono">{{ $application->repository_branch }}</span> of <span class="mono break-all">{{ $application->repository_url }}</span> beside the live version and switches only when it answers correctly. If it fails after the switch, the previous version comes back automatically.</p>
+            <div class="flex flex-wrap gap-x-6 gap-y-3">
+                <label class="check"><input type="checkbox" name="migrate" value="1"> <span>Update the database structure <span class="block text-xs muted">runs the application's migrations; never undone automatically</span></span></label>
+                <label class="check"><input type="checkbox" name="skip_assets" value="1"> <span>Skip the front-end build <span class="block text-xs muted">faster when only PHP changed</span></span></label>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="submit" class="btn btn-primary" data-loading="Starting…"><x-icon name="rocket" :size="16" /> Deploy now</button>
+                @if ($previousRelease)
+                    <button type="submit" form="rollback-form" class="btn btn-secondary"><x-icon name="rotate-ccw" :size="16" /> Roll back to the previous version</button>
+                @endif
+                @if ($application->type === 'laravel' && $workerCount > 0)
+                    <button type="submit" form="restart-workers-form" class="btn btn-ghost"><x-icon name="refresh-cw" :size="16" /> Restart workers</button>
+                @endif
+            </div>
         </form>
         @if ($previousRelease)
-            <form method="POST" action="{{ route('deployments.revert', $application) }}">
+            <form id="rollback-form" method="POST" action="{{ route('deployments.revert', $application) }}" data-confirm="The website switches back to the version deployed before ({{ $previousRelease }}). Nothing is rebuilt and the database is not changed." data-confirm-title="Roll back to the previous version?" data-confirm-label="Roll back">
                 @csrf
                 <input type="hidden" name="release" value="{{ $previousRelease }}">
-                <button type="submit" class="secondary" title="Points the site back at {{ $previousRelease }}; nothing is rebuilt, migrations are not reversed">Roll back to {{ $previousRelease }}</button>
             </form>
         @endif
         @if ($application->type === 'laravel' && $workerCount > 0)
-            <form method="POST" action="{{ route('workers.restart', $application) }}">
-                @csrf
-                <button type="submit" class="secondary">Restart workers</button>
-            </form>
+            <form id="restart-workers-form" method="POST" action="{{ route('workers.restart', $application) }}">@csrf</form>
         @endif
-        <a class="button secondary small" href="{{ route('environment.edit', $application) }}">Edit environment</a>
-        <a class="button secondary small" href="{{ route('databases.show', $application) }}">Database</a>
-        <a class="button secondary small" href="{{ route('domains.index', $application) }}">Domains</a>
-        <a class="button secondary small" href="{{ route('logs.show', $application) }}">Logs</a>
-        <a class="button secondary small" href="{{ route('backups.index', $application) }}">Backups</a>
-        <a class="button secondary small" href="{{ route('settings.edit', $application) }}">Settings</a>
     </div>
-</section>
 
-<section class="card">
-    <h2>Deploy key and webhook</h2>
-    <dl>
-        <dt>Deploy key</dt><dd>
+    <div class="card">
+        <div class="card-head"><h2>Latest deployment</h2></div>
+        <div class="card-pad">
+            @if ($lastDeployment)
+                <div class="flex items-center justify-between gap-3">
+                    <a href="{{ route('deployments.show', $lastDeployment) }}" class="font-medium">#{{ $lastDeployment->id }}</a>
+                    <x-status :value="$lastDeployment->status" />
+                </div>
+                <dl class="kv mt-4 text-[13px]">
+                    <dt>Started</dt><dd>{{ $lastDeployment->created_at?->diffForHumans() }}</dd>
+                    <dt>By</dt><dd>{{ $lastDeployment->actorLabel() }}</dd>
+                    <dt>Duration</dt><dd>{{ $lastDeployment->duration() ?? '—' }}</dd>
+                </dl>
+                <a class="btn btn-ghost btn-sm mt-4" href="{{ route('deployments.index', $application) }}">All deployments <x-icon name="arrow-right" :size="14" /></a>
+            @else
+                <p class="soft">No deployment yet.</p>
+            @endif
+        </div>
+    </div>
+</div>
+
+<details class="section card">
+    <summary class="card-head cursor-pointer list-none"><h2>Connection details</h2><span class="flex items-center gap-2 text-xs muted">Deploy key, webhook, system user <x-icon name="chevron-down" :size="15" /></span></summary>
+    <dl class="kv card-pad">
+        <dt>Deploy key</dt>
+        <dd>
             @if ($deployKey)
-                <pre class="wrap">{{ $deployKey['public_key'] }}</pre>
-                <span class="muted">{{ $deployKey['fingerprint'] }} — add it to the repository as a <strong>read-only</strong> deploy key. The private key never leaves this server.</span>
+                <pre class="code-block mono">{{ $deployKey['public_key'] }}</pre>
+                <div class="mt-1 text-xs muted">{{ $deployKey['fingerprint'] }} · read-only access to the repository; the private half never leaves the server</div>
             @else — @endif
         </dd>
-        <dt>Push webhook</dt><dd>
-            <span class="mono">{{ $webhookBase }}/hooks/github/{{ $application->slug }}</span> (GitHub) ·
-            <span class="mono">{{ $webhookBase }}/hooks/gitlab/{{ $application->slug }}</span> (GitLab)<br>
-            <span class="muted">The secret is shown on the server only: <span class="mono">php artisan cloudops:app:webhook {{ $application->slug }}</span>.
-            Webhook deployments run migrations: {{ $application->migrate_on_deploy ? 'yes' : 'no' }}.</span>
+        <dt>Push webhook</dt>
+        <dd>
+            <div class="mono text-[13px]">{{ $webhookBase }}/hooks/github/{{ $application->slug }}</div>
+            <div class="mono text-[13px]">{{ $webhookBase }}/hooks/gitlab/{{ $application->slug }}</div>
+            <div class="mt-1 text-xs muted">Deploys automatically on push. The secret is shown on the server only (<span class="mono">php artisan cloudops:app:webhook {{ $application->slug }}</span>). Webhook deployments update the database structure: {{ $application->migrate_on_deploy ? 'yes' : 'no' }}.</div>
         </dd>
-        <dt>Linux user</dt><dd class="mono">co-{{ $application->slug }}</dd>
+        <dt>System user</dt><dd class="mono">co-{{ $application->slug }}</dd>
     </dl>
-</section>
+</details>
 @endsection

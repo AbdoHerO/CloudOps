@@ -1,85 +1,200 @@
 @extends('layouts.app')
-@section('title', 'New application')
+@section('title', 'New website')
+@section('crumbs')
+    <a href="{{ route('applications.index') }}" class="soft hover:text-ink">Websites</a> <span class="muted">/</span> <span class="text-ink">New website</span>
+@endsection
 @section('content')
-<h1>New application</h1>
-@if ($capacity && $capacity['applications']['count'] >= $capacity['applications']['limit'])
-    <p class="bad">This server is configured for {{ $capacity['applications']['limit'] }} applications and has {{ $capacity['applications']['count'] }}: the agent refuses another (max_applications).</p>
+@php
+    $steps = [
+        'website' => ['Website', ['name', 'slug', 'type', 'php_version']],
+        'source' => ['Source code', ['repository_url', 'branch']],
+        'domain' => ['Domain', ['primary_domain', 'additional_domains']],
+        'options' => ['Options', ['database', 'migrate_on_deploy', 'workers', 'scheduler', 'document_root', 'health_path', 'environment']],
+        'review' => ['Review', []],
+    ];
+    $start = 0;
+    foreach (array_values($steps) as $i => [, $fields]) {
+        if (collect($fields)->contains(fn ($f) => $errors->has($f))) {
+            $start = $i;
+            break;
+        }
+    }
+    $full = $capacity && $capacity['applications']['count'] >= $capacity['applications']['limit'];
+@endphp
+
+<x-page-head title="New website" subtitle="Answer a few questions; CloudOps prepares everything on the server. You publish the website right after." />
+
+@if ($full)
+    <x-alert tone="warn" class="mb-5" title="This server is full.">It is set up for {{ $capacity['applications']['limit'] }} websites and already has {{ $capacity['applications']['count'] }}: a new one would be refused.</x-alert>
 @endif
-<section class="card narrow">
-    <form method="POST" action="{{ route('applications.store') }}">
-        @csrf
-        <label for="name">Name</label>
-        <input id="name" name="name" value="{{ old('name') }}" maxlength="80" placeholder="Shop">
 
-        <label for="slug">Slug</label>
-        <input id="slug" name="slug" value="{{ old('slug') }}" required pattern="[a-z][a-z0-9-]{1,24}[a-z0-9]" placeholder="shop">
-        <p class="muted">Lower-case letters, digits and dashes, 3–26 characters. It names the Linux user (co-shop), the directory, the PHP-FPM pool and the database (co_shop). It cannot be changed.</p>
+<form method="POST" action="{{ route('applications.store') }}" class="mx-auto max-w-3xl" data-wizard data-wizard-start="{{ $start }}" novalidate>
+    @csrf
+    <nav class="wizard-nav wizard-only" aria-label="Steps">
+        @foreach (array_values($steps) as $i => [$label])
+            <button type="button" data-wizard-go="{{ $i }}"><span class="wizard-num">{{ $i + 1 }}</span>{{ $label }}</button>
+        @endforeach
+    </nav>
 
-        <label for="type">Type</label>
-        <select id="type" name="type">
-            <option value="laravel" @selected(old('type', 'laravel') === 'laravel')>Laravel</option>
-            <option value="php" @selected(old('type') === 'php')>Plain PHP</option>
-        </select>
+    {{-- 1. Website --}}
+    <section class="card" data-wizard-step>
+        <div class="card-head"><div><h2>Your website</h2><p class="mt-1 text-[13px] soft">What is it called, and what is it built with?</p></div></div>
+        <div class="card-pad grid gap-5">
+            <div class="form-grid">
+                <div class="field">
+                    <label class="label" for="name">Name</label>
+                    <input class="input" id="name" name="name" value="{{ old('name') }}" maxlength="80" placeholder="My shop" data-slug-source="#slug" autofocus>
+                    <span class="help">Shown in the panel.</span>
+                </div>
+                <div class="field">
+                    <label class="label" for="slug">Identifier</label>
+                    <input @class(['input mono', 'input-error' => $errors->has('slug')]) id="slug" name="slug" value="{{ old('slug') }}" required pattern="[a-z][a-z0-9\-]{1,24}[a-z0-9]" maxlength="26" placeholder="my-shop" data-summary-source>
+                    <span class="help">Lower-case letters, digits and dashes (3 to 26). Used on the server; it cannot be changed later.</span>
+                </div>
+            </div>
+            <fieldset class="grid gap-2">
+                <legend class="label mb-2">Built with</legend>
+                <div class="choices">
+                    <label class="choice">
+                        <input type="radio" name="type" value="laravel" @checked(old('type', 'laravel') === 'laravel') data-summary-source data-summary-label="Laravel">
+                        <span class="choice-icon"><x-icon name="layers" :size="18" /></span>
+                        <span><strong>Laravel</strong><span class="choice-text">Composer, front-end build, migrations, queues and scheduler handled for you.</span></span>
+                    </label>
+                    <label class="choice">
+                        <input type="radio" name="type" value="php" @checked(old('type') === 'php') data-summary-source data-summary-label="Plain PHP">
+                        <span class="choice-icon"><x-icon name="file-code" :size="18" /></span>
+                        <span><strong>Plain PHP</strong><span class="choice-text">Any PHP website: files served as they are, Composer if present.</span></span>
+                    </label>
+                </div>
+            </fieldset>
+            <div class="field max-w-[200px]">
+                <label class="label" for="php_version">PHP version</label>
+                <select class="select" id="php_version" name="php_version"><option value="8.3">PHP 8.3</option></select>
+            </div>
+        </div>
+        @include('applications._wizard-foot', ['first' => true])
+    </section>
 
-        <label for="php_version">PHP</label>
-        <select id="php_version" name="php_version"><option value="8.3">8.3</option></select>
+    {{-- 2. Source --}}
+    <section class="card section" data-wizard-step>
+        <div class="card-head"><div><h2>Source code</h2><p class="mt-1 text-[13px] soft">Where CloudOps gets the website's code from at each deployment.</p></div></div>
+        <div class="card-pad grid gap-5">
+            <div class="choices">
+                <label class="choice">
+                    <input type="radio" name="source" value="git" checked>
+                    <span class="choice-icon"><x-icon name="git-branch" :size="18" /></span>
+                    <span><strong>Git repository</strong><span class="choice-text">GitHub, GitLab or any Git host. Deploys again with one click or on every push.</span></span>
+                </label>
+            </div>
+            <div class="field">
+                <label class="label" for="repository_url">Repository address</label>
+                <input @class(['input mono', 'input-error' => $errors->has('repository_url')]) id="repository_url" name="repository_url" value="{{ old('repository_url') }}" required maxlength="300" placeholder="git@github.com:you/shop.git" data-summary-source>
+                <span class="help">For a private repository use the SSH address (<span class="mono">git@github.com:owner/repo.git</span>): CloudOps shows you a read-only key to add on GitHub after creation. A public one can use <span class="mono">https://</span>. Never an address containing a password or token.</span>
+            </div>
+            <div class="field max-w-xs">
+                <label class="label" for="branch">Branch</label>
+                <input class="input mono" id="branch" name="branch" value="{{ old('branch', 'main') }}" required maxlength="100" data-summary-source>
+            </div>
+        </div>
+        @include('applications._wizard-foot')
+    </section>
 
-        <fieldset>
-            <legend>Source</legend>
-            <label for="repository_url">Git repository</label>
-            <input id="repository_url" name="repository_url" value="{{ old('repository_url') }}" required maxlength="300" placeholder="git@github.com:you/shop.git">
-            <p class="muted">SSH (git@github.com:owner/repo.git, with the deploy key shown after creation) or HTTPS for a public repository. Never a URL with a password or token in it.</p>
-            <label for="branch">Branch</label>
-            <input id="branch" name="branch" value="{{ old('branch', 'main') }}" required maxlength="100">
-        </fieldset>
+    {{-- 3. Domain --}}
+    <section class="card section" data-wizard-step>
+        <div class="card-head"><div><h2>Domain</h2><p class="mt-1 text-[13px] soft">The address visitors type to reach the website.</p></div></div>
+        <div class="card-pad grid gap-5">
+            <div class="field">
+                <label class="label" for="primary_domain">Main domain</label>
+                <input @class(['input', 'input-error' => $errors->has('primary_domain')]) id="primary_domain" name="primary_domain" value="{{ old('primary_domain') }}" required maxlength="253" placeholder="{{ $zones !== [] ? 'shop.'.$zones[0] : 'shop.example.com' }}" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]*[a-z0-9])?)+" data-summary-source autocapitalize="off" spellcheck="false">
+                @if ($zones !== [])
+                    <div class="mt-1 flex flex-wrap items-center gap-2 text-[13px] soft">
+                        <span>Suggestions:</span>
+                        @foreach ($zones as $zone)
+                            <button type="button" class="chip hover:text-ink" data-fill="#primary_domain" data-fill-template="{slug}.{{ $zone }}"><x-icon name="sparkles" :size="13" /> <span data-fill-preview>{{ old('slug') ?: 'my-site' }}</span>.{{ $zone }}</button>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+            @if ($zones !== [])
+                <x-alert tone="ok" title="Automatic HTTPS.">Any address under {{ implode(', ', $zones) }} gets a certificate as soon as the website is created, renewed by itself.</x-alert>
+            @endif
+            <div class="field">
+                <label class="label" for="additional_domains">Other domains <span class="font-normal muted">(optional)</span></label>
+                <input class="input" id="additional_domains" name="additional_domains" value="{{ old('additional_domains') }}" placeholder="www.shop.example.com" data-summary-source autocapitalize="off" spellcheck="false">
+                <span class="help">Separated by spaces or commas, up to 10 in all. A domain already used on this server is refused.</span>
+            </div>
+            <p class="flex gap-2 text-[13px] soft"><x-icon name="info" :size="15" class="mt-0.5 flex-none" /> Each domain needs a DNS record pointing to this server. The website's Domains page shows exactly what to add and checks it for you.</p>
+        </div>
+        @include('applications._wizard-foot')
+    </section>
 
-        <fieldset>
-            <legend>Domains</legend>
-            <label for="primary_domain">Primary domain</label>
-            <input id="primary_domain" name="primary_domain" value="{{ old('primary_domain') }}" required maxlength="253" placeholder="shop.example.com">
-            <label for="additional_domains">Additional domains</label>
-            <input id="additional_domains" name="additional_domains" value="{{ old('additional_domains') }}" placeholder="www.shop.example.com">
-            <p class="muted">Separated by spaces or commas; 10 in all. A domain already served on this server (by CloudForge or anything else) is refused. Each needs an A record pointing at this server (Domains page).</p>
-        </fieldset>
+    {{-- 4. Options --}}
+    <section class="card section" data-wizard-step>
+        <div class="card-head"><div><h2>Options</h2><p class="mt-1 text-[13px] soft">The defaults suit most websites. Everything can be changed later.</p></div></div>
+        <div class="card-pad grid gap-5">
+            <label class="check"><input type="checkbox" name="database" value="1" @checked(old('database', old('_token') === null)) data-summary-source data-summary-label="Yes"> <span><strong class="font-medium">Create a MySQL database</strong><br><span class="text-[13px] soft">Its own user and password, written into the website's settings automatically.</span></span></label>
+            <div class="grid gap-4 rounded-xl border border-line p-4" data-show-for-type="laravel">
+                <div class="flex flex-wrap items-center gap-4">
+                    <div class="field">
+                        <label class="label" for="workers">Background workers</label>
+                        <select class="select w-40" id="workers" name="workers" data-summary-source>
+                            @foreach (range(0, 4) as $n)
+                                <option value="{{ $n }}" @selected((int) old('workers', 0) === $n)>{{ $n === 0 ? 'None' : $n }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <label class="check mt-5"><input type="checkbox" name="scheduler" value="1" @checked(old('scheduler')) data-summary-source data-summary-label="On"> <span>Run the scheduler every minute</span></label>
+                </div>
+                <span class="help">For Laravel queues and scheduled tasks. They start after the first successful deployment.</span>
+                <label class="check"><input type="checkbox" name="migrate_on_deploy" value="1" @checked(old('migrate_on_deploy'))> <span>Update the database structure on automatic deployments (from Git pushes)</span></label>
+            </div>
+            <details class="rounded-xl border border-line" @if ($errors->hasAny(['document_root', 'health_path', 'environment'])) open @endif>
+                <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-3 font-medium">Advanced settings <x-icon name="chevron-down" :size="15" class="muted" /></summary>
+                <div class="grid gap-4 border-t border-line p-4">
+                    <div class="form-grid">
+                        <div class="field">
+                            <label class="label" for="document_root">Public folder</label>
+                            <select class="select" id="document_root" name="document_root">
+                                <option value="" @selected(old('document_root', '') === '')>Automatic (public/ for Laravel)</option>
+                                <option value="public" @selected(old('document_root') === 'public')>public/</option>
+                                <option value="." @selected(old('document_root') === '.')>The repository root</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="health_path">Health check page</label>
+                            <input class="input mono" id="health_path" name="health_path" value="{{ old('health_path') }}" maxlength="200" placeholder="/up for Laravel, / for PHP">
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="environment">Extra settings (.env)</label>
+                        <textarea class="textarea code min-h-[120px]" id="environment" name="environment" spellcheck="false" autocomplete="off" placeholder="MAIL_MAILER=smtp&#10;MAIL_HOST=smtp.example.com">{{ old('environment') }}</textarea>
+                        <span class="help">One <span class="mono">NAME=value</span> per line. CloudOps already sets the essentials (production mode, debug off, the website address and a secure application key).</span>
+                    </div>
+                </div>
+            </details>
+        </div>
+        @include('applications._wizard-foot')
+    </section>
 
-        <fieldset>
-            <legend>Web</legend>
-            <label for="document_root">Document root</label>
-            <select id="document_root" name="document_root">
-                <option value="" @selected(old('document_root', '') === '')>Default (public/ for Laravel, the repository root for PHP)</option>
-                <option value="public" @selected(old('document_root') === 'public')>public/</option>
-                <option value="." @selected(old('document_root') === '.')>repository root</option>
-            </select>
-            <label for="health_path">Health check path</label>
-            <input id="health_path" name="health_path" value="{{ old('health_path') }}" maxlength="200" placeholder="/up for Laravel, / for PHP">
-        </fieldset>
-
-        <fieldset>
-            <legend>Database and deployment</legend>
-            <label class="check"><input type="checkbox" name="database" value="1" @checked(old('database'))> create a MySQL database (co_&lt;slug&gt;, its own user, written into the .env)</label>
-            <label class="check"><input type="checkbox" name="migrate_on_deploy" value="1" @checked(old('migrate_on_deploy'))> webhook deployments run migrations</label>
-        </fieldset>
-
-        <fieldset>
-            <legend>Laravel processes</legend>
-            <label for="workers">Queue workers</label>
-            <select id="workers" name="workers">
-                @foreach (range(0, 4) as $n)
-                    <option value="{{ $n }}" @selected((int) old('workers', 0) === $n)>{{ $n }}</option>
-                @endforeach
-            </select>
-            <label class="check spaced"><input type="checkbox" name="scheduler" value="1" @checked(old('scheduler'))> run the scheduler every minute</label>
-            <p class="muted">Both start after the first successful deployment (they need a live release). Ignored for plain PHP.</p>
-        </fieldset>
-
-        <fieldset>
-            <legend>Environment</legend>
-            <label for="environment">Extra .env lines</label>
-            <textarea id="environment" name="environment" class="short" spellcheck="false" autocomplete="off" placeholder="MAIL_MAILER=smtp&#10;MAIL_HOST=smtp.example.com">{{ old('environment') }}</textarea>
-            <p class="muted">KEY=VALUE, one per line, added to the .env CloudOps writes (APP_NAME, APP_ENV=production, APP_DEBUG=false, APP_URL, and an APP_KEY generated once). APP_KEY cannot be given. Editable later, masked, on the Environment page.</p>
-        </fieldset>
-
-        <button type="submit">Create</button>
-    </form>
-</section>
+    {{-- 5. Review --}}
+    <section class="card section" data-wizard-step>
+        <div class="card-head"><div><h2>Review and create</h2><p class="mt-1 text-[13px] soft">Nothing is published yet: you deploy the website from its page right after.</p></div></div>
+        <dl class="kv card-pad wizard-only">
+            <dt>Identifier</dt><dd class="mono" data-summary="slug">—</dd>
+            <dt>Built with</dt><dd data-summary="type">—</dd>
+            <dt>Repository</dt><dd><span class="mono" data-summary="repository_url">—</span> <span class="muted">·</span> <span class="mono" data-summary="branch">—</span></dd>
+            <dt>Main domain</dt><dd data-summary="primary_domain">—</dd>
+            <dt>Other domains</dt><dd data-summary="additional_domains" data-summary-empty="None">—</dd>
+            <dt>Database</dt><dd data-summary="database" data-summary-empty="No">—</dd>
+            <dt data-show-for-type="laravel">Workers</dt><dd data-show-for-type="laravel"><span data-summary="workers">0</span> <span class="muted">·</span> scheduler <span data-summary="scheduler" data-summary-empty="off">—</span></dd>
+        </dl>
+        <div class="card-pad pt-0">
+            <x-alert tone="info">Creating takes a few seconds: CloudOps creates the website's own Linux user, folders, PHP pool, web server site and HTTPS certificate, without touching the other websites.</x-alert>
+        </div>
+        <div class="card-foot">
+            <button type="button" class="btn btn-ghost wizard-only" data-wizard-back><x-icon name="arrow-left" :size="16" /> Back</button>
+            <button type="submit" class="btn btn-primary" data-loading="Creating…" @disabled($full)><x-icon name="check" :size="16" /> Create website</button>
+        </div>
+    </section>
+</form>
 @endsection

@@ -29,9 +29,11 @@ final class DashboardController
             $agentError = $e->getMessage();
         }
 
+        $tls = null;
         if ($host !== null) {
             try {
                 $capacity = $agent->capacity();
+                $tls = $agent->tlsStatus();
             } catch (AgentException) {
                 // Shown as unavailable; the server checks above still stand.
             }
@@ -40,9 +42,11 @@ final class DashboardController
         return view('dashboard', [
             'host' => $host,
             'capacity' => $capacity,
+            'tls' => $tls,
             'findings' => $findings,
             'agentError' => $agentError,
-            'applications' => Application::query()->with(['hostnames', 'healthChecks' => fn ($q) => $q->latest('checked_at')->limit(1)])->orderBy('slug')->get(),
+            'applications' => Application::query()->with(['hostnames', 'healthChecks' => fn ($q) => $q->latest('checked_at')->limit(1),
+                'deployments' => fn ($q) => $q->latest('id')->limit(1)])->orderBy('slug')->get(),
             'deployments' => Deployment::query()->with('application')->latest('id')->limit(10)->get(),
         ]);
     }

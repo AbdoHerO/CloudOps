@@ -39,7 +39,7 @@ it('shows a log source and falls back to the Laravel log for an unknown one', fu
         ->answer('logs.read', ['lines' => [], 'truncated' => false]);
 
     $this->get('/applications/shop/logs?source=nginx-access')->assertOk()->assertSee('password *** failed')->assertSee('older lines not shown');
-    $this->get('/applications/shop/logs?source=../../etc/shadow')->assertOk()->assertSee('Empty.');
+    $this->get('/applications/shop/logs?source=../../etc/shadow')->assertOk()->assertSee('Nothing logged yet');
 
     expect($this->agent->calls[0]['params'])->toBe(['slug' => 'shop', 'source' => 'nginx-access', 'lines' => 300])
         ->and($this->agent->calls[1]['params']['source'])->toBe('laravel');

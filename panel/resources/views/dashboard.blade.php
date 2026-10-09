@@ -1,72 +1,129 @@
 @extends('layouts.app')
-@section('title', 'Dashboard')
+@section('title', 'Overview')
+@section('crumbs', 'Overview')
 @section('content')
-<h1>Dashboard</h1>
+@php
+    $gib = fn ($b) => number_format(((int) $b) / 1073741824, 1);
+    $pct = fn ($used, $total) => $total > 0 ? (int) round($used * 100 / $total) : 0;
+    $online = $applications->where('status', 'deployed')->count();
+    $unhealthy = $applications->filter(fn ($a) => ($h = $a->healthChecks->first()) && ! $h->healthy);
+    $attention = collect($capacity['warnings'] ?? [])
+        ->merge($unhealthy->map(fn ($a) => $a->label().' is not answering correctly: '.$a->healthChecks->first()->detail))
+        ->merge($findings ?? [])
+        ->merge(collect($host['checks'] ?? [])->filter(fn ($c) => $c['required'] && $c['status'] !== 'ok')->map(fn ($c) => "Server check {$c['name']}: {$c['detail']}"));
+    $certs = collect($tls['certificates'] ?? []);
+@endphp
+<x-page-head title="Overview" :subtitle="$host ? 'Your hosting server is '.($host['ready'] ? 'ready' : 'not ready').' · Agent '.$host['agent_version'].' · '.ucfirst($host['os']['id']).' '.$host['os']['version_id'] : 'Your hosting server at a glance'">
+    <a class="btn btn-primary" href="{{ route('applications.create') }}"><x-icon name="plus" :size="16" /> New website</a>
+</x-page-head>
 
-<section class="card">
-    <h2>Server</h2>
-    @if ($agentError)
-        <p class="bad">The agent is not reachable: {{ $agentError }}</p>
-    @elseif ($host)
-        <p>
-            Agent {{ $host['agent_version'] }} ·
-            {{ $host['os']['id'] }} {{ $host['os']['version_id'] }} ({{ $host['os']['arch'] }}) ·
-            @if ($host['ready']) <span class="good">ready</span> @else <span class="bad">not ready</span> @endif
-        </p>
-        <table>
-            <thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead>
-            <tbody>
-            @foreach ($host['checks'] as $check)
-                <tr>
-                    <td>{{ $check['name'] }}@if (! $check['required']) <span class="muted">(info)</span>@endif</td>
-                    <td><span @class(['pill', 'good' => $check['status'] === 'ok', 'bad' => $check['status'] !== 'ok' && $check['required']])>{{ $check['status'] }}</span></td>
-                    <td class="muted">{{ $check['detail'] }}</td>
-                </tr>
-            @endforeach
-            </tbody>
-        </table>
-    @endif
-</section>
+@if ($agentError)
+    <x-alert tone="bad" title="The server agent is not reachable.">Hosting actions are unavailable until it answers again. Details: {{ $agentError }}</x-alert>
+@endif
 
-@if ($capacity)
-<section class="card">
-    <h2>Capacity</h2>
-    @foreach ($capacity['warnings'] as $warning)
-        <p class="warn">{{ $warning }}</p>
-    @endforeach
-    <div class="grid">
-        <div class="stat"><span class="muted">Applications</span><strong>{{ $capacity['applications']['count'] }} / {{ $capacity['applications']['limit'] }}</strong></div>
-        <div class="stat"><span class="muted">Queue workers</span><strong>{{ $capacity['workers']['count'] }} / {{ $capacity['workers']['limit'] }}</strong></div>
-        <div class="stat"><span class="muted">Databases</span><strong>{{ $capacity['databases'] }}</strong></div>
-        <div class="stat"><span class="muted">PHP-FPM processes (max)</span><strong>{{ $capacity['php_fpm']['children_total'] }}</strong><span class="muted">{{ $capacity['php_fpm']['children_per_pool'] }} per application, {{ number_format($capacity['php_fpm']['memory_limit_bytes'] / 1073741824, 0) }} GiB cap</span></div>
-        <div class="stat"><span class="muted">Memory available</span><strong>{{ number_format($capacity['memory']['available_bytes'] / 1073741824, 1) }} GiB</strong><span class="muted">of {{ number_format($capacity['memory']['total_bytes'] / 1073741824, 1) }} GiB</span></div>
-        <div class="stat"><span class="muted">Swap used</span><strong>{{ number_format(($capacity['swap']['total_bytes'] - $capacity['swap']['free_bytes']) / 1073741824, 1) }} GiB</strong><span class="muted">of {{ number_format($capacity['swap']['total_bytes'] / 1073741824, 1) }} GiB</span></div>
-        <div class="stat"><span class="muted">Disk free</span><strong>{{ number_format($capacity['disk']['free_bytes'] / 1073741824, 0) }} GiB</strong><span class="muted">of {{ number_format($capacity['disk']['total_bytes'] / 1073741824, 0) }} GiB</span></div>
-        <div class="stat"><span class="muted">Load (1 min)</span><strong>{{ number_format($capacity['load1'], 2) }}</strong><span class="muted">{{ $capacity['cpus'] }} CPU(s)</span></div>
+<div class="stats {{ $agentError ? 'mt-5' : '' }}">
+    <div class="stat">
+        <div class="stat-label"><x-icon name="layers" :size="15" /> Websites</div>
+        <div class="stat-value">{{ $applications->count() }}</div>
+        <div class="stat-note">{{ $online }} online{{ $capacity ? ' · limit '.$capacity['applications']['limit'] : '' }}</div>
     </div>
-</section>
-@endif
-
-@if ($findings !== null)
-<section class="card @if (count($findings) > 0) danger @endif">
-    <h2>Conflict scan</h2>
-    @if (count($findings) === 0)
-        <p class="good">No hostname conflict; the CloudOps include is in place.</p>
-    @else
-        @foreach ($findings as $f)
-            <p class="bad">{{ $f }}</p>
-        @endforeach
+    <div class="stat">
+        <div class="stat-label"><x-icon name="shield-check" :size="15" /> Domains &amp; SSL</div>
+        <div class="stat-value">{{ count($tls['zones'] ?? []) }}</div>
+        <div class="stat-note">
+            @if ($certs->isEmpty()) no certificate yet
+            @else {{ $certs->where('status', 'valid')->count() }} of {{ $certs->count() }} certificate(s) valid
+            @endif
+        </div>
+    </div>
+    @if ($capacity)
+        @php $memUsed = $capacity['memory']['total_bytes'] - $capacity['memory']['available_bytes']; $m = $pct($memUsed, $capacity['memory']['total_bytes']); @endphp
+        <div class="stat">
+            <div class="stat-label"><x-icon name="memory-stick" :size="15" /> Memory in use</div>
+            <div class="stat-value">{{ $m }}%</div>
+            <div class="stat-note">{{ $gib($capacity['memory']['available_bytes']) }} GiB free of {{ $gib($capacity['memory']['total_bytes']) }} GiB</div>
+            <progress @class(['meter', 'meter-warn' => $m >= 80, 'meter-bad' => $m >= 92]) value="{{ min(100, $m) }}" max="100"></progress>
+        </div>
+        @php $diskUsed = $capacity['disk']['total_bytes'] - $capacity['disk']['free_bytes']; $d = $pct($diskUsed, $capacity['disk']['total_bytes']); @endphp
+        <div class="stat">
+            <div class="stat-label"><x-icon name="hard-drive" :size="15" /> Disk in use</div>
+            <div class="stat-value">{{ $d }}%</div>
+            <div class="stat-note">{{ number_format($capacity['disk']['free_bytes'] / 1073741824, 0) }} GiB free of {{ number_format($capacity['disk']['total_bytes'] / 1073741824, 0) }} GiB</div>
+            <progress @class(['meter', 'meter-warn' => $d >= 80, 'meter-bad' => $d >= 92]) value="{{ min(100, $d) }}" max="100"></progress>
+        </div>
     @endif
-</section>
+</div>
+
+<div class="section grid gap-5 lg:grid-cols-3">
+    <div class="card lg:col-span-2">
+        <div class="card-head">
+            <h2>Websites</h2>
+            <a class="btn btn-ghost btn-sm" href="{{ route('applications.index') }}">View all <x-icon name="arrow-right" :size="14" /></a>
+        </div>
+        @include('applications._list', ['applications' => $applications->take(6)])
+    </div>
+
+    <div class="grid content-start gap-5">
+        <div class="card">
+            <div class="card-head"><h2>Needs attention</h2>@if ($attention->isNotEmpty())<x-badge tone="warn">{{ $attention->count() }}</x-badge>@endif</div>
+            <div class="card-pad">
+                @if ($attention->isEmpty())
+                    <div class="flex items-center gap-3 text-[13.5px] soft"><span class="grid h-8 w-8 place-items-center rounded-full bg-[var(--ok-soft)] text-ok"><x-icon name="circle-check" :size="17" /></span> All clear. Nothing needs your attention.</div>
+                @else
+                    <ul class="grid gap-3">
+                        @foreach ($attention as $line)
+                            <li class="flex gap-2.5 text-[13.5px]"><x-icon name="triangle-alert" :size="16" class="mt-0.5 flex-none text-warn" /> <span class="soft">{{ $line }}</span></li>
+                        @endforeach
+                    </ul>
+                @endif
+            </div>
+        </div>
+
+        @if ($capacity)
+            <div class="card">
+                <div class="card-head"><h2>Server resources</h2><span class="text-xs muted">load {{ number_format($capacity['load1'], 2) }} · {{ $capacity['cpus'] }} CPU</span></div>
+                <div class="card-pad grid gap-4">
+                    @foreach ([
+                        ['Websites', $capacity['applications']['count'], $capacity['applications']['limit'], ''],
+                        ['Queue workers', $capacity['workers']['count'], $capacity['workers']['limit'], ''],
+                        ['PHP processes at full load', $capacity['php_fpm']['children_total'], max(1, intdiv((int) $capacity['php_fpm']['memory_limit_bytes'], 64 << 20)), ''],
+                        ['Swap used', $gib($capacity['swap']['total_bytes'] - $capacity['swap']['free_bytes']), $gib($capacity['swap']['total_bytes']), ' GiB'],
+                    ] as [$label, $used, $limit, $unit])
+                        @php $p = $pct((float) $used, (float) $limit); @endphp
+                        <div>
+                            <div class="flex justify-between text-[13px]"><span class="soft">{{ $label }}</span><span class="font-medium">{{ $used }} / {{ $limit }}{{ $unit }}</span></div>
+                            <progress @class(['meter', 'meter-warn' => $p >= 80, 'meter-bad' => $p >= 95]) value="{{ min(100, $p) }}" max="100"></progress>
+                        </div>
+                    @endforeach
+                    <div class="text-xs muted">{{ $capacity['databases'] }} database(s)</div>
+                </div>
+            </div>
+        @endif
+    </div>
+</div>
+
+<div class="section card">
+    <div class="card-head"><h2>Recent deployments</h2></div>
+    @include('deployments._table', ['deployments' => $deployments, 'withApplication' => true, 'compact' => true])
+</div>
+
+@if ($host)
+    <details class="section card">
+        <summary class="card-head cursor-pointer list-none"><h2>Server details</h2><span class="flex items-center gap-2 text-xs muted">{{ count($host['checks']) }} checks <x-icon name="chevron-down" :size="15" /></span></summary>
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead>
+                <tbody>
+                @foreach ($host['checks'] as $check)
+                    <tr>
+                        <td class="font-medium">{{ $check['name'] }}@if (! $check['required']) <span class="muted text-xs">(info)</span>@endif</td>
+                        <td><x-badge :tone="$check['status'] === 'ok' ? 'ok' : ($check['required'] ? 'bad' : 'plain')">{{ $check['status'] }}</x-badge></td>
+                        <td class="soft">{{ $check['detail'] }}</td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+    </details>
 @endif
-
-<section class="card">
-    <h2>Applications <a class="button small" href="{{ route('applications.create') }}">New application</a></h2>
-    @include('applications._table', ['applications' => $applications])
-</section>
-
-<section class="card">
-    <h2>Recent deployments</h2>
-    @include('deployments._table', ['deployments' => $deployments, 'withApplication' => true])
-</section>
 @endsection

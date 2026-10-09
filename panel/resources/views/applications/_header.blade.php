@@ -1,27 +1,57 @@
-{{-- Title and tabs of an application's pages. $tab names the page shown. --}}
-<h1>{{ $application->label() }}
-    @if ($application->name)<span class="muted mono">{{ $application->slug }}</span>@endif
-    <span class="muted">{{ $application->type === 'laravel' ? 'Laravel' : 'PHP' }} · PHP {{ $application->php_version }}</span>
-    <span @class(['pill', 'good' => $application->status === 'deployed', 'wait' => $application->status !== 'deployed'])>{{ $application->status === 'deployed' ? 'deployed' : 'not deployed yet' }}</span>
-</h1>
+{{-- The website workspace: identity, status, the main actions and the section tabs. $tab names
+     the section shown; $record (the agent's record) is optional. --}}
 @php
+    $primary = $application->primaryHostname();
+    $secure = $primary !== null && (isset(($record ?? [])['tls'][$primary]) || isset(($tls ?? [])[$primary]));
     $tabs = array_filter([
-        'overview' => ['Overview', route('applications.show', $application)],
-        'deployments' => ['Deployments', route('deployments.index', $application)],
-        'domains' => ['Domains', route('domains.index', $application)],
-        'environment' => ['Environment', route('environment.edit', $application)],
-        'database' => ['Database', route('databases.show', $application)],
-        'workers' => $application->type === 'laravel' ? ['Workers', route('workers.show', $application)] : null,
-        'logs' => ['Logs', route('logs.show', $application)],
-        'backups' => ['Backups', route('backups.index', $application)],
-        'settings' => ['Settings', route('settings.edit', $application)],
+        'overview' => ['Overview', 'house', route('applications.show', $application)],
+        'deployments' => ['Deployments', 'rocket', route('deployments.index', $application)],
+        'domains' => ['Domains', 'globe', route('domains.index', $application)],
+        'environment' => ['Environment', 'key-round', route('environment.edit', $application)],
+        'database' => ['Database', 'database', route('databases.show', $application)],
+        'workers' => $application->type === 'laravel' ? ['Workers', 'cpu', route('workers.show', $application)] : null,
+        'logs' => ['Logs', 'scroll-text', route('logs.show', $application)],
+        'backups' => ['Backups', 'archive', route('backups.index', $application)],
+        'settings' => ['Settings', 'settings', route('settings.edit', $application)],
     ]);
 @endphp
-<nav class="tabs">
-    @foreach ($tabs as $key => $link)
-        <a href="{{ $link[1] }}" @class(['on' => $tab === $key])>{{ $link[0] }}</a>
+@section('crumbs')
+    <a href="{{ route('applications.index') }}" class="soft hover:text-ink">Websites</a> <span class="muted">/</span> <span class="text-ink">{{ $application->label() }}</span>
+@endsection
+<div class="page-head">
+    <div class="flex min-w-0 items-center gap-4">
+        <span class="grid h-12 w-12 flex-none place-items-center rounded-[13px] bg-brand-soft text-lg font-semibold text-brand">{{ strtoupper(mb_substr($application->label(), 0, 1)) }}</span>
+        <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2.5">
+                <h1 class="page-title truncate">{{ $application->label() }}</h1>
+                <x-status :value="$application->status" />
+            </div>
+            <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] soft">
+                @if ($primary)
+                    <a href="{{ ($secure ? 'https' : 'http') }}://{{ $primary }}/" rel="noreferrer" target="_blank" class="inline-flex items-center gap-1">
+                        <x-icon :name="$secure ? 'lock' : 'globe'" :size="13" />{{ $primary }}<x-icon name="arrow-up-right" :size="13" />
+                    </a>
+                @endif
+                <span>{{ $application->type === 'laravel' ? 'Laravel · ' : '' }}PHP {{ $application->php_version }}</span>
+                @if ($application->name)<span class="mono text-xs muted">{{ $application->slug }}</span>@endif
+            </div>
+        </div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        @if ($primary && $application->status === 'deployed')
+            <a class="btn btn-secondary" href="{{ ($secure ? 'https' : 'http') }}://{{ $primary }}/" rel="noreferrer" target="_blank"><x-icon name="external-link" :size="16" /> Visit</a>
+        @endif
+        <form method="POST" action="{{ route('deployments.store', $application) }}">
+            @csrf
+            <button type="submit" class="btn btn-primary" data-loading="Starting…"><x-icon name="rocket" :size="16" /> Deploy now</button>
+        </form>
+    </div>
+</div>
+<nav class="tabs" aria-label="Website sections">
+    @foreach ($tabs as $key => [$label, $icon, $url])
+        <a class="tab" href="{{ $url }}" @if ($tab === $key) aria-current="page" @endif><x-icon :name="$icon" :size="16" /> {{ $label }}</a>
     @endforeach
 </nav>
 @if (! empty($agentError))
-    <p class="bad">The agent did not answer: {{ $agentError }}</p>
+    <x-alert tone="bad" class="mb-5" title="The server agent did not answer.">Some details are missing on this page. {{ $agentError }}</x-alert>
 @endif

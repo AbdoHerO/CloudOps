@@ -110,7 +110,7 @@ it('creates the owner account in the browser once, for an owner address Access v
     throughAccess($this, 'Owner@Example.com');
 
     $this->get('/login')->assertRedirect('/setup');
-    $this->get('/setup')->assertOk()->assertSee('owner@example.com')->assertSee('at least 16 characters');
+    $this->get('/setup')->assertOk()->assertSee('owner@example.com')->assertSee('At least 16 characters');
     $this->post('/setup', ['name' => 'Abdo', 'password' => 'short', 'password_confirmation' => 'short'])->assertSessionHasErrors('password');
     $this->post('/setup', ['name' => 'Abdo', 'password' => 'correct horse battery staple', 'password_confirmation' => 'correct horse battery staple'])
         ->assertRedirect('/setup/two-factor');
