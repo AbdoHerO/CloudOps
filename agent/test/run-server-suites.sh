@@ -10,8 +10,8 @@
 #   CLOUDOPS_SSH=ubuntu@<server> CLOUDOPS_SSH_KEY=<private key file> [GH=gh] \
 #     agent/test/run-server-suites.sh [suite ...]
 #
-# Suites (default: all, in this order): m1 m2 panel m3 webhook db workers backup auth tls files import
-# acceptance hosting. "hosting" runs run-integration-hosting.sh (its own two applications).
+# Suites (default: all, in this order): m1 m2 panel m3 webhook db workers backup auth tls dns files
+# import acceptance hosting. "hosting" runs run-integration-hosting.sh (its own two applications).
 # =============================================================================================
 set -uo pipefail
 
@@ -22,7 +22,7 @@ REPO=${FIXTURE_REPO:-AbdoHerO/CloudOps}
 HERE=$(cd "$(dirname "$0")" && pwd)
 SSH=(ssh -i "$CLOUDOPS_SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes "$CLOUDOPS_SSH")
 SUITES=("$@")
-((${#SUITES[@]})) || SUITES=(m1 m2 panel m3 webhook db workers backup auth tls files import acceptance hosting)
+((${#SUITES[@]})) || SUITES=(m1 m2 panel m3 webhook db workers backup auth tls dns files import acceptance hosting)
 KEY_ID=""
 FAILED=()
 

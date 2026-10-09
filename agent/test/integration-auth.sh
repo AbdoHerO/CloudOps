@@ -51,8 +51,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The temporary account, exactly as cloudops:owner:create stores it (encrypted secret, hashes).
-artisan tinker --execute='App\Models\User::query()->create(["name" => "integration test", "email" => getenv("IT_EMAIL"), "password" => Illuminate\Support\Facades\Hash::make(getenv("IT_PASS")), "two_factor_secret" => getenv("IT_SECRET"), "two_factor_recovery_codes" => [], "two_factor_confirmed_at" => now()]);' >/dev/null
+# The temporary account, exactly as cloudops:owner:create stores it (encrypted secret, hashes): the
+# server's administrator and the owner of the first hosting account (M10).
+artisan tinker --execute='$u = App\Models\User::query()->create(["name" => "integration test", "email" => getenv("IT_EMAIL"), "password" => Illuminate\Support\Facades\Hash::make(getenv("IT_PASS")), "two_factor_secret" => getenv("IT_SECRET"), "two_factor_recovery_codes" => [], "two_factor_confirmed_at" => now(), "is_admin" => true]); App\Models\HostingAccount::main()->users()->attach($u->id, ["role" => "owner"]);' >/dev/null
 
 echo "== Guests =="
 check "/ redirects to /login" bash -c "[[ \$(curl -s -o /dev/null -w '%{redirect_url}' $PANEL/) == $PANEL/login ]]"
@@ -147,6 +148,15 @@ done
 check "the scheduler ran the health checks by itself (within 6 minutes)" test "$(sql "SELECT COUNT(*) FROM health_checks")" -gt "$HC0"
 check "  ... and $SLUG is healthy" test "$(sql "SELECT h.healthy FROM health_checks h JOIN applications a ON a.id=h.application_id WHERE a.slug='$SLUG' ORDER BY h.id DESC LIMIT 1")" = 1
 check "the dashboard shows the health" bash -c "curl -s -b '$JAR' '$PANEL/' | grep -q 'Healthy'"
+
+echo "== Hosting platform pages (M4, M9, M10) =="
+check "Domains & SSL lists abdocloud.com" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/domains' -w '%{http_code}' $PANEL/domains) == 200 ]] && grep -q 'abdocloud.com' '$WORK/domains'"
+check "abdocloud.com: on Cloudflare and secured (live checks)" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/domain' -w '%{http_code}' $PANEL/domains/abdocloud.com) == 200 ]] && grep -q 'uses Cloudflare' '$WORK/domain' && grep -q 'renews by itself' '$WORK/domain'"
+check "  ... the domain is recorded as on Cloudflare with HTTPS active" test "$(sql "SELECT CONCAT(nameserver_status, '/', ssl_status) FROM domains WHERE name='abdocloud.com'")" = cloudflare/active
+check "  ... the page carries no credential" bash -c "! grep -qi 'bearer' '$WORK/domain'"
+check "the audit log shows this sign-in in plain words" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/audit' -w '%{http_code}' $PANEL/activity/log) == 200 ]] && grep -q 'Signed in' '$WORK/audit'"
+check "the Accounts page shows the first hosting account" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/accounts' -w '%{http_code}' $PANEL/accounts) == 200 ]] && grep -q 'Main' '$WORK/accounts'"
+check "$SLUG belongs to the first hosting account" test "$(sql "SELECT h.name FROM applications a JOIN hosting_accounts h ON h.id=a.hosting_account_id WHERE a.slug='$SLUG'")" = Main
 
 echo "== Sign-out and replay =="
 get / >/dev/null
