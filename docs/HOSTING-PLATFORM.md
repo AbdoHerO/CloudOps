@@ -106,8 +106,9 @@ A website's code comes from a **Git repository** (`source: git`) or from **uploa
 release through the files helper, as the website user. It uses the internal operation `publish`,
 which is never offered in the catalogue: symlinks, special and protected files are left out.
 Everything after it is the unchanged pipeline: shared `.env` and storage, Composer, npm,
-migrations, the health check before the switch, the atomic switch, and rollback. A static website
-deploys as a PHP website: no FastCGI check before the switch, and Nginx serves `index.html`.
+migrations, the health check before the switch, the atomic switch, and rollback. A ZIP of HTML
+files is offered as a **static website** (since agent 0.16.0): Nginx serves its files and nothing
+reaches PHP (it has no PHP pool). Choosing PHP for it still works, as before 0.16.0.
 
 **After the first deployment:**
 
@@ -118,6 +119,18 @@ deploys as a PHP website: no FastCGI check before the switch, and Nginx serves `
 **Tests.** `tests/Feature/ImportTest.php` (panel), and `agent/test/integration-import.sh` (suite
 `import`, 25 checks on the server): PHP, static and `laravel/laravel` websites from ZIPs, with
 publish, Composer as the website user, migrations, `/up` 200, an edit, a republish and a rollback.
+
+## Website types
+
+| Type | Served by | From |
+|---|---|---|
+| Laravel | PHP-FPM (its own pool), with Composer, front-end build, migrations, queue workers, scheduler | Git or ZIP |
+| Plain PHP | PHP-FPM (its own pool); Composer when present | Git or ZIP |
+| Static site | Nginx only: HTML, or React, Vue, Vite and Next.js static exports built with `npm ci` + `npm run build`; public folder `.`, `public`, `dist`, `out` or `build`; optional single-page fallback | Git or ZIP |
+| Next.js | its own Node.js process (`next start`) as the website user, behind Nginx: server rendering, API routes, middleware, image optimisation; restarts, rollbacks and memory changes without downtime | Git |
+
+The wizard's first step chooses the type; each type shows only its own options. How static and
+Next.js websites are built, served, supervised and isolated: [NODE-RUNTIME.md](NODE-RUNTIME.md).
 
 ## Managed domains (M4)
 

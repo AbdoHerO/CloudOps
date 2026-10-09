@@ -273,6 +273,21 @@ allowlisted, schema-validated operations; per-application isolation; CloudForge 
 Each milestone ships with its contracts, tests (unit, contract, security, server end-to-end),
 documentation and an entry in `CLOUDOPS-SERVER-STATE.md` for any server change.
 
+### Static and Next.js websites (D-28) · *done* (2026-10-10, agent 0.16.1 + panel `20261009T230623Z`)
+
+The owner asked for both phases, without Docker ([NODE-RUNTIME.md](NODE-RUNTIME.md)):
+
+| Phase | Delivered |
+|---|---|
+| 1. Static front ends from Git | Type `static`: Nginx only, no PHP pool; public folder `.`/`public`/`dist`/`out`/`build`; `npm ci` + `npm run build` with the website's `.env` at build time; optional single-page fallback (missing files still 404); Next.js export routing; folder and fallback changed at once from Settings; ZIP imports of HTML files become static websites |
+| 2. Next.js runtime | Type `nextjs`: `next start` as the website user on 127.0.0.1 in two systemd slots (restart on crash, start at boot, SIGTERM shutdown), memory/CPU/task limits and a hardened sandbox; deployments with `npm ci` + `next build`, health on the new slot's own port, switch, health through Nginx, automatic rollback to the still-running previous slot; restarts, `.env`, memory changes and restores without downtime; logs, monitoring, suspension, File Manager, backup and restore, deletion |
+| Panel | New website wizard (Static site, Next.js), Settings (publishing, memory, restart), overview process state, per-type logs and environment notes, health monitoring of the process |
+
+**Verified live:** server suite `node` 166/166 (four disposable websites, through the panel's
+own commands, signed Git pushes, Cloudflare); every other suite unchanged (hosting 134, import
+25, acceptance 52 with items 12–13 live, …); panel `NodeWebsitesTest`; agent unit and Linux
+tests. Details: `CLOUDOPS-SERVER-STATE.md`.
+
 ---
 
 ## After V1
@@ -292,7 +307,8 @@ and importing applications).
 | ~~DNS records for CloudOps hostnames~~ | Done in M4, automatic since 2026-10-09: a website's addresses under a connected domain get their record ([HOSTING-PLATFORM.md](HOSTING-PLATFORM.md)) |
 | Server metrics (CPU, memory, load) and alert notifications | |
 | Multiple servers | Agent over mutual TLS, enrolment tokens (F5) |
-| More application types (a Node.js runtime for Next.js server rendering and similar), organizations above accounts, invitations sent by email, account owners managing their own members | Team members and importing are done (M10 invitations, M6 imports) |
+| ~~A Node.js runtime for Next.js~~, ~~static front ends built from Git~~ | Done (D-28, 2026-10-09): [NODE-RUNTIME.md](NODE-RUNTIME.md) |
+| Other application types (Nuxt or Remix servers, Python), organizations above accounts, invitations sent by email, account owners managing their own members | Team members and importing are done (M10 invitations, M6 imports) |
 
 ## CloudForge track (optional, separate approvals)
 

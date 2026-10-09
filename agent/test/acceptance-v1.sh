@@ -75,7 +75,8 @@ item 10 "Storage (shared/storage linked into the release, storage:link)" storage
 item 11 "Nginx (CloudOps site, /up 200 through Nginx)" test "$(page "$HOST" /up)" = 200
 # 12-13: a hostname of a managed domain served over HTTPS here, and reached from the Internet
 # through Cloudflare. Port 443 at the firewall is CloudForge's: until it is open, BLOCKED.
-PUBLIC=$(call tls.status | jget "[h['hostname'] for h in d['result']['hostnames'] if h['status']=='https'][0]")
+# This application's own HTTPS hostname: other websites (test1) may come first and have no /up.
+PUBLIC=$(call tls.status | jget "[h['hostname'] for h in d['result']['hostnames'] if h['status']=='https' and h.get('slug')=='$SLUG'][0]")
 local_https() { [[ $(curl -sk -o /dev/null --max-time 15 -w '%{http_code}' --resolve "$PUBLIC:443:127.0.0.1" "https://$PUBLIC/up") == 200 ]]; }
 # The public route: through Cloudflare's edge, as found by this server's resolver, or by the
 # zone's own Cloudflare nameserver while a resolver still remembers the name as missing. (Never a

@@ -1053,3 +1053,80 @@ All passed, 0 failed.
   ignored by the older code; a suspended website must be resumed first.
 - To remove `test1` (when the testing is finished): its Settings page → Delete, with "also delete
   its backups" ticked. That removes its record too.
+
+## Static and Next.js websites · agent 0.16.1, panel release 20261009T230623Z (2026-10-09/10)
+
+The owner asked for static front ends built from Git and a full Next.js runtime (D-28,
+[NODE-RUNTIME.md](NODE-RUNTIME.md)), without Docker and without touching CloudForge's resources.
+
+| Change | Where |
+|---|---|
+| Agent 0.15.0 → 0.16.0 (SHA-256 `308d5bfcc942a8e0c79a8d4b55172bb3cc6a85d99530af4bc8795700a4b6ac94`), then 0.16.1 (`3e64c2156f45e7b1e8ad62ea2303975116785adcd14a75f483b058a83c54d27c`, commit `176d2f5`) | `/usr/local/sbin/cloudops-agent` (install-agent.sh, verified) |
+| Panel release `20261009T230623Z` (commit `7b86535`, tarball SHA-256 `7c5207c6f39ff76532cc02501a565f303cba7577da1f0469095681442fe22b14`) | `/srv/cloudops/panel` (install-panel.sh, verified) |
+| No migration, no package: Node.js 24.21.0 and npm were already installed by `bootstrap-host.sh` | — |
+| Created only while a Next.js website exists: `/etc/systemd/system/cloudops-<slug>-web-a.service` and `-b.service`, `<app>/slots/`, a port pair in 42000–43998 on 127.0.0.1 | removed with the website |
+
+**Live tests.**
+
+- **First run on 0.16.0** (`integration-node.sh`): 164 checks passed, 2 failed.
+  - One was the test's own mistake (`deploy.read` takes `deployment_id`).
+  - One was real: `next start` exits with status 143 on SIGTERM, which systemd counted as a
+    failure. Every stop left the slot `failed`, and the deleted test website's two units stayed
+    listed (`not-found failed`).
+  - Fixed in 0.16.1: `SuccessExitStatus=143`, and `reset-failed` after a stop and after the
+    removal. The two stale entries were cleared by hand (`systemctl reset-failed` on the two
+    `cloudops-nx-next-web-*` names; nothing else).
+- **Every suite on 0.16.1** (2026-10-10):
+
+| Suite | Result |
+|---|---|
+| m1 / m2 / panel / m3 | 40, 60, 13, 72 |
+| webhook / db / workers / backup | 29, 46, 40, 56 |
+| remote (live R2) / auth | 32, 57 |
+| tls / dns / files / import | 59, 25, 45, 25 |
+| hosting | 134 |
+| **node** (new: four static and Next.js websites, N1–N31) | **166** |
+| acceptance | 52; re-run once (items 12–13 had picked `test1`, which has no `/up`: the suite now uses its own website's hostname), then 12 and 13 **PASS** live |
+
+All passed, 0 failed.
+
+**What `node` proved on this server** (Next.js 16.3.6 on Node.js 24.21.0, arm64):
+
+- creation through the panel's command;
+- `npm ci` (14 s) and `next build` (18 s);
+- the process runs as `co-nx-next` on 127.0.0.1 only, with 512 MB / one CPU / 256 tasks and the
+  sandbox;
+- server rendering, API routes, the proxy (middleware), `next/image` to WebP;
+- the isolation probe: no write outside its folder, no other website, `/root`, `/etc/shadow`,
+  CloudOps state or the agent's socket;
+- logs;
+- restarts after an `.env` change, from the Restart operation and after a memory change, with
+  **0 failed requests**;
+- systemd restarting a process killed with `kill -9`;
+- a v2 deployment with **0 failed requests out of 133** during it;
+- a failed build, a release that exits at start and a release that fails behind Nginx: each left
+  v2 serving (the last one rolled back after the switch);
+- revert and forward;
+- suspension;
+- backup and restore;
+- the File Manager;
+- the panel's health check;
+- Git pushes (signed webhooks) deploying the Vite app and the Next.js app;
+- single-page reloads (React, Vue) and the Next.js export's routes;
+- both public addresses through Cloudflare;
+- no secret in any log;
+- deletion leaving nothing behind (units, port, user, files, DNS records, backups);
+- `test1` and CloudForge's resources unchanged.
+
+**State afterwards:**
+
+- one website, `test1` (untouched, 200 from the Internet);
+- zone: `abdocloud.com`, `panel`, `www` and `test1`;
+- no `cloudops-*-web-*` unit;
+- the owner's backup key unchanged (public half `…qsgxmpp9`).
+
+**Fixture branches** (private repository): `fixture/test-nextjs`, `-v2`, `-broken`, `-crash`,
+`-broken-live`, `fixture/test-nextjs-export`, `fixture/test-vite-react`, `fixture/test-vue`.
+
+**Undo:** reinstall agent 0.15.0 and panel release `20261009T170645Z`. Delete every static and
+Next.js website first: the older agent does not know their types.

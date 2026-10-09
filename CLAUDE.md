@@ -1,7 +1,7 @@
 # CloudOps — rules for working in this repository
 
-CloudOps is a self-hosted hosting control panel that manages multiple PHP/Laravel
-applications on one VPS. It is the **hosting layer** on top of **CloudForge**, the owner's
+CloudOps is a self-hosted hosting control panel that manages multiple PHP/Laravel, static and
+Next.js applications on one VPS. It is the **hosting layer** on top of **CloudForge**, the owner's
 existing infrastructure tool, and must coexist safely with everything already running on the VPS.
 
 ## Source of truth

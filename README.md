@@ -1,16 +1,19 @@
 # CloudOps
 
-A self-hosted hosting control panel for one VPS: deploy and manage many PHP and Laravel
-applications from one place (domains, databases, SSL, Git deployments, environment variables),
+A self-hosted hosting control panel for one VPS: deploy and manage many Laravel, PHP, static
+(React, Vue, Vite, Next.js exports) and Next.js applications from one place (domains, databases, SSL, Git deployments, environment variables),
 like shared hosting, alongside the applications already running on the server.
 
 CloudOps is the hosting layer. The infrastructure layer (servers, firewalls, packages, Nginx
 installation, Docker, Jenkins, Cloudflare zones) is CloudForge, the owner's existing tool.
 
-> **Status (2026-10-09):**
+> **Status (2026-10-10):**
 > - Phases 0–11 are done; Phase 13 is partly done (two items need a spare server).
 > - Phase 12, the first real application, waits on the owner's choice.
-> - Everything is verified on the CloudOps server (agent 0.15.0).
+> - Everything is verified on the CloudOps server (agent 0.16.1).
+> - **Static websites built from Git (React, Vue, Vite, Next.js exports) and Next.js websites
+>   with their own Node.js process** ([docs/NODE-RUNTIME.md](docs/NODE-RUNTIME.md)): server suite
+>   `node` 166/166.
 > **V1 acceptance: 26 of 26 items pass ([docs/V1-ACCEPTANCE.md](docs/V1-ACCEPTANCE.md)); `https://abdocloud.com` is served by CloudOps.**
 > **The panel is online at https://panel.abdocloud.com behind Cloudflare Access, owner account created in the browser ([docs/PANEL-ACCESS.md](docs/PANEL-ACCESS.md)).**
 > **Hosting workflow (create → domains → deploy → rollback → suspend → delete): H1–H27 ([docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md)); certificates: [docs/CERTIFICATES.md](docs/CERTIFICATES.md).**
