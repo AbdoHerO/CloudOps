@@ -4,6 +4,7 @@ use App\Agent\Agent;
 use App\Models\ActivityEntry;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Models\HostingAccount;
 use App\Models\HostingJob;
 use App\Models\Server;
 use App\Models\User;
@@ -123,6 +124,14 @@ it('renders every page for visual review', function () {
     $shop->healthChecks()->create(['healthy' => true, 'http_status' => 200, 'response_ms' => 84, 'workers_expected' => 2, 'workers_active' => 2, 'checked_at' => now()->subMinutes(3)]);
 
     $user = User::factory()->create(['name' => 'Abdo', 'email' => 'owner@example.com']);
+    $main = HostingAccount::query()->create(['name' => 'Main']);
+    $client = HostingAccount::query()->create(['name' => 'Atlas Travel']);
+    $main->users()->attach($user->id, ['role' => 'owner']);
+    $shop->update(['hosting_account_id' => $main->id]);
+    $blog->update(['hosting_account_id' => $client->id]);
+    foreach ([['Sara Benali', 'sara@atlas.example', 'owner'], ['Youssef', 'dev@atlas.example', 'developer'], ['Accounting', 'books@atlas.example', 'viewer']] as [$n, $e, $r]) {
+        $client->users()->attach(User::factory()->create(['name' => $n, 'email' => $e, 'is_admin' => false])->id, ['role' => $r]);
+    }
     $steps = fn (string $last = 'ok') => collect(['fetch', 'validate', 'link_shared', 'environment', 'composer', 'npm_ci', 'npm_build', 'migrate', 'optimize', 'pre_switch_health', 'switch'])
         ->map(fn ($s, $i) => ['name' => $s, 'status' => $s === 'migrate' ? 'skipped' : ($i === 10 ? $last : 'ok'), 'duration_ms' => [1800, 200, 100, 300, 17400, 9100, 15800, 0, 2100, 900, 400][$i], 'detail' => $s === 'fetch' ? '4e1c2d9 Add checkout page' : ''])->all();
     foreach ([
@@ -171,7 +180,7 @@ it('renders every page for visual review', function () {
         'job-running' => "/jobs/{$running->id}", 'job-failed' => "/jobs/{$failed->id}",
         'files' => '/applications/shop/files?area=source&path=app', 'files-empty' => '/applications/blog/files',
         'editor' => '/applications/shop/files/edit?area=source&path=app/Http/Kernel.php',
-        'import' => '/applications/import', 'import-review' => '/applications/import/'.$importId, 'audit' => '/activity/log',
+        'import' => '/applications/import', 'import-review' => '/applications/import/'.$importId, 'audit' => '/activity/log', 'accounts' => '/accounts',
     ] as $name => $url) {
         $save($name, $this->get($url)->assertOk()->getContent());
     }

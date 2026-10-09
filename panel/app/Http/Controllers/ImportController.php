@@ -13,6 +13,7 @@ use App\Files\Transfers;
 use App\Files\ZipInspector;
 use App\Http\Controllers\Concerns\ReceivesChunks;
 use App\Jobs\Hosting\HostingJobs;
+use App\Support\Access;
 use App\Support\Activity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -103,7 +104,7 @@ final class ImportController
             // suggestions only
         }
 
-        return view('import.review', ['upload' => $upload, 'meta' => $meta, 'found' => $meta['inspection'], 'zones' => $zones]);
+        return view('import.review', ['upload' => $upload, 'meta' => $meta, 'found' => $meta['inspection'], 'zones' => $zones, 'accounts' => Access::user()->creatableAccounts()]);
     }
 
     public function store(Request $request, string $upload, Provisioner $provisioner, HostingJobs $jobs): RedirectResponse
@@ -141,16 +142,24 @@ final class ImportController
         if ($problem !== null) {
             return back()->withInput()->withErrors(['environment' => $problem]);
         }
+        $account = Access::newWebsiteAccount($request);
+        if ($account === null) {
+            return back()->withInput()->withErrors(['account' => 'Choose one of your hosting accounts.']);
+        }
+        if (($taken = Access::hostnameTaken($hostnames)) !== null) {
+            return back()->withInput()->withErrors(['primary_domain' => $taken]);
+        }
         $laravel = $data['type'] === 'laravel';
         try {
             $created = $provisioner->create($data['slug'], $data['type'], $data['php_version'], $hostnames, '', '', [
+                'account' => $account->id,
                 'source' => 'upload', 'name' => $data['name'] ?? null, 'document_root' => $data['document_root'],
                 'database' => $request->boolean('database'), 'environment' => $vars,
                 'migrate_on_deploy' => $laravel && $request->boolean('migrate'),
                 'workers' => $laravel ? (int) $request->input('workers', 0) : 0, 'scheduler' => $laravel && $request->boolean('scheduler'),
             ]);
         } catch (AgentError $e) {
-            return back()->withInput()->withErrors(['slug' => "The server refused: {$e->getMessage()}"]);
+            return back()->withInput()->withErrors(['slug' => Access::refusal($e)]);
         } catch (AgentException $e) {
             return back()->withInput()->withErrors(['slug' => $e->getMessage()]);
         }

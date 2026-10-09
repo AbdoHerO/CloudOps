@@ -6,7 +6,7 @@
 @section('content')
 @php
     $steps = [
-        'website' => ['Website', ['name', 'slug', 'type', 'php_version']],
+        'website' => ['Website', ['name', 'slug', 'type', 'php_version', 'account']],
         'source' => ['Source code', ['repository_url', 'branch']],
         'domain' => ['Domain', ['primary_domain', 'additional_domains']],
         'options' => ['Options', ['database', 'migrate_on_deploy', 'workers', 'scheduler', 'document_root', 'health_path', 'environment']],
@@ -52,6 +52,7 @@
                     <span class="help">Lower-case letters, digits and dashes (3 to 26). Used on the server; it cannot be changed later.</span>
                 </div>
             </div>
+            @include('applications._account-field')
             <fieldset class="grid gap-2">
                 <legend class="label mb-2">Built with</legend>
                 <div class="choices">

@@ -41,10 +41,12 @@
             <h2>Backups</h2>
             <p class="mt-1 text-[13px] soft">Each backup holds the database and the website's settings and uploaded files (<span class="mono">shared/</span>), every part checked by SHA-256. Restoring first saves the current state, and puts it back by itself if the restore fails.</p>
         </div>
+        @can('operate', $application)
         <form method="POST" action="{{ route('backups.store', $application) }}">
             @csrf
             <button type="submit" class="btn btn-primary" data-loading="Starting…"><x-icon name="archive" :size="16" /> Back up now</button>
         </form>
+        @endcan
     </div>
     @if ($backups === null)
         <x-empty icon="archive" title="Backups could not be listed">The server agent did not answer; try again in a moment.</x-empty>
@@ -67,12 +69,15 @@
                         <td><span class="mono text-xs muted" title="{{ $b['sha256'] }}">{{ substr($b['sha256'], 0, 12) }}…</span></td>
                         <td class="text-right">
                             <div class="flex justify-end gap-2">
+                                @can('operate', $application)
                                 <form method="POST" action="{{ route('backups.restore', $application) }}" data-confirm="The live database and files are replaced by this backup from {{ substr(str_replace('T', ' ', (string) $b['created_at']), 0, 16) }} UTC. A safety backup of the current state is taken first, and put back automatically if the restore fails." data-confirm-title="Restore this backup?" data-confirm-label="Restore over the live data" data-confirm-danger data-confirm-type="{{ $application->slug }}">
                                     @csrf
                                     <input type="hidden" name="backup_id" value="{{ $b['id'] }}">
                                     <input type="hidden" name="confirm_restore" value="" data-confirm-field>
                                     <button type="submit" class="btn btn-secondary btn-sm"><x-icon name="rotate-ccw" :size="14" /> Restore</button>
                                 </form>
+                                @endcan
+                                @can('delete', $application)
                                 <form method="POST" action="{{ route('backups.destroy', $application) }}" data-confirm="This backup from {{ substr(str_replace('T', ' ', (string) $b['created_at']), 0, 16) }} UTC is deleted for good." data-confirm-title="Delete this backup?" data-confirm-label="Delete" data-confirm-danger data-confirm-type="{{ $application->slug }}">
                                     @csrf
                                     @method('DELETE')
@@ -80,6 +85,7 @@
                                     <input type="hidden" name="confirm_delete" value="" data-confirm-field>
                                     <button type="submit" class="btn btn-ghost btn-sm btn-icon" aria-label="Delete the backup of {{ $b['id'] }}"><x-icon name="trash-2" :size="14" /></button>
                                 </form>
+                                @endcan
                             </div>
                         </td>
                     </tr>

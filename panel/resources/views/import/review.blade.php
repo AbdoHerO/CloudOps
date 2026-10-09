@@ -59,6 +59,7 @@
                         <span class="help">Lower-case letters, digits and dashes; it cannot change later.</span>
                     </div>
                 </div>
+                @include('applications._account-field')
                 <div class="field">
                     <label class="label" for="primary_domain">Domain</label>
                     <input @class(['input', 'input-error' => $errors->has('primary_domain')]) id="primary_domain" name="primary_domain" value="{{ old('primary_domain', $zones !== [] ? $suggested.'.'.$zones[0] : '') }}" required maxlength="253" placeholder="shop.example.com" autocapitalize="off" spellcheck="false">

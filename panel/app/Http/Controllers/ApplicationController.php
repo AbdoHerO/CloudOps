@@ -12,6 +12,7 @@ use App\Applications\Provisioner;
 use App\Models\ActivityEntry;
 use App\Models\Application;
 use App\Models\AuditEvent;
+use App\Support\Access;
 use App\Support\Activity;
 use App\Support\Actor;
 use Illuminate\Contracts\View\View;
@@ -37,7 +38,7 @@ final class ApplicationController
     public function index(): View
     {
         return view('applications.index', [
-            'applications' => Application::query()->with(['hostnames', 'deployments' => fn ($q) => $q->latest('id')->limit(1)])->orderBy('slug')->get(),
+            'applications' => Access::websites()->with(['hostnames', 'deployments' => fn ($q) => $q->latest('id')->limit(1)])->orderBy('slug')->get(),
         ]);
     }
 
@@ -52,7 +53,7 @@ final class ApplicationController
             // The form works without them; the agent refuses beyond its limits anyway.
         }
 
-        return view('applications.create', ['capacity' => $capacity, 'zones' => $zones]);
+        return view('applications.create', ['capacity' => $capacity, 'zones' => $zones, 'accounts' => Access::user()->creatableAccounts()]);
     }
 
     public function store(Request $request, Provisioner $provisioner): RedirectResponse
@@ -90,6 +91,13 @@ final class ApplicationController
         if (count($hostnames) > 10) {
             return back()->withInput()->withErrors(['additional_domains' => 'An application has at most 10 hostnames.']);
         }
+        $account = Access::newWebsiteAccount($request);
+        if ($account === null) {
+            return back()->withInput()->withErrors(['account' => 'Choose one of your hosting accounts.']);
+        }
+        if (($taken = Access::hostnameTaken($hostnames)) !== null) {
+            return back()->withInput()->withErrors(['primary_domain' => $taken]);
+        }
         [$vars, $problem] = EnvFile::parseAssignments((string) ($data['environment'] ?? ''));
         if ($problem !== null) {
             return back()->withInput()->withErrors(['environment' => $problem]);
@@ -105,9 +113,10 @@ final class ApplicationController
                 'environment' => $vars,
                 'workers' => $laravel ? (int) ($data['workers'] ?? 0) : 0,
                 'scheduler' => $laravel && $request->boolean('scheduler'),
+                'account' => $account->id,
             ]);
         } catch (AgentError $e) {
-            return back()->withInput()->withErrors(['slug' => "The agent refused: {$e->errorCode}: {$e->getMessage()}"]);
+            return back()->withInput()->withErrors(['slug' => Access::refusal($e)]);
         } catch (AgentException $e) {
             return back()->withInput()->withErrors(['slug' => $e->getMessage()]);
         }

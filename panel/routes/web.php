@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\ApplicationController;
 use App\Http\Controllers\AuditController;
 use App\Http\Controllers\Auth\LoginController;
@@ -43,8 +44,18 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/', DashboardController::class)->name('dashboard');
 
     Route::get('/https', [TlsController::class, 'index'])->name('https.index');
-    Route::post('/https/domains', [TlsController::class, 'storeZone'])->name('https.zones.store');
-    Route::post('/https/renew', [TlsController::class, 'renew'])->name('https.renew');
+    Route::post('/https/domains', [TlsController::class, 'storeZone'])->name('https.zones.store')->middleware('can:admin');
+    Route::post('/https/renew', [TlsController::class, 'renew'])->name('https.renew')->middleware('can:admin');
+
+    // Hosting accounts (M10): administrators only.
+    Route::prefix('/accounts')->name('accounts.')->middleware('can:admin')->group(function (): void {
+        Route::get('/', [AccountController::class, 'index'])->name('index');
+        Route::post('/', [AccountController::class, 'store'])->name('store');
+        Route::post('/move', [AccountController::class, 'move'])->name('move');
+        Route::post('/{account}/members', [AccountController::class, 'addMember'])->name('members.store');
+        Route::delete('/{account}/members/{user}', [AccountController::class, 'removeMember'])->name('members.destroy');
+        Route::delete('/{account}', [AccountController::class, 'destroy'])->name('destroy');
+    });
 
     Route::get('/activity', [JobController::class, 'index'])->name('jobs.index');
     Route::get('/activity/active', [JobController::class, 'active'])->name('jobs.active');
@@ -54,10 +65,10 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/jobs/{job}/cancel', [JobController::class, 'cancel'])->name('jobs.cancel');
 
     Route::get('/applications', [ApplicationController::class, 'index'])->name('applications.index');
-    Route::get('/applications/create', [ApplicationController::class, 'create'])->name('applications.create');
+    Route::get('/applications/create', [ApplicationController::class, 'create'])->name('applications.create')->middleware('can:create-website');
 
     // Create a website from a ZIP (M6).
-    Route::prefix('/applications/import')->name('import.')->group(function (): void {
+    Route::prefix('/applications/import')->name('import.')->middleware('can:create-website')->group(function (): void {
         Route::get('/', [ImportController::class, 'create'])->name('create');
         Route::post('/uploads', [ImportController::class, 'uploadStart'])->name('uploads.start');
         Route::post('/uploads/{upload}', [ImportController::class, 'uploadChunk'])->name('uploads.chunk');
@@ -66,7 +77,7 @@ Route::middleware('auth')->group(function (): void {
         Route::get('/{upload}', [ImportController::class, 'review'])->name('review');
         Route::post('/{upload}', [ImportController::class, 'store'])->name('store');
     });
-    Route::post('/applications', [ApplicationController::class, 'store'])->name('applications.store');
+    Route::post('/applications', [ApplicationController::class, 'store'])->name('applications.store')->middleware('can:create-website');
     Route::get('/applications/{application:slug}', [ApplicationController::class, 'show'])->name('applications.show');
     Route::delete('/applications/{application:slug}', [ApplicationController::class, 'destroy'])->name('applications.destroy');
 

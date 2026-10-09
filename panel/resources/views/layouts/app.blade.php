@@ -18,9 +18,10 @@
         ['Domains & SSL', 'shield-check', route('https.index'), request()->routeIs('https.*')],
         ['Activity', 'activity', route('jobs.index'), request()->routeIs('jobs.*', 'audit.*')],
     ];
-    $busy = \App\Models\HostingJob::query()->active()->count()
-        + \App\Models\Deployment::query()->whereNotIn('status', \App\Models\Deployment::FINISHED)->count()
-        + \App\Models\BackupRun::query()->whereIn('status', ['pending', 'running'])->count();
+    if (auth()->user()->is_admin) {
+        $nav[] = ['Accounts', 'users', route('accounts.index'), request()->routeIs('accounts.*')];
+    }
+    $busy = \App\Http\Controllers\JobController::running();
 @endphp
 <div class="shell" data-shell>
     <aside class="sidebar" id="sidebar">
@@ -28,7 +29,7 @@
             <span class="brand-mark"><x-icon name="cloud" :size="17" /></span>
             CloudOps
         </a>
-        <a class="btn btn-primary mb-2 w-full" href="{{ route('applications.create') }}"><x-icon name="plus" :size="16" /> New website</a>
+        @can('create-website')<a class="btn btn-primary mb-2 w-full" href="{{ route('applications.create') }}"><x-icon name="plus" :size="16" /> New website</a>@endcan
         <div class="nav-label">Hosting</div>
         <nav class="grid gap-1" aria-label="Main">
             @foreach ($nav as [$label, $icon, $url, $on])

@@ -4,8 +4,10 @@ namespace App\Providers;
 
 use App\Agent\AgentClient;
 use App\Files\Transfers;
+use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
@@ -29,5 +31,10 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('login', fn (Request $request): Limit => Limit::perMinute(20)->by('login|'.$request->ip()));
         RateLimiter::for('webhooks', fn (Request $request): Limit => Limit::perMinute((int) config('cloudops.webhooks.per_minute'))
             ->by('webhooks|'.$request->ip()));
+
+        // The server itself (secured domains, renewing every certificate, hosting accounts): administrators.
+        Gate::define('admin', fn (User $user): bool => $user->is_admin);
+        // A new website needs an account where the user is an owner or a developer.
+        Gate::define('create-website', fn (User $user): bool => $user->creatableAccounts()->isNotEmpty());
     }
 }

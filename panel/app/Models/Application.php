@@ -6,6 +6,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -24,8 +25,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property ?bool $initial_scheduler scheduler to turn on after the first successful deployment
  * @property ?string $webhook_secret encrypted with the panel's APP_KEY
  * @property bool $migrate_on_deploy
+ * @property ?int $hosting_account_id the account the website belongs to (M10)
+ * @property-read ?HostingAccount $account
  */
-#[Fillable(['server_id', 'slug', 'name', 'type', 'php_version', 'node_version', 'document_root', 'health_path', 'source', 'repository_url', 'repository_branch', 'webhook_secret', 'migrate_on_deploy', 'initial_workers', 'initial_scheduler', 'status', 'current_release'])]
+#[Fillable(['server_id', 'hosting_account_id', 'slug', 'name', 'type', 'php_version', 'node_version', 'document_root', 'health_path', 'source', 'repository_url', 'repository_branch', 'webhook_secret', 'migrate_on_deploy', 'initial_workers', 'initial_scheduler', 'status', 'current_release'])]
 #[Hidden(['webhook_secret'])]
 class Application extends Model
 {
@@ -63,6 +66,27 @@ class Application extends Model
     public static function newWebhookSecret(): string
     {
         return bin2hex(random_bytes(32));
+    }
+
+    /**
+     * Only the websites $user may see: those of the accounts they belong to, or every website for
+     * a platform administrator.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        if (! $user->is_admin) {
+            $query->whereIn('hosting_account_id', $user->accountIds());
+        }
+    }
+
+    /**
+     * @return BelongsTo<HostingAccount, $this>
+     */
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(HostingAccount::class, 'hosting_account_id');
     }
 
     /**

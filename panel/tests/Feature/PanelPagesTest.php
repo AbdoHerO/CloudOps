@@ -73,9 +73,10 @@ it('lists, shows and creates applications through the agent', function () {
 });
 
 it('shows the agent refusal when an application cannot be created', function () {
-    $this->agent->answer('app.create', new AgentError('conflict', 'hostname shop.example.com is already served'));
+    // A hostname a site outside CloudOps serves: only the agent knows.
+    $this->agent->answer('app.create', new AgentError('conflict', 'hostname legacy.example.com is already served'));
     $this->post('/applications', [
-        'slug' => 'other', 'type' => 'laravel', 'php_version' => '8.3', 'primary_domain' => 'shop.example.com',
+        'slug' => 'other', 'type' => 'laravel', 'php_version' => '8.3', 'primary_domain' => 'legacy.example.com',
         'repository_url' => 'git@github.com:example/other.git', 'branch' => 'main',
     ])->assertSessionHasErrors('slug');
     expect(Application::query()->where('slug', 'other')->exists())->toBeFalse();

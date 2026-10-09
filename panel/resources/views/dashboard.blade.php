@@ -13,8 +13,8 @@
         ->merge(collect($host['checks'] ?? [])->filter(fn ($c) => $c['required'] && $c['status'] !== 'ok')->map(fn ($c) => "Server check {$c['name']}: {$c['detail']}"));
     $certs = collect($tls['certificates'] ?? []);
 @endphp
-<x-page-head title="Overview" :subtitle="$host ? 'Your hosting server is '.($host['ready'] ? 'ready' : 'not ready').' · Agent '.$host['agent_version'].' · '.ucfirst($host['os']['id']).' '.$host['os']['version_id'] : 'Your hosting server at a glance'">
-    <a class="btn btn-primary" href="{{ route('applications.create') }}"><x-icon name="plus" :size="16" /> New website</a>
+<x-page-head title="Overview" :subtitle="$host ? 'Your hosting server is '.($host['ready'] ? 'ready' : 'not ready').' · Agent '.$host['agent_version'].' · '.ucfirst($host['os']['id']).' '.$host['os']['version_id'] : (auth()->user()->is_admin ? 'Your hosting server at a glance' : 'Your websites at a glance')">
+    @can('create-website')<a class="btn btn-primary" href="{{ route('applications.create') }}"><x-icon name="plus" :size="16" /> New website</a>@endcan
 </x-page-head>
 
 @if ($agentError)
@@ -27,6 +27,7 @@
         <div class="stat-value">{{ $applications->count() }}</div>
         <div class="stat-note">{{ $online }} online{{ $capacity ? ' · limit '.$capacity['applications']['limit'] : '' }}</div>
     </div>
+    @if ($tls)
     <div class="stat">
         <div class="stat-label"><x-icon name="shield-check" :size="15" /> Domains &amp; SSL</div>
         <div class="stat-value">{{ count($tls['zones'] ?? []) }}</div>
@@ -36,6 +37,7 @@
             @endif
         </div>
     </div>
+    @endif
     @if ($capacity)
         @php $memUsed = $capacity['memory']['total_bytes'] - $capacity['memory']['available_bytes']; $m = $pct($memUsed, $capacity['memory']['total_bytes']); @endphp
         <div class="stat">

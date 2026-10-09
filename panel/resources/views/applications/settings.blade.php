@@ -63,6 +63,7 @@
     </div>
 </div>
 
+@can('delete', $application)
 <div class="section card card-danger">
     <div class="card-head">
         <div>
@@ -86,4 +87,5 @@
         </div>
     </form>
 </div>
+@endcan
 @endsection

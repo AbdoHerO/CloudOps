@@ -119,6 +119,67 @@ deploys as a PHP website: no FastCGI check before the switch, and Nginx serves `
 `import`, 25 checks on the server): PHP, static and `laravel/laravel` websites from ZIPs, with
 publish, Composer as the website user, migrations, `/up` 200, an edit, a republish and a rollback.
 
+## Hosting accounts and isolation (M10)
+
+Websites belong to a **hosting account**; people are **members** of accounts with a role. Being
+a member of one account gives nothing in another: customer A's people never reach customer B's
+websites, and a user managing `myshop.com` gets no access to `client.ma` unless an account
+says so.
+
+| Role | What it allows (`ApplicationPolicy`) |
+|---|---|
+| Owner | Everything in the account, deletions included (website, database, backup) |
+| Developer | Deploy, files, environment, settings, domains, database, workers, logs, backups; no deletion |
+| Viewer | Overview, deployments, domains, workers, backups (no files, settings, environment or logs) |
+| Administrator (`users.is_admin`) | Every account, plus the server itself: secured domains, renewing every certificate, server health, hosting accounts |
+
+**How it is enforced**
+
+- **One boundary for every website route.** The `AuthorizeWebsite` middleware runs after
+  sign-in and route binding on every route about a website, deployment or job. Outside the
+  user's accounts the answer is **404**, as if the website did not exist. Inside them the role
+  must allow the route's ability, otherwise **403**. A website route missing from its ability
+  map is refused, so a new route stays closed until it is listed (a test checks every route).
+- **Lists are scoped.** The dashboard, Websites, Activity (jobs, deployments, backups, the
+  running counter), the audit log and the HTTPS page show only the user's accounts. A member
+  sees their own sign-ins and their accounts' history, deleted websites included.
+- **Hostnames.** A hostname used by another website is refused before the agent is asked. The
+  other website is named only when the user may see it. Agent `conflict` refusals reach a
+  member as "already in use", so nobody learns what else the server hosts.
+- **Creating websites.** Only in an account where the user is an owner or a developer. The
+  form offers the choice when there are several; any other account is refused.
+- **Server-level jobs** (securing a domain, renewing every certificate) are visible to their
+  requester and to administrators.
+- **Uploads** stay bound to the user and website that started them (unchanged since M5/M6).
+- On the server, each website keeps its own Linux user, directory, PHP-FPM pool, database user,
+  logs and deployment state (the agent's model since Phase 2). The panel's accounts add the
+  people boundary on top.
+
+**Managing accounts.** Administrators use **Accounts** in the sidebar: create an account, add an
+existing person with a role or change it, remove a member, move a website to another account,
+delete an empty account. Every action goes to the audit log under "Accounts". People are
+created on the server, with a password and an authenticator, by
+`php artisan cloudops:user:create <email> --account=<name> --role=developer` (`--admin` for
+another administrator). There is still no public sign-up.
+
+**Upgrade.** The migration puts every existing website into an account named **Main** and makes
+every existing user its owner and an administrator. Nothing changes for a single-owner server.
+
+**Prepared, not built yet:** an organization above hosting accounts (a group of accounts with
+shared billing and people) and inviting people by e-mail from the panel.
+
+**Tests.** `tests/Feature/IsolationTest.php` covers:
+
+- every website route as a member of another account (404, and the agent is never called);
+- every route as a viewer (403 on every change) and as a developer (403 on every deletion);
+- lists, jobs, deployments and server jobs;
+- hostname conflicts, without naming the other website;
+- creating in someone else's account;
+- the HTTPS page;
+- account management and moving a website;
+- the audit log's visibility;
+- the upgrade migration.
+
 ## Audit log (M9)
 
 **Activity → Audit log** (`/activity/log`) answers *who did what, on which website, and when*,

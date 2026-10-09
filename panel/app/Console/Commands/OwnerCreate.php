@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Console\Commands\Concerns\EnrollsTwoFactor;
 use App\Models\AuditEvent;
+use App\Models\HostingAccount;
 use App\Models\User;
 use App\Support\Actor;
 use Illuminate\Console\Command;
@@ -54,11 +55,13 @@ final class OwnerCreate extends Command
             return self::FAILURE;
         }
 
-        User::query()->create([
+        $user = User::query()->create([
             'name' => (string) $this->option('name'),
             'email' => $email,
             'password' => Hash::make($password),
+            'is_admin' => true,
         ] + Arr::except($twoFactor, 'recovery'));
+        HostingAccount::main()->users()->attach($user->id, ['role' => 'owner']);
         AuditEvent::record(Actor::current(), 'panel.owner.create', 'ok');
         $this->info("Owner {$email} created, two-factor authentication on.");
         $this->showRecoveryCodes($twoFactor['recovery']);

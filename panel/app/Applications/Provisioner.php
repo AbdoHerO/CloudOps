@@ -8,6 +8,7 @@ use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Models\Application;
+use App\Models\HostingAccount;
 use App\Models\Server;
 use Illuminate\Support\Facades\DB;
 
@@ -27,7 +28,8 @@ final class Provisioner
      * @param  list<string>  $hostnames  the first is the primary
      *                                   With $options['source'] = 'upload' the website has no repository ($repositoryUrl and $branch
      *                                   are ignored): it deploys from the files uploaded to its source folder.
-     * @param  array{name?: ?string, document_root?: ?string, health_path?: ?string, migrate_on_deploy?: bool, database?: bool, environment?: array<string, string>, workers?: int, scheduler?: bool, source?: string}  $options
+     *                                   $options['account'] is the hosting account (default: the main account).
+     * @param  array{name?: ?string, document_root?: ?string, health_path?: ?string, migrate_on_deploy?: bool, database?: bool, environment?: array<string, string>, workers?: int, scheduler?: bool, source?: string, account?: ?int}  $options
      * @return array{application: Application, linux_user: string, deploy_key: array{public_key: string, fingerprint: string}, warnings: list<string>}
      *
      * @throws AgentException
@@ -48,6 +50,7 @@ final class Provisioner
 
         $record = DB::transaction(function () use ($app, $hostnames, $options, $laravel): Application {
             $record = Server::query()->firstOrFail()->applications()->create([
+                'hosting_account_id' => ($options['account'] ?? null) ?? HostingAccount::main()->id,
                 'slug' => $app['slug'],
                 'name' => ($options['name'] ?? null) ?: null,
                 'type' => $app['type'],

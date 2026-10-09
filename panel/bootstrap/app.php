@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AuthorizeWebsite;
 use App\Http\Middleware\SecureSessionCookie;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\VerifyCloudflareAccess;
@@ -7,6 +8,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -21,7 +23,9 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->web(prepend: [VerifyCloudflareAccess::class, SecureSessionCookie::class], append: [SecurityHeaders::class]);
+        $middleware->web(prepend: [VerifyCloudflareAccess::class, SecureSessionCookie::class], append: [SecurityHeaders::class, AuthorizeWebsite::class]);
+        // The account boundary needs the signed-in user and the bound website: after both.
+        $middleware->appendToPriorityList(SubstituteBindings::class, AuthorizeWebsite::class);
         $middleware->redirectGuestsTo(fn (): string => route('login'));
         $middleware->redirectUsersTo(fn (): string => route('dashboard'));
         // File contents (the File Manager's editor, the .env editor) are saved byte for byte.

@@ -34,6 +34,7 @@
                     </form>
                 </div>
             </div>
+            @can('delete', $application)
             <div class="card card-danger">
                 <div class="card-head"><h2>Delete the database</h2></div>
                 <form method="POST" action="{{ route('databases.destroy', $application) }}" class="card-pad grid gap-3" data-confirm="Every table and every row is deleted for good. Make a backup first if you may need the data." data-confirm-title="Delete the database?" data-confirm-label="Delete for good" data-confirm-danger>
@@ -44,6 +45,7 @@
                     <button type="submit" class="btn btn-danger">Delete database</button>
                 </form>
             </div>
+            @endcan
         </div>
     </div>
 @elseif ($database)

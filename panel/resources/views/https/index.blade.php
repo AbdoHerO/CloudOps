@@ -2,7 +2,7 @@
 @section('title', 'Domains & SSL')
 @section('content')
 <x-page-head title="Domains & SSL" subtitle="Domains you manage get HTTPS for every website under them, renewed automatically.">
-    @if ($status)
+    @if ($status && auth()->user()->is_admin)
         <form method="POST" action="{{ route('https.renew') }}">
             @csrf
             <button type="submit" class="btn btn-secondary" data-loading="Checking…"><x-icon name="refresh-cw" :size="16" /> Check and renew now</button>
@@ -20,7 +20,7 @@
         $byZone = collect($status['hostnames'])->groupBy(fn ($h) => $h['zone'] ?? '');
     @endphp
 
-    @if ($status['token'] !== 'ok')
+    @if ($status['token'] !== 'ok' && auth()->user()->is_admin)
         <x-alert tone="warn" class="mb-5" title="Certificates cannot be issued or renewed right now.">CloudOps' Cloudflare token is {{ $status['token'] === 'missing' ? 'not on the server' : 'not usable' }}. Existing certificates keep working until they expire.</x-alert>
     @endif
 
@@ -73,7 +73,11 @@
                 </div>
             @empty
                 <div class="card">
-                    <x-empty icon="globe" title="No managed domain yet">Add a domain you own on Cloudflare: every website under it gets HTTPS automatically.</x-empty>
+                    @can('admin')
+                        <x-empty icon="globe" title="No managed domain yet">Add a domain you own on Cloudflare: every website under it gets HTTPS automatically.</x-empty>
+                    @else
+                        <x-empty icon="globe" title="No managed domain covers your websites">The server's administrator secures domains; your websites under them get HTTPS automatically.</x-empty>
+                    @endcan
                 </div>
             @endforelse
 
@@ -94,6 +98,7 @@
         </div>
 
         <div class="grid content-start gap-5">
+            @can('admin')
             <div class="card">
                 <div class="card-head"><h2>Add a domain</h2></div>
                 <form method="POST" action="{{ route('https.zones.store') }}" class="card-pad grid gap-4">
@@ -106,6 +111,7 @@
                     <button type="submit" class="btn btn-primary" data-loading="Securing…"><x-icon name="shield-check" :size="16" /> Add and secure</button>
                 </form>
             </div>
+            @endcan
             <div class="card card-pad grid gap-3 text-[13px] soft">
                 <div class="flex gap-2.5"><x-icon name="lock" :size="16" class="mt-0.5 flex-none text-brand" /><span>Private keys are created on this server and never leave it.</span></div>
                 <div class="flex gap-2.5"><x-icon name="refresh-cw" :size="16" class="mt-0.5 flex-none text-brand" /><span>Certificates last {{ $status['validity_days'] }} days and renew by themselves; a renewed certificate is tested before use and the previous one keeps serving if it is refused.</span></div>

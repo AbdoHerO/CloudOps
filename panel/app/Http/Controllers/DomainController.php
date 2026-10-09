@@ -9,6 +9,7 @@ use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Domains\DnsCheck;
 use App\Models\Application;
+use App\Support\Access;
 use App\Support\Activity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -71,6 +72,9 @@ final class DomainController
         if (count($hostnames) >= 10) {
             return back()->withErrors(['hostname' => 'An application has at most 10 domains.']);
         }
+        if (($taken = Access::hostnameTaken([$data['hostname']], $application)) !== null) {
+            return back()->withErrors(['hostname' => $taken]);
+        }
 
         return $this->apply($application, $agent, [...$hostnames, $data['hostname']], "{$data['hostname']} added. Point its DNS at this server.",
             ['domain.add', "Added the domain {$data['hostname']}"]);
@@ -120,7 +124,7 @@ final class DomainController
         try {
             $record = $agent->setHostnames($application->slug, $hostnames);
         } catch (AgentError $e) {
-            return back()->withErrors(['hostname' => "The agent refused: {$e->errorCode}: {$e->getMessage()}"]);
+            return back()->withErrors(['hostname' => Access::refusal($e)]);
         } catch (AgentException $e) {
             return back()->withErrors(['hostname' => $e->getMessage()]);
         }

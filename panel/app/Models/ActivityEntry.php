@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property ?int $application_id
+ * @property ?int $hosting_account_id kept when the website is deleted, for the account's history
  * @property ?string $website
  * @property ?int $user_id
  * @property string $actor
@@ -27,7 +28,7 @@ use Illuminate\Support\Carbon;
  * @property-read ?User $user
  * @property-read ?Application $application
  */
-#[Fillable(['application_id', 'website', 'user_id', 'actor', 'action', 'summary', 'outcome', 'ip'])]
+#[Fillable(['application_id', 'hosting_account_id', 'website', 'user_id', 'actor', 'action', 'summary', 'outcome', 'ip'])]
 class ActivityEntry extends Model
 {
     use MassPrunable;
@@ -46,10 +47,23 @@ class ActivityEntry extends Model
 
     protected $table = 'activity_log';
 
+    /**
+     * The entries $user may read: their accounts' (deleted websites included) and their own
+     * sign-ins; everything for an administrator.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        if (! $user->is_admin) {
+            $query->where(fn (Builder $q) => $q->whereIn('hosting_account_id', $user->accountIds())->orWhere('user_id', $user->id));
+        }
+    }
+
     /** What each family of actions is called in the panel's filter. */
     public const KINDS = [
         'website' => 'Websites', 'deploy' => 'Deployments', 'files' => 'Files', 'env' => 'Settings', 'database' => 'Databases',
-        'domain' => 'Domains & SSL', 'workers' => 'Workers', 'backup' => 'Backups', 'auth' => 'Sign-ins', 'job' => 'Jobs',
+        'domain' => 'Domains & SSL', 'workers' => 'Workers', 'backup' => 'Backups', 'auth' => 'Sign-ins', 'job' => 'Jobs', 'account' => 'Accounts',
     ];
 
     /**

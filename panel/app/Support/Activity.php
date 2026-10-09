@@ -21,6 +21,7 @@ final class Activity
             $actor = Actor::current();
             ActivityEntry::query()->create([
                 'application_id' => $application?->id,
+                'hosting_account_id' => $application?->hosting_account_id,
                 'website' => $application?->slug,
                 'user_id' => str_starts_with($actor, 'user:') ? (int) substr($actor, 5) : null,
                 'actor' => mb_substr($actor, 0, 128),

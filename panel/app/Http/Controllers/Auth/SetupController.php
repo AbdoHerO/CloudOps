@@ -10,6 +10,7 @@ use App\Auth\SecretGenerator;
 use App\Auth\Totp;
 use App\Http\Middleware\VerifyCloudflareAccess;
 use App\Models\AuditEvent;
+use App\Models\HostingAccount;
 use App\Models\User;
 use App\Support\Activity;
 use Illuminate\Contracts\View\View;
@@ -111,11 +112,15 @@ final class SetupController
                     return null;
                 }
 
-                return User::query()->create([
+                // The first account runs the server (administrator) and owns the first hosting account.
+                $user = User::query()->create([
                     'name' => $pending['name'], 'email' => $pending['email'], 'password' => $pending['password'],
                     'two_factor_secret' => $secret, 'two_factor_recovery_codes' => $hashes,
-                    'two_factor_confirmed_at' => now(), 'two_factor_last_step' => $step,
+                    'two_factor_confirmed_at' => now(), 'two_factor_last_step' => $step, 'is_admin' => true,
                 ]);
+                HostingAccount::main()->users()->attach($user->id, ['role' => 'owner']);
+
+                return $user;
             });
         });
         $request->session()->forget(self::PENDING);

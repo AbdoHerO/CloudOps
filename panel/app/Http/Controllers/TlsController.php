@@ -8,6 +8,7 @@ use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Jobs\Hosting\HostingJobs;
+use App\Support\Access;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,6 +27,9 @@ final class TlsController
         $agentError = null;
         try {
             $status = $agent->tlsStatus();
+            if (! Access::user()->is_admin) {
+                $status = self::onlyMine($status);
+            }
         } catch (AgentError $e) {
             $agentError = "{$e->errorCode}: {$e->getMessage()}";
         } catch (AgentException $e) {
@@ -47,6 +51,40 @@ final class TlsController
         $job = $jobs->start('domain.secure', $data['zone'], ['zone' => $data['zone']]);
 
         return redirect()->route('jobs.show', $job);
+    }
+
+    /**
+     * What a member sees: their websites' hostnames, the domains these are under and the
+     * certificates that cover them. The rest of the server stays the administrator's.
+     *
+     * @param  array<string, mixed>  $status
+     * @return array<string, mixed>
+     */
+    private static function onlyMine(array $status): array
+    {
+        $mine = Access::websites()->pluck('slug')->all();
+        /** @var list<array<string, mixed>> $hostnames */
+        $hostnames = array_values(array_filter((array) $status['hostnames'], fn (array $h): bool => in_array($h['slug'], $mine, true)));
+        $names = array_map(fn (array $h): string => (string) $h['hostname'], $hostnames);
+        $zones = array_map(fn (array $h): string => (string) ($h['zone'] ?? ''), $hostnames);
+        $covers = fn (string $name, string $host): bool => $name === $host
+            || (str_starts_with($name, '*.') && str_contains($host, '.') && substr($host, strpos($host, '.') + 1) === substr($name, 2));
+        $status['hostnames'] = $hostnames;
+        $status['zones'] = array_values(array_intersect((array) $status['zones'], $zones));
+        $status['certificates'] = array_values(array_filter((array) $status['certificates'], function (array $c) use ($names, $covers): bool {
+            foreach ((array) $c['names'] as $name) {
+                foreach ($names as $host) {
+                    if ($covers((string) $name, $host)) {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }));
+        $status['last_run'] = null;
+
+        return $status;
     }
 
     public function renew(HostingJobs $jobs): RedirectResponse

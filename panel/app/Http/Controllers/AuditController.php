@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Models\ActivityEntry;
-use App\Models\Application;
+use App\Support\Access;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 
@@ -20,7 +20,7 @@ final class AuditController
         $website = (string) $request->query('website', '');
         $kind = (string) $request->query('kind', '');
         $q = trim((string) $request->query('q', ''));
-        $entries = ActivityEntry::query()->with('user')->latest('id')
+        $entries = ActivityEntry::query()->visibleTo(Access::user())->with('user')->latest('id')
             ->when($website !== '', fn ($query) => $query->where('website', $website))
             ->when(isset(ActivityEntry::KINDS[$kind]), fn ($query) => $query->where('action', 'like', $kind.'.%'))
             ->when($q !== '', fn ($query) => $query->where('summary', 'like', '%'.addcslashes(mb_substr($q, 0, 100), '%_\\').'%'))
@@ -28,8 +28,8 @@ final class AuditController
 
         return view('jobs.audit', [
             'entries' => $entries, 'website' => $website, 'kind' => $kind, 'q' => $q,
-            'websites' => Application::query()->orderBy('slug')->pluck('slug')
-                ->merge(ActivityEntry::query()->whereNotNull('website')->distinct()->pluck('website'))->unique()->sort()->values(),
+            'websites' => Access::websites()->orderBy('slug')->pluck('slug')
+                ->merge(ActivityEntry::query()->visibleTo(Access::user())->whereNotNull('website')->distinct()->pluck('website'))->unique()->sort()->values(),
         ]);
     }
 }

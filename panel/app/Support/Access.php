@@ -1,0 +1,88 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Support;
+
+use App\Agent\Exceptions\AgentError;
+use App\Models\Application;
+use App\Models\HostingAccount;
+use App\Models\Hostname;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
+
+/**
+ * The account boundary for lists and forms (M10): which websites a user sees, where a new
+ * website goes, and what a refusal may say. Routes about one website are guarded by the
+ * AuthorizeWebsite middleware and ApplicationPolicy.
+ */
+final class Access
+{
+    public static function user(): User
+    {
+        $user = Auth::user();
+        abort_unless($user instanceof User, 403);
+
+        return $user;
+    }
+
+    /**
+     * @return Builder<Application>
+     */
+    public static function websites(): Builder
+    {
+        return Application::query()->visibleTo(self::user());
+    }
+
+    /**
+     * The hosting account a new website goes to: the one chosen in the form, which must be one
+     * where the user may create websites; without a choice, their first such account. Null when
+     * the choice is not one of theirs (the form says so, without telling whether it exists).
+     */
+    public static function newWebsiteAccount(Request $request): ?HostingAccount
+    {
+        $accounts = self::user()->creatableAccounts();
+        $chosen = $request->input('account');
+        if ($chosen === null || $chosen === '') {
+            return $accounts->sortBy('id')->first();
+        }
+
+        return $accounts->firstWhere('id', (int) $chosen);
+    }
+
+    /**
+     * Why one of $hostnames cannot be used: it is a domain of another website. The other website
+     * is named only when the user may see it.
+     *
+     * @param  list<string>  $hostnames
+     */
+    public static function hostnameTaken(array $hostnames, ?Application $except = null): ?string
+    {
+        $taken = Hostname::query()->with('application')->whereIn('hostname', $hostnames)
+            ->when($except !== null, fn ($q) => $q->where('application_id', '!=', $except?->id))->first();
+        if ($taken === null) {
+            return null;
+        }
+        $other = $taken->application;
+
+        return $other !== null && Gate::forUser(self::user())->allows('view', $other)
+            ? "{$taken->hostname} is already a domain of the website {$other->label()}: remove it there first."
+            : "{$taken->hostname} is already used by another website on this server.";
+    }
+
+    /**
+     * What the panel shows when the agent refuses. An administrator sees the agent's words; a
+     * member does not learn what else the server hosts (a hostname conflict names the site).
+     */
+    public static function refusal(AgentError $e): string
+    {
+        if (self::user()->is_admin) {
+            return "The agent refused: {$e->errorCode}: {$e->getMessage()}";
+        }
+
+        return $e->errorCode === 'conflict' ? 'That is already in use on this server.' : "The server refused: {$e->getMessage()}";
+    }
+}

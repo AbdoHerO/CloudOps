@@ -3,17 +3,19 @@
 @php
     $primary = $application->primaryHostname();
     $secure = $primary !== null && (isset(($record ?? [])['tls'][$primary]) || isset(($tls ?? [])[$primary]));
+    // A viewer sees the sections that show no file, setting or log (ApplicationPolicy).
+    $operate = auth()->user()->can('operate', $application);
     $tabs = array_filter([
         'overview' => ['Overview', 'house', route('applications.show', $application)],
         'deployments' => ['Deployments', 'rocket', route('deployments.index', $application)],
-        'files' => ['Files', 'folder-open', route('files.index', $application)],
+        'files' => $operate ? ['Files', 'folder-open', route('files.index', $application)] : null,
         'domains' => ['Domains', 'globe', route('domains.index', $application)],
-        'environment' => ['Environment', 'key-round', route('environment.edit', $application)],
-        'database' => ['Database', 'database', route('databases.show', $application)],
+        'environment' => $operate ? ['Environment', 'key-round', route('environment.edit', $application)] : null,
+        'database' => $operate ? ['Database', 'database', route('databases.show', $application)] : null,
         'workers' => $application->type === 'laravel' ? ['Workers', 'cpu', route('workers.show', $application)] : null,
-        'logs' => ['Logs', 'scroll-text', route('logs.show', $application)],
+        'logs' => $operate ? ['Logs', 'scroll-text', route('logs.show', $application)] : null,
         'backups' => ['Backups', 'archive', route('backups.index', $application)],
-        'settings' => ['Settings', 'settings', route('settings.edit', $application)],
+        'settings' => $operate ? ['Settings', 'settings', route('settings.edit', $application)] : null,
     ]);
 @endphp
 @section('crumbs')
@@ -42,10 +44,14 @@
         @if ($primary && $application->status === 'deployed')
             <a class="btn btn-secondary" href="{{ ($secure ? 'https' : 'http') }}://{{ $primary }}/" rel="noreferrer" target="_blank"><x-icon name="external-link" :size="16" /> Visit</a>
         @endif
-        <form method="POST" action="{{ route('deployments.store', $application) }}">
-            @csrf
-            <button type="submit" class="btn btn-primary" data-loading="Starting…"><x-icon name="rocket" :size="16" /> Deploy now</button>
-        </form>
+        @if ($operate)
+            <form method="POST" action="{{ route('deployments.store', $application) }}">
+                @csrf
+                <button type="submit" class="btn btn-primary" data-loading="Starting…"><x-icon name="rocket" :size="16" /> Deploy now</button>
+            </form>
+        @else
+            <x-badge>View only</x-badge>
+        @endif
     </div>
 </div>
 <nav class="tabs" aria-label="Website sections">

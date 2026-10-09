@@ -2,11 +2,15 @@
      $applications: Application[] with hostnames (healthChecks and deployments when loaded). --}}
 @if ($applications->isEmpty())
     <x-empty icon="globe" title="No website yet">
-        Create your first website: upload a ZIP of it, or connect a Git repository. CloudOps prepares the server, the database and HTTPS for you.
-        <x-slot:action>
-            <a class="btn btn-primary" href="{{ route('import.create') }}"><x-icon name="file-up" :size="16" /> Upload a ZIP</a>
-            <a class="btn btn-secondary" href="{{ route('applications.create') }}"><x-icon name="git-branch" :size="16" /> From Git</a>
-        </x-slot:action>
+        @can('create-website')
+            Create your first website: upload a ZIP of it, or connect a Git repository. CloudOps prepares the server, the database and HTTPS for you.
+            <x-slot:action>
+                <a class="btn btn-primary" href="{{ route('import.create') }}"><x-icon name="file-up" :size="16" /> Upload a ZIP</a>
+                <a class="btn btn-secondary" href="{{ route('applications.create') }}"><x-icon name="git-branch" :size="16" /> From Git</a>
+            </x-slot:action>
+        @else
+            No website is shared with you yet. Ask the owner of the hosting account to add you.
+        @endcan
     </x-empty>
 @else
 <div class="table-wrap">

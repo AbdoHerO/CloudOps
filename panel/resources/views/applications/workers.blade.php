@@ -33,17 +33,20 @@
             <x-empty icon="cpu" title="No worker running">Choose how many workers to run with the form on the right. A website without queued jobs does not need any.</x-empty>
         @endif
         @if (count($running) > 0)
+            @can('operate', $application)
             <form method="POST" action="{{ route('workers.restart', $application) }}" class="card-foot">
                 @csrf
                 <span class="text-xs muted">Restart them after changing settings by hand. Each one finishes its current job first.</span>
                 <button type="submit" class="btn btn-secondary btn-sm" data-loading="Restarting…"><x-icon name="refresh-cw" :size="14" /> Restart workers</button>
             </form>
+            @endcan
         @endif
     </div>
 
     <div class="grid content-start gap-5">
         <div class="card">
             <div class="card-head"><h2>Worker settings</h2></div>
+            @can('operate', $application)
             <form method="POST" action="{{ route('workers.apply', $application) }}" class="card-pad grid gap-4">
                 @csrf
                 <div class="field">
@@ -61,6 +64,7 @@
                 </div>
                 <button type="submit" class="btn btn-primary" data-loading="Applying…">Apply</button>
             </form>
+            @endcan
         </div>
 
         <div class="card">
@@ -74,6 +78,7 @@
             @if ($application->initial_scheduler)
                 <div class="card-pad pb-0"><x-alert tone="info">Chosen when the website was created: it is turned on after the first successful deployment.</x-alert></div>
             @endif
+            @can('operate', $application)
             <form method="POST" action="{{ route('workers.scheduler', $application) }}" class="card-pad">
                 @csrf
                 <input type="hidden" name="enabled" value="{{ $schedulerOn ? '0' : '1' }}">
@@ -81,6 +86,7 @@
                     <x-icon :name="$schedulerOn ? 'pause' : 'play'" :size="15" /> {{ $schedulerOn ? 'Turn off' : 'Turn on' }}
                 </button>
             </form>
+            @endcan
         </div>
     </div>
 </div>

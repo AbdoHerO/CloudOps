@@ -46,11 +46,13 @@
                         @elseif (($https[$hostname]['status'] ?? '') === 'pending')
                             <div class="flex flex-wrap items-center gap-2">
                                 <x-badge tone="warn">HTTPS pending</x-badge>
+                                @can('operate', $application)
                                 <form method="POST" action="{{ route('certificates.store', $application) }}">
                                     @csrf
                                     <input type="hidden" name="hostname" value="{{ $hostname }}">
                                     <button type="submit" class="btn btn-secondary btn-sm" data-loading="Securing…">Enable now</button>
                                 </form>
+                                @endcan
                             </div>
                         @else
                             <x-badge>HTTP only</x-badge>
@@ -60,17 +62,21 @@
                     <td>
                         @if ($i !== 0)
                             <div class="flex justify-end gap-2">
+                                @can('operate', $application)
                                 <form method="POST" action="{{ route('domains.primary', $application) }}">
                                     @csrf
                                     <input type="hidden" name="hostname" value="{{ $hostname }}">
                                     <button type="submit" class="btn btn-ghost btn-sm">Make primary</button>
                                 </form>
+                                @endcan
+                                @can('operate', $application)
                                 <form method="POST" action="{{ route('domains.destroy', $application) }}" data-confirm="{{ $hostname }} stops showing this website right away." data-confirm-title="Remove {{ $hostname }}?" data-confirm-label="Remove" data-confirm-danger>
                                     @csrf
                                     @method('DELETE')
                                     <input type="hidden" name="hostname" value="{{ $hostname }}">
                                     <button type="submit" class="btn btn-danger-soft btn-sm" aria-label="Remove {{ $hostname }}"><x-icon name="trash-2" :size="14" /></button>
                                 </form>
+                                @endcan
                             </div>
                         @endif
                     </td>
@@ -79,6 +85,7 @@
             </tbody>
         </table>
     </div>
+    @can('operate', $application)
     <form method="POST" action="{{ route('domains.store', $application) }}" class="card-foot justify-start">
         @csrf
         <label for="hostname" class="sr-only">Add a domain</label>
@@ -86,6 +93,7 @@
         <button type="submit" class="btn btn-primary" data-loading="Adding…"><x-icon name="plus" :size="16" /> Add domain</button>
         <span class="text-xs muted">Refused if anything else on this server already uses it. The previous setup keeps working if the change cannot be applied.</span>
     </form>
+    @endcan
 </div>
 
 <div class="section card">

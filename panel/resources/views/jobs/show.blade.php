@@ -55,7 +55,7 @@
 
     <div class="flex flex-wrap items-center justify-between gap-3">
         <a class="btn btn-ghost" href="{{ $back[0] }}"><x-icon name="arrow-left" :size="16" /> {{ $back[1] }}</a>
-        @if ($job->status === 'queued')
+        @if ($job->status === 'queued' && ($job->application === null || auth()->user()->can('operate', $job->application)))
             <form method="POST" action="{{ route('jobs.cancel', $job) }}">
                 @csrf
                 <button type="submit" class="btn btn-secondary">Cancel</button>

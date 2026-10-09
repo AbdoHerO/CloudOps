@@ -94,10 +94,12 @@
                 <div class="min-w-0 flex-1">
                     <div class="font-medium">Deploy</div>
                     <p class="mt-1 soft">@if ($application->isUploaded())CloudOps copies the uploaded files @else CloudOps downloads branch <span class="mono">{{ $application->repository_branch }}</span>@endif, installs it, checks it works, and only then puts it online.</p>
+                    @can('operate', $application)
                     <form method="POST" action="{{ route('deployments.store', $application) }}" class="mt-3">
                         @csrf
                         <button type="submit" class="btn btn-primary" data-loading="Starting…"><x-icon name="rocket" :size="16" /> Deploy now</button>
                     </form>
+                    @endcan
                 </div>
             </li>
         </ol>
@@ -107,6 +109,7 @@
 <div class="section grid gap-5 lg:grid-cols-3">
     <div class="card lg:col-span-2">
         <div class="card-head"><h2>Deploy a new version</h2></div>
+        @can('operate', $application)
         <form method="POST" action="{{ route('deployments.store', $application) }}" class="card-pad grid gap-4">
             @csrf
             <p class="soft">@if ($application->isUploaded())Publishes the files in <a href="{{ route('files.index', ['application' => $application, 'area' => 'source']) }}">Website files</a>@else Builds branch <span class="mono">{{ $application->repository_branch }}</span> of <span class="mono break-all">{{ $application->repository_url }}</span>@endif beside the live version and switches only when it answers correctly. If it fails after the switch, the previous version comes back automatically.</p>
@@ -124,14 +127,21 @@
                 @endif
             </div>
         </form>
+        @else
+        <p class="card-pad soft">You follow this website's deployments; deploying needs the Developer or Owner role in its hosting account.</p>
+        @endcan
         @if ($previousRelease)
+            @can('operate', $application)
             <form id="rollback-form" method="POST" action="{{ route('deployments.revert', $application) }}" data-confirm="The website switches back to the version deployed before ({{ $previousRelease }}). Nothing is rebuilt and the database is not changed." data-confirm-title="Roll back to the previous version?" data-confirm-label="Roll back">
                 @csrf
                 <input type="hidden" name="release" value="{{ $previousRelease }}">
             </form>
+            @endcan
         @endif
         @if ($application->type === 'laravel' && $workerCount > 0)
+            @can('operate', $application)
             <form id="restart-workers-form" method="POST" action="{{ route('workers.restart', $application) }}">@csrf</form>
+            @endcan
         @endif
     </div>
 

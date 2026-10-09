@@ -30,6 +30,8 @@ class UserFactory extends Factory
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
+            // The single owner of a server is its administrator; isolation tests make members explicitly.
+            'is_admin' => true,
         ];
     }
 
