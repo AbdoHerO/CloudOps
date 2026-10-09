@@ -26,6 +26,7 @@
 # would give it the agent socket.
 #
 # Usage (root): sudo bash install-panel.sh --apply --tarball PATH --sha256 HEX
+#               (the tarball and its SHA-256 come from scripts/package-panel.sh)
 #               sudo bash install-panel.sh --verify
 # =============================================================================================
 
@@ -503,6 +504,10 @@ apply() {
   install -m 0640 -o root -g "$PANEL_USER" "$TARBALL" "$ROOT/.cache/panel-release.tgz"
   as_panel tar -xzf "$ROOT/.cache/panel-release.tgz" -C "$release" --no-same-owner --no-same-permissions
   rm -f "$ROOT/.cache/panel-release.tgz"
+  if [[ ! -f $release/public/build/manifest.json ]]; then
+    rm -rf -- "$release"
+    die "the tarball has no compiled front-end assets (public/build): build it with scripts/package-panel.sh"
+  fi
   rm -rf "$release/storage"
   as_panel ln -s "$ROOT/shared/storage" "$release/storage"
   as_panel ln -s "$ROOT/shared/.env" "$release/.env"

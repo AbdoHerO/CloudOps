@@ -57,7 +57,7 @@ jobs:
         # 24 notes are known and harmless for a read-only report).
         run: |
           shellcheck --version
-          shellcheck --severity=style --external-sources scripts/bootstrap-host.sh scripts/install-agent.sh scripts/install-panel.sh             scripts/setup-mysql.sh scripts/uninstall.sh scripts/secret-scan.sh
+          shellcheck --severity=style --external-sources scripts/bootstrap-host.sh scripts/install-agent.sh scripts/install-panel.sh             scripts/package-panel.sh scripts/setup-mysql.sh scripts/uninstall.sh scripts/secret-scan.sh
           shellcheck --severity=error --external-sources scripts/vps-audit.sh
           shellcheck --severity=warning --external-sources agent/test/*.sh
 
@@ -238,6 +238,21 @@ jobs:
 
       - name: Static analysis (PHPStan / Larastan)
         run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: panel/package-lock.json
+
+      - name: Front-end build (Vite)
+        # The release tarball carries public/build (scripts/package-panel.sh): the build must work
+        # from the committed lockfile, and npm audit must find nothing high or critical.
+        run: |
+          npm ci --no-fund
+          npm audit --audit-level=high
+          npm run build
+          test -f public/build/manifest.json
 
       - name: Tests (Pest)
         run: |
