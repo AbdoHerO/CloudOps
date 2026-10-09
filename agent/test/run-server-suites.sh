@@ -37,6 +37,7 @@ cleanup() {
 
 "${SSH[@]}" 'rm -rf ~/cloudops-tests && mkdir -p ~/cloudops-tests' || exit 1
 tar -C "$HERE" -czf - . | "${SSH[@]}" 'tar -xzf - -C ~/cloudops-tests' || exit 1
+tar -C "$HERE/../.." -czf - contracts | "${SSH[@]}" 'tar -xzf - -C ~/cloudops-tests' || exit 1
 trap cleanup EXIT
 
 needs_fixture=0

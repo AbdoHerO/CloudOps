@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 // fixture builds an application folder like the agent's: source/, a live release behind
@@ -112,8 +114,8 @@ func TestSymlinksNeverLeadOutside(t *testing.T) {
 			t.Errorf("read %s was allowed", p)
 		}
 	}
-	if _, e := f.do(t, Request{Op: "list", Path: "evil"}, nil); e == nil {
-		t.Error("listing through a symlink was allowed")
+	if _, e := f.do(t, Request{Op: "list", Path: "evil"}, nil); e == nil || e.Code != CodeDenied {
+		t.Errorf("listing a symlinked folder: %v, want denied", e)
 	}
 	if _, e := f.do(t, Request{Op: "write", Path: "evil/planted", Size: 1}, []byte("x")); e == nil {
 		t.Error("writing through a symlink was allowed")
@@ -465,4 +467,56 @@ func TestMainReadsOneLineAndRejectsUnknownFields(t *testing.T) {
 	if code := Main(strings.NewReader(`{"op":"list","command":"id"}`+"\n"), &out, &errb); code != 2 || !strings.Contains(errb.String(), "invalid_params") {
 		t.Fatalf("unknown field accepted: %d %s", code, errb.String())
 	}
+}
+
+// The agent's systemd unit blocks openat2 (RestrictSUIDSGID): every rule must hold the same
+// with the component-by-component walk that replaces it there.
+func TestEverythingAlsoHoldsWithoutOpenat2(t *testing.T) {
+	noOpenat2.Store(true)
+	defer noOpenat2.Store(false)
+	for name, test := range map[string]func(*testing.T){
+		"list": TestListShowsEntriesAndHidesTemporaryFiles, "symlinks": TestSymlinksNeverLeadOutside,
+		"app folder": TestTheApplicationFolderMustNotBeASymlink, "protected": TestProtectedFilesAreNeverReadWrittenOrRemoved,
+		"write": TestWriteReadAndConflicts, "upload": TestUploadIsAllOrNothing, "folders": TestFolderOperations,
+		"areas": TestAreasAndReadOnlyLogs, "extract": TestExtractIsSafe, "zip slip": TestExtractRefusesZipSlipAndAbsolutePaths,
+		"bombs": TestExtractRefusesBombsAndLiesAndLeavesNothing, "archive": TestArchiveAndDownload,
+	} {
+		t.Run(name, test)
+	}
+}
+
+func TestWalkRefusesWhatOpenat2Refuses(t *testing.T) {
+	f := newFixture(t)
+	must(t, os.Symlink(f.outside, filepath.Join(f.app, "source/out")))
+	must(t, os.Symlink("index.php", filepath.Join(f.app, "source/alias.php")))
+	root, err := unix.Open(filepath.Join(f.app, "source"), unix.O_RDONLY|unix.O_DIRECTORY, 0)
+	must(t, err)
+	defer func() { _ = unix.Close(root) }()
+	for rel, want := range map[string]error{
+		"out/passwd": unix.ELOOP, "out": unix.ELOOP, "alias.php": unix.ELOOP, "../shop": unix.EXDEV, "/etc/passwd": unix.EXDEV, "a//b": unix.EXDEV,
+	} {
+		if fd, err := walk(root, rel, unix.O_RDONLY, 0); !errors.Is(err, want) {
+			if err == nil {
+				_ = unix.Close(fd)
+			}
+			t.Errorf("walk(%q) = %v, want %v", rel, err, want)
+		}
+	}
+	if fd, err := walk(root, "out", unix.O_PATH, 0); !errors.Is(err, unix.ELOOP) {
+		if err == nil {
+			_ = unix.Close(fd)
+		}
+		t.Errorf("walk O_PATH on a symlink = %v, want ELOOP", err)
+	}
+	if fd, err := walk(root, "out", unix.O_RDONLY|unix.O_DIRECTORY, 0); !errors.Is(err, unix.ELOOP) {
+		if err == nil {
+			_ = unix.Close(fd)
+		}
+		t.Errorf("walk O_DIRECTORY on a symlink = %v, want ELOOP", err)
+	}
+	fd, err := walk(root, "app", unix.O_RDONLY|unix.O_DIRECTORY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = unix.Close(fd)
 }

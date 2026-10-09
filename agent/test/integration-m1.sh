@@ -119,8 +119,12 @@ for op in shell.execute exec.run command.run run.command docker.container.stop j
   expect "$op is refused" panel unknown_operation "$op"
 done
 # Every operation the catalogue still marks 'planned' must be refused, whatever its parameters.
-CATALOGUE="$(dirname -- "${BASH_SOURCE[0]}")/../../contracts/catalogue.json"
-if [[ -f $CATALOGUE ]]; then
+# In a checkout the catalogue is two levels up; run-server-suites.sh copies it next to the tests.
+CATALOGUE=""
+for c in "$(dirname -- "${BASH_SOURCE[0]}")/../../contracts/catalogue.json" "$(dirname -- "${BASH_SOURCE[0]}")/contracts/catalogue.json"; do
+  [[ -f $c ]] && CATALOGUE=$c && break
+done
+if [[ -n $CATALOGUE ]]; then
   PLANNED=$(python3 -c 'import json,sys; print(" ".join(o["name"] for o in json.load(open(sys.argv[1]))["operations"] if o["status"] == "planned"))' "$CATALOGUE")
   for op in $PLANNED; do
     expect "planned $op is refused" panel unknown_operation "$op"

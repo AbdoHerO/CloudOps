@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 
 	"golang.org/x/sys/unix"
 )
@@ -88,20 +89,100 @@ func openArea(appsRoot, slug, area string, create bool) (r *root, exists bool, e
 	return &root{fd: fd, area: area}, true, nil
 }
 
+// noOpenat2 is set once openat2 answers ENOSYS. The agent's systemd unit (RestrictSUIDSGID=yes)
+// blocks openat2 altogether, since systemd cannot inspect its flags, and the helper inherits
+// that filter; it then resolves with walk, which enforces the same rules.
+var noOpenat2 atomic.Bool
+
 // openat2 resolves rel beneath dirfd with resolveFlags, retrying the rare EAGAIN the kernel
-// returns when a rename races with the lookup.
+// returns when a rename races with the lookup, or with walk where openat2 is unavailable.
 func openat2(dirfd int, rel string, flags int, mode uint32) (int, error) {
+	if noOpenat2.Load() {
+		return walk(dirfd, rel, flags, mode)
+	}
 	how := unix.OpenHow{Flags: uint64(flags) | unix.O_CLOEXEC, Mode: uint64(mode), Resolve: resolveFlags}
 	if flags&unix.O_CREAT == 0 {
 		how.Mode = 0
 	}
 	for i := 0; ; i++ {
 		fd, err := unix.Openat2(dirfd, rel, &how)
-		if errors.Is(err, unix.EAGAIN) && i < 5 {
+		switch {
+		case errors.Is(err, unix.EAGAIN) && i < 5:
 			continue
+		case errors.Is(err, unix.ENOSYS):
+			noOpenat2.Store(true)
+			return walk(dirfd, rel, flags, mode)
 		}
 		return fd, err
 	}
+}
+
+// walk resolves rel one component at a time from dirfd, as openat2 with resolveFlags would:
+// every component is opened relative to the previous one with O_NOFOLLOW (a symlink anywhere,
+// the last component included, fails with ELOOP), ".." and absolute paths are refused, and
+// every step must stay on dirfd's filesystem (EXDEV otherwise).
+func walk(dirfd int, rel string, flags int, mode uint32) (int, error) {
+	if rel == "" || strings.HasPrefix(rel, "/") {
+		return -1, unix.EXDEV
+	}
+	parts := strings.Split(rel, "/")
+	for _, p := range parts {
+		if p == "" || p == "." || p == ".." {
+			return -1, unix.EXDEV
+		}
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(dirfd, &st); err != nil {
+		return -1, err
+	}
+	dev := st.Dev
+	cur := dirfd
+	release := func() {
+		if cur != dirfd {
+			_ = unix.Close(cur)
+		}
+	}
+	for _, p := range parts[:len(parts)-1] {
+		next, err := unix.Openat(cur, p, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if err != nil {
+			if errors.Is(err, unix.ENOTDIR) {
+				// O_DIRECTORY|O_NOFOLLOW on a symlink: the same refusal as openat2 gives
+				if s, lerr := lstatAt(cur, p); lerr == nil && kind(s.Mode) == "link" {
+					err = unix.ELOOP
+				}
+			}
+			release()
+			return -1, err
+		}
+		release()
+		cur = next
+		if err := unix.Fstat(cur, &st); err != nil || st.Dev != dev {
+			release()
+			return -1, unix.EXDEV
+		}
+	}
+	last := parts[len(parts)-1]
+	fd, err := unix.Openat(cur, last, flags|unix.O_NOFOLLOW|unix.O_CLOEXEC, mode)
+	if errors.Is(err, unix.ENOTDIR) {
+		if s, lerr := lstatAt(cur, last); lerr == nil && kind(s.Mode) == "link" {
+			err = unix.ELOOP // O_DIRECTORY|O_NOFOLLOW on a symlink: refused as a symlink
+		}
+	}
+	if err == nil && flags&unix.O_PATH != 0 {
+		// O_PATH|O_NOFOLLOW opens a symlink itself instead of failing: refuse it like openat2.
+		if err = unix.Fstat(fd, &st); err == nil && kind(st.Mode) == "link" {
+			_ = unix.Close(fd)
+			fd, err = -1, unix.ELOOP
+		}
+	}
+	if err == nil {
+		if err = unix.Fstat(fd, &st); err == nil && st.Dev != dev {
+			_ = unix.Close(fd)
+			fd, err = -1, unix.EXDEV
+		}
+	}
+	release()
+	return fd, err
 }
 
 // dir opens a folder of the area ("" is the area itself). The caller closes it.
