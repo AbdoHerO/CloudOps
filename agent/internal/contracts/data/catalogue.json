@@ -352,6 +352,48 @@
       "summary": "Delete a record CloudOps made. Any other record is refused.",
       "phase": 14, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 60, "secret_params": [], "idempotency": "Idempotent once deleted (not_found)."
+    },
+    {
+      "name": "backup.remote.key",
+      "summary": "Make the backup encryption key (an age X25519 identity and its public recipient), or check a recovery key typed back and give its recipient. The identity is the owner's recovery key: returned only when it is made.",
+      "phase": 21, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": ["identity"], "idempotency": "A new key each call; checking a key changes nothing."
+    },
+    {
+      "name": "backup.remote.test",
+      "summary": "Prove an off-server storage configuration (Cloudflare R2, S3-compatible) with real, scoped requests: write a random test object under the prefix's connection-test folder, read it back and compare its SHA-256, find it in a listing, delete it and check it is gone. Nothing else in the bucket is touched; the credentials are secret parameters and never stored.",
+      "phase": 21, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 120, "secret_params": ["access_key_id", "secret_access_key"], "idempotency": "read-only (the test object is removed)"
+    },
+    {
+      "name": "backup.remote.upload",
+      "summary": "Copy one local backup off the server: encrypted on the server to the given public recipient (age), uploaded as <prefix>backups/<slug>/<id>.tar.age, checked by its size, then its metadata and checksums written last. An upload that fails leaves no complete remote backup.",
+      "phase": 21, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 1800, "secret_params": ["access_key_id", "secret_access_key"], "idempotency": "Idempotent: uploading again replaces the copy."
+    },
+    {
+      "name": "backup.remote.list",
+      "summary": "The remote backups (of one website, or all) under the prefix, each marked complete when its metadata and data match, and what the prefix holds (objects, bytes).",
+      "phase": 21, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 120, "secret_params": ["access_key_id", "secret_access_key"], "idempotency": "read-only"
+    },
+    {
+      "name": "backup.remote.verify",
+      "summary": "Download a remote backup, decrypt it with the recovery key and check every checksum, without writing anything: the restore test that never touches production data.",
+      "phase": 21, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 1800, "secret_params": ["access_key_id", "secret_access_key", "identity"], "idempotency": "read-only"
+    },
+    {
+      "name": "backup.remote.fetch",
+      "summary": "Bring a remote backup back as a local backup of the website (decrypted and checked before it is kept), ready for the usual restore, which takes a safety backup first. Nothing live is changed.",
+      "phase": 21, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 1800, "secret_params": ["access_key_id", "secret_access_key", "identity"], "idempotency": "Refused when the backup is already on the server."
+    },
+    {
+      "name": "backup.remote.delete",
+      "summary": "Delete exactly one remote backup (its data and metadata objects); the slug is repeated as the confirmation. Never anything else in the bucket.",
+      "phase": 21, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 120, "secret_params": ["access_key_id", "secret_access_key"], "idempotency": "Idempotent once deleted."
     }
   ]
 }

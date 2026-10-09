@@ -339,6 +339,64 @@ func (e *Engine) prune(slug, keep string) {
 	}
 }
 
+// Local describes a finished local backup for a copy elsewhere: its manifest and its folder.
+func (e *Engine) Local(slug, id string) (Manifest, string, error) {
+	m, _, err := e.manifest(slug, id)
+	if err != nil {
+		return Manifest{}, "", err
+	}
+	return m, e.dir(slug, id), nil
+}
+
+// ErrExists: a backup with this id is already on the server.
+var ErrExists = errors.New("backup: this backup is already on the server")
+
+// Staging is the folder where a backup brought back from off-server storage is assembled before
+// Adopt (it does not exist yet; its parent is created root 0700). Its name is not a backup id,
+// so List and the retention ignore it.
+func (e *Engine) Staging(slug, id string) (string, error) {
+	if !apps.SlugRe.MatchString(slug) || !idRe.MatchString(id) {
+		return "", ErrNotFound
+	}
+	if _, err := os.Lstat(e.dir(slug, id)); err == nil {
+		return "", ErrExists
+	}
+	uid, gid := e.root()
+	if err := e.FS.MkdirAll(filepath.Join(e.Root, slug), 0o700, uid, gid); err != nil {
+		return "", err
+	}
+	staged := filepath.ToSlash(filepath.Join(e.Root, slug, ".incoming-"+id))
+	_ = e.FS.RemoveAll(staged) // a leftover of an interrupted fetch
+	return staged, nil
+}
+
+// Adopt makes a staged backup a local one, once its manifest and every part's checksum hold;
+// otherwise nothing is kept.
+func (e *Engine) Adopt(slug, id, staged string) (Summary, error) {
+	dir := e.dir(slug, id)
+	if _, err := os.Lstat(dir); err == nil {
+		_ = e.FS.RemoveAll(staged)
+		return Summary{}, ErrExists
+	}
+	if err := os.Rename(staged, dir); err != nil {
+		_ = e.FS.RemoveAll(staged)
+		return Summary{}, err
+	}
+	m, b, err := e.manifest(slug, id)
+	if err == nil {
+		for _, p := range []*Part{m.Database, m.Files} {
+			if p != nil && err == nil {
+				err = verify(dir+"/"+p.File, p.SHA256)
+			}
+		}
+	}
+	if err != nil {
+		_ = e.FS.RemoveAll(dir)
+		return Summary{}, ErrCorrupt
+	}
+	return summarize(m, bytesTrimNL(b)), nil
+}
+
 // Delete removes one backup of an application.
 func (e *Engine) Delete(slug, id string) error {
 	if _, _, err := e.manifest(slug, id); err != nil {

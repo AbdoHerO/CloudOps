@@ -139,6 +139,13 @@ func Registry(d *Deps) map[string]Handler {
 		"dns.records.list":          d.dnsRecordsList,
 		"dns.record.set":            d.dnsRecordSet,
 		"dns.record.delete":         d.dnsRecordDelete,
+		"backup.remote.key":         d.backupRemoteKey,
+		"backup.remote.test":        d.backupRemoteTest,
+		"backup.remote.upload":      d.backupRemoteUpload,
+		"backup.remote.list":        d.backupRemoteList,
+		"backup.remote.verify":      d.backupRemoteVerify,
+		"backup.remote.fetch":       d.backupRemoteFetch,
+		"backup.remote.delete":      d.backupRemoteDelete,
 	}
 	for op := range files.Ops {
 		ops["filesystem."+op] = d.filesOp(op)

@@ -7,7 +7,10 @@ Phases 14 to 22 are the hosting-platform milestones M4 to M12 (phase = milestone
 `filesystem.*` operations of the File Manager are phase 15 (M5). The `dns.*` operations and `tls.zone.remove`
 are phase 14 (M4): one Cloudflare token per managed domain, restricted to that domain
 (`dns.zone.connect` takes it as a secret parameter, masked in the audit log, and it is never
-returned), and only records CloudOps created are ever changed.
+returned), and only records CloudOps created are ever changed. The `backup.remote.*` operations are phase 21 (M11, D-23):
+the off-server storage settings (Cloudflare R2) come from the panel with each call, the access key
+id, the secret and the recovery key as secret parameters; backups are encrypted (age) before they
+leave the server.
 
 These files are the single source of truth. The Go agent embeds them (a test fails if its
 embedded copy differs from this directory); the Laravel panel's tests validate every request it

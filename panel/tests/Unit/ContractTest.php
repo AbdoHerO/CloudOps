@@ -7,6 +7,10 @@ use Tests\Support\Contracts;
  * Every operation the panel can send must conform to contracts/. Add a sample here when an
  * operation becomes implemented; the first test fails until you do.
  */
+// An off-server storage configuration (Cloudflare R2), as the panel sends it.
+const R2 = ['endpoint' => 'https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com', 'bucket' => 'cloudops-backups', 'region' => 'auto',
+    'prefix' => 'cloudops/always-free-arm/', 'access_key_id' => '0123456789abcdef0123456789abcdef', 'secret_access_key' => 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789'];
+
 const SAMPLES = [
     'system.prerequisites.read' => [],
     'nginx.hostnames.read' => [],
@@ -68,6 +72,13 @@ const SAMPLES = [
     'dns.records.list' => ['zone' => 'myshop.com'],
     'dns.record.set' => ['zone' => 'myshop.com', 'name' => 'www.myshop.com', 'type' => 'A', 'content' => '51.170.131.166', 'proxied' => true],
     'dns.record.delete' => ['zone' => 'myshop.com', 'id' => '0123456789abcdef0123456789abcdef'],
+    'backup.remote.key' => [],
+    'backup.remote.test' => R2,
+    'backup.remote.upload' => R2 + ['recipient' => 'age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq', 'slug' => 'shop', 'backup_id' => '20261008T120000Z'],
+    'backup.remote.list' => R2 + ['slug' => 'shop'],
+    'backup.remote.verify' => R2 + ['identity' => 'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ', 'slug' => 'shop', 'backup_id' => '20261008T120000Z'],
+    'backup.remote.fetch' => R2 + ['identity' => 'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ', 'slug' => 'shop', 'backup_id' => '20261008T120000Z'],
+    'backup.remote.delete' => R2 + ['slug' => 'shop', 'backup_id' => '20261008T120000Z', 'confirm' => 'shop'],
 ];
 
 it('accepts an upload website without a repository and a Git website only with one', function () {
