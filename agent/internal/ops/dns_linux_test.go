@@ -96,6 +96,7 @@ func dnsDeps(t *testing.T, cf *cloudflareDNS) (*Deps, string) {
 	root := t.TempDir()
 	var o contracts.Ownership
 	o.Owned.PathPrefixes = []string{root + "/"}
+	o.Denied.PathPrefixes = []string{"/etc/nginx/"}
 	own, err := ownership.New(o)
 	if err != nil {
 		t.Fatal(err)
