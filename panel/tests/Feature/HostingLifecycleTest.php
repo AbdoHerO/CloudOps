@@ -175,3 +175,10 @@ it('restores an upload website with its files, then publishes them', function ()
         ->and($restore->fresh()->message)->toContain('website files')->toContain('health check')->toContain('being published');
     Queue::assertPushed(RunDeployment::class);
 });
+
+it('removes the DNS record CloudOps made when the website is deleted from the command line too', function () {
+    hlCreate($this, 'shop');
+    expect(hlRecords($this))->toBe(['shop.abdocloud.com']);
+    $this->artisan('cloudops:app:delete', ['slug' => 'shop', '--confirm' => 'shop'])->assertSuccessful();
+    expect(hlRecords($this))->toBe([])->and(Application::query()->where('slug', 'shop')->exists())->toBeFalse();
+});

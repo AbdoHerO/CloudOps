@@ -139,8 +139,16 @@ final class Provisioner
      */
     public function delete(string $slug, string $confirm, bool $deleteBackups = false): array
     {
+        $record = Application::query()->where('slug', $slug)->first();
+        $hostnames = $record !== null ? Hostnames::ordered($record) : [];
         $removed = $this->agent->deleteApplication($slug, $confirm, $deleteBackups);
         Application::query()->where('slug', $slug)->delete();
+        // Its addresses' DNS records that CloudOps made go with it (never the domain's own name or www).
+        foreach ($hostnames as $hostname) {
+            if (($note = $this->dns->remove($hostname)) !== null) {
+                $removed[] = "{$hostname}: {$note}";
+            }
+        }
 
         return $removed;
     }
@@ -185,15 +193,7 @@ final class Provisioner
             $removed[] = 'database and MySQL user';
         }
 
-        $hostnames = Hostnames::ordered($application);
-        $removed = [...$removed, ...$this->delete($slug, $confirm, $deleteBackups)];
-        foreach ($hostnames as $hostname) {
-            if (($note = $this->dns->remove($hostname)) !== null) {
-                $removed[] = "{$hostname}: {$note}";
-            }
-        }
-
-        return $removed;
+        return [...$removed, ...$this->delete($slug, $confirm, $deleteBackups)];
     }
 
     /**
