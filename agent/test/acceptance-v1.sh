@@ -77,11 +77,38 @@ item 11 "Nginx (CloudOps site, /up 200 through Nginx)" test "$(page "$HOST" /up)
 # through Cloudflare. Port 443 at the firewall is CloudForge's: until it is open, BLOCKED.
 PUBLIC=$(call tls.status | jget "[h['hostname'] for h in d['result']['hostnames'] if h['status']=='https'][0]")
 local_https() { [[ $(curl -sk -o /dev/null --max-time 15 -w '%{http_code}' --resolve "$PUBLIC:443:127.0.0.1" "https://$PUBLIC/up") == 200 ]]; }
-public_https() { [[ $(curl -s -o /dev/null --max-time 20 -w '%{http_code}' "https://$PUBLIC/up") == 200 ]]; }
+# The public route: through Cloudflare's edge, as found by this server's resolver, or by 1.1.1.1
+# while the resolver still remembers the name as missing (negative caching).
+edge() { dig +short @1.1.1.1 "$PUBLIC" A 2>/dev/null | grep -E '^[0-9.]+$' | head -n 1; }
+public_https() {
+  local via=()
+  getent hosts "$PUBLIC" >/dev/null || { local e; e=$(edge); [[ -n $e ]] && via=(--resolve "$PUBLIC:443:$e"); }
+  [[ $(curl -s -o /dev/null --max-time 20 -w '%{http_code}' "${via[@]}" "https://$PUBLIC/up") == 200 ]]
+}
+# With the managed domain's Cloudflare DNS connected (M4, the owner's zone-only token), CloudOps
+# creates the hostname's record for this run, and deletes it once items 12-13 are checked.
+DNS_RECORD=""
+VIA=""
+drop_record() {
+  [[ -n $DNS_RECORD ]] || return 0
+  call dns.record.delete "{\"zone\":\"$ZONE\",\"id\":\"$DNS_RECORD\"}" >/dev/null
+  DNS_RECORD=""
+}
+trap drop_record EXIT
+resolves() { getent hosts "$PUBLIC" >/dev/null || [[ -n $(edge) ]]; }
+if [[ -n $PUBLIC && -n $ZONE ]] && local_https && ! resolves &&
+  [[ $(call dns.zone.status "{\"zones\":[\"$ZONE\"]}" | jget 'd["result"]["zones"][0]["token"]') == ok ]]; then
+  IP=$(sed -n 's/^CLOUDOPS_PUBLIC_IP=//p' /srv/cloudops/panel/shared/.env | tr -d '"' | head -n 1)
+  R=$(call dns.record.set "{\"zone\":\"$ZONE\",\"name\":\"$PUBLIC\",\"type\":\"A\",\"content\":\"$IP\",\"proxied\":true}")
+  DNS_RECORD=$(jget 'd["result"]["record"]["id"]' <<<"$R")
+  [[ -n $DNS_RECORD ]] && VIA=" (its DNS record created by CloudOps through Cloudflare for this run, then deleted)"
+  resolvectl flush-caches 2>/dev/null || true
+  wait_for 180 resolves && wait_for 90 public_https
+fi
 if [[ -n $PUBLIC ]] && local_https && public_https; then
-  item 12 "Domain: $PUBLIC (a real public domain) reaches its application through Cloudflare" true
+  item 12 "Domain: $PUBLIC (a real public domain) reaches its application through Cloudflare$VIA" true
   item 13 "HTTPS: $PUBLIC end to end (Cloudflare edge, Origin CA certificate on this server, renewed automatically)" true
-elif [[ -n $PUBLIC ]] && local_https && ! getent hosts "$PUBLIC" >/dev/null; then
+elif [[ -n $PUBLIC ]] && local_https && ! resolves; then
   blocked 12 "Domain: $PUBLIC is attached and answers here; the public route needs a DNS record for it (CloudOps DNS management, M4)"
   blocked 13 "HTTPS: served here for $PUBLIC (zone certificate, managed renewal); the public route needs a DNS record for it"
 elif [[ -n $PUBLIC ]] && local_https; then
@@ -90,6 +117,15 @@ elif [[ -n $PUBLIC ]] && local_https; then
 else
   blocked 12 "Domain: no hostname of a managed domain is served over HTTPS yet (tls.zone.add)"
   blocked 13 "HTTPS: no managed domain yet (tls.zone.add, owner's Cloudflare token)"
+fi
+if [[ -n $DNS_RECORD ]]; then
+  drop_record
+  if [[ $(call dns.records.list "{\"zone\":\"$ZONE\"}" | jget "any(r['name'] == '$PUBLIC' for r in d['result']['records'])") == False ]]; then
+    printf '  [pass]    the DNS record of %s is deleted again (nothing left at Cloudflare)\n' "$PUBLIC"
+  else
+    printf '  [FAIL]    the DNS record of %s is still at Cloudflare\n' "$PUBLIC"
+    FAILS=$((FAILS + 1))
+  fi
 fi
 W=$(call worker.apply "{\"slug\":\"$SLUG\",\"count\":1}")
 workerok() { [[ $(jget 'd["result"]["active"]' <<<"$W") == 1 ]] && [[ $(ps -o user= -p "$(systemctl show -p MainPID --value cloudops-$SLUG-worker@1.service)" | tr -d ' ') == "co-$SLUG" ]]; }
