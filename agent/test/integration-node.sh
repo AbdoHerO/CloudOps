@@ -205,7 +205,7 @@ phase_run() {
   echo "== N3. First deployment, from the panel's console command =="
   check "N3 cloudops:deploy $NX succeeds" artisan cloudops:deploy "$NX"
   check "N3 the panel recorded it as successful" test "$(sql "SELECT d.status FROM deployments d JOIN applications a ON a.id=d.application_id WHERE a.slug='$NX' ORDER BY d.id DESC LIMIT 1")" = successful
-  R=$(call deploy.read "{\"slug\":\"$NX\",\"id\":\"$(call deploy.list "{\"slug\":\"$NX\",\"limit\":1}" | jget 'd["result"]["deployments"][0]["id"]')\"}")
+  R=$(call deploy.read "{\"slug\":\"$NX\",\"deployment_id\":\"$(call deploy.list "{\"slug\":\"$NX\",\"limit\":1}" | jget 'd["result"]["deployments"][0]["id"]')\"}")
   check "N3 steps: npm ci, next build, health on its own port, switch, health through Nginx" test "$(for s in npm_ci npm_build pre_switch_health switch post_switch_health; do step_status "$R" "$s"; done | tr '\n' ' ')" = "ok ok ok ok ok "
   REL1=$(current "$NX")
   P=$(port_of "$NX")

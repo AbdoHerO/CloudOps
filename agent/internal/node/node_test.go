@@ -23,7 +23,7 @@ func TestTheUnitRunsNextStartAsTheWebsiteUserWithLimitsAndHardening(t *testing.T
 	for _, want := range []string{
 		"User=co-shop", "Group=co-shop", "WorkingDirectory=/srv/cloudops/apps/shop/slots/b",
 		"ExecStart=/usr/bin/node /srv/cloudops/apps/shop/slots/b/node_modules/next/dist/bin/next start --port 42001 --hostname 127.0.0.1",
-		"Restart=always", "KillSignal=SIGTERM", "MemoryMax=512M", "MemoryHigh=460M", "CPUQuota=100%", "TasksMax=256",
+		"Restart=always", "KillSignal=SIGTERM", "SuccessExitStatus=143", "MemoryMax=512M", "MemoryHigh=460M", "CPUQuota=100%", "TasksMax=256",
 		"NoNewPrivileges=yes", "CapabilityBoundingSet=\n", "ProtectSystem=strict", "ReadWritePaths=/srv/cloudops/apps/shop\n",
 		"PrivateTmp=yes", "ProtectHome=yes", "InaccessiblePaths=-/etc/cloudops -/var/lib/cloudops -/var/log/cloudops -/run/cloudops -/srv/cloudops/panel", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", "WantedBy=multi-user.target",
 	} {

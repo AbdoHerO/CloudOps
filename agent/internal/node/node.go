@@ -133,8 +133,9 @@ Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME={{.Dir}} PORT={{.
 ExecStart=/usr/bin/node {{.Dir}}/slots/{{.Slot}}/node_modules/next/dist/bin/next start --port {{.Port}} --hostname 127.0.0.1
 Restart=always
 RestartSec=2s
-# Next.js finishes the requests in progress on SIGTERM.
+# Next.js finishes the requests in progress on SIGTERM, then exits with status 143: a clean stop.
 KillSignal=SIGTERM
+SuccessExitStatus=143
 TimeoutStopSec=20
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -288,7 +289,12 @@ func (m Manager) Stop(ctx context.Context, slug, slot string) error {
 		return errors.New("node: invalid slot")
 	}
 	_, _ = m.systemctl(ctx, "disable", UnitName(slug, slot))
-	return m.must(ctx, "stop", UnitName(slug, slot))
+	if err := m.must(ctx, "stop", UnitName(slug, slot)); err != nil {
+		return err
+	}
+	// A slot that crashed until systemd gave up stays "failed" until it is reset.
+	_, _ = m.systemctl(ctx, "reset-failed", UnitName(slug, slot))
+	return nil
 }
 
 // Enable makes slot start after a reboot.
@@ -364,8 +370,12 @@ func (m Manager) Remove(ctx context.Context, slug string) error {
 		}
 	}
 	if removed {
-		return m.must(ctx, "daemon-reload")
+		if err := m.must(ctx, "daemon-reload"); err != nil {
+			return err
+		}
 	}
+	// systemd keeps a failed unit listed after its file is gone, until it is reset.
+	_, _ = m.systemctl(ctx, "reset-failed", UnitName(slug, "a"), UnitName(slug, "b"))
 	return nil
 }
 
