@@ -118,8 +118,7 @@ func (r *root) detect(parts []string) (any, error) {
 		}
 	}
 	// A lone public/ (or web/, www/…) is a document root, not a wrapper folder.
-	docroots := map[string]bool{"public": true, "web": true, "www": true, "htdocs": true, "html": true, "public_html": true}
-	if len(kept) == 1 && !docroots[strings.ToLower(kept[0])] {
+	if len(kept) == 1 && !docrootNames[strings.ToLower(kept[0])] {
 		if st, err := lstatAt(fd, kept[0]); err == nil && kind(st.Mode) == "dir" {
 			inner, err := openat2(fd, kept[0], unix.O_RDONLY|unix.O_DIRECTORY, 0)
 			if err == nil {

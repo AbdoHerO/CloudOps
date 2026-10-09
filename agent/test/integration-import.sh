@@ -113,6 +113,10 @@ if curl -sfL --max-time 120 -o "$WORK/laravel.zip" https://github.com/laravel/la
   check "laravel-12.x/ extracted (top folder stripped)" "import_zip imp-laravel $WORK/laravel.zip && [[ -f /srv/cloudops/apps/imp-laravel/source/artisan ]]"
   r=$(call filesystem.detect '{"slug":"imp-laravel","area":"source"}')
   check "detect: Laravel, public/" "[[ \$(field 'r[\"type\"]' <<<\"\$r\") == laravel && \$(field 'r[\"document_root\"]' <<<\"\$r\") == public ]]"
+  # As the panel's import does by default for Laravel: a MySQL database first (this server has
+  # no SQLite driver, the default of a fresh Laravel .env).
+  r=$(call db.create '{"slug":"imp-laravel"}')
+  check "its database is created and written into its settings" "ok \"\$r\""
   r=$(call deploy.run '{"slug":"imp-laravel","migrate":true}')
   check "the first deployment installs, migrates and goes live" "[[ \$(field 'r[\"deployment\"][\"status\"]' <<<\"\$r\") == successful ]]"
   check "  ... composer ran as the website user" "[[ \$(stat -c %U /srv/cloudops/apps/imp-laravel/current/vendor) == co-imp-laravel ]]"

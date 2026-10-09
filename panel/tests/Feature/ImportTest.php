@@ -161,3 +161,13 @@ it('reserves the identifiers of the panel pages', function () {
     $this->post('/applications', ['slug' => 'import', 'type' => 'php', 'php_version' => '8.3', 'primary_domain' => 'x.example.com',
         'repository_url' => 'https://github.com/x/y.git', 'branch' => 'main'])->assertSessionHasErrors('slug');
 });
+
+it('refuses to create Laravel tables without a database', function () {
+    $zip = file_get_contents(laravelZip());
+    $id = $this->postJson('/applications/import/uploads', ['name' => 'shop.zip', 'size' => strlen($zip)])->json('upload');
+    $this->call('POST', "/applications/import/uploads/{$id}?offset=0", [], [], [], ['CONTENT_TYPE' => 'application/octet-stream', 'HTTP_ACCEPT' => 'application/json'], $zip);
+    $this->postJson("/applications/import/uploads/{$id}/finish")->assertOk();
+    $this->post("/applications/import/{$id}", ['slug' => 'shop', 'type' => 'laravel', 'document_root' => 'public', 'php_version' => '8.3',
+        'primary_domain' => 'shop.example.com', 'migrate' => '1'])->assertSessionHasErrors('database');
+    expect(Application::query()->count())->toBe(0)->and($this->agent->calls)->toBe([]);
+});

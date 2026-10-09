@@ -126,6 +126,9 @@ final class ImportController
         if ($data['type'] === 'laravel' && $found['type'] !== 'laravel') {
             return back()->withInput()->withErrors(['type' => 'The archive is not a Laravel application: choose PHP.']);
         }
+        if ($data['type'] === 'laravel' && $request->boolean('migrate') && ! $request->boolean('database')) {
+            return back()->withInput()->withErrors(['database' => 'Creating the database tables needs a database: keep "Create a MySQL database" ticked, or untick the tables.']);
+        }
         $hostnames = [$data['primary_domain']];
         foreach (array_filter(array_map('trim', preg_split('/[\s,]+/', (string) ($data['additional_domains'] ?? '')) ?: [])) as $h) {
             if (preg_match(ApplicationController::HOSTNAME, $h) !== 1) {

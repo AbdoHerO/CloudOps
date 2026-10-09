@@ -601,3 +601,14 @@ func TestPublishCopiesTheSourceIntoANewRelease(t *testing.T) {
 	_, e = f.do(t, Request{Op: "publish", To: "releases/20261011T000000Z"}, nil)
 	wantCode(t, e, CodeState)
 }
+
+func TestExtractKeepsALonePublicFolder(t *testing.T) {
+	f := newFixture(t)
+	f.put(t, "static.zip", zipOf(t, map[string]string{"public/index.html": "<h1>hi</h1>", "public/app.css": "body{}"}))
+	if _, e := f.do(t, Request{Op: "extract", Path: "static.zip", To: "site", StripRoot: true}, nil); e != nil {
+		t.Fatal(e)
+	}
+	if _, err := os.Stat(filepath.Join(f.app, "source/site/public/index.html")); err != nil {
+		t.Fatal("a lone public/ folder must not be stripped")
+	}
+}

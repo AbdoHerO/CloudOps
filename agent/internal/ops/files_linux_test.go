@@ -3,6 +3,7 @@
 package ops
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/audit"
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
+	"github.com/AbdoHerO/CloudOps/agent/internal/contracts"
 	"github.com/AbdoHerO/CloudOps/agent/internal/files"
 	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
 	"github.com/AbdoHerO/CloudOps/agent/internal/system"
@@ -87,6 +89,14 @@ func (f *filesFixture) call(t *testing.T, op string, params map[string]any) (map
 		return nil, perr
 	}
 	b, _ := json.Marshal(res)
+	// The server refuses to send a result that breaks its contract: so do the tests.
+	set, err := contracts.Load()
+	must(t, err)
+	inst, err := contracts.DecodeInstance(b)
+	must(t, err)
+	if err := set.ValidateResult("filesystem."+op, inst); err != nil {
+		t.Fatalf("filesystem.%s result breaks its contract: %v: %s", op, err, b)
+	}
 	var m map[string]any
 	must(t, json.Unmarshal(b, &m))
 	return m, nil
@@ -191,5 +201,48 @@ func TestFilesDownloadHandsAFileToThePanel(t *testing.T) {
 	// an existing transfer name is never overwritten
 	if _, perr := f.call(t, "download", map[string]any{"slug": "shop", "area": "source", "path": "index.php", "transfer": tid}); perr == nil || perr.Code != protocol.CodeConflict {
 		t.Fatalf("existing transfer: %v", perr)
+	}
+}
+
+func TestEveryFilesResultMatchesItsContract(t *testing.T) {
+	f := newFilesFixture(t)
+	src := map[string]any{"slug": "shop", "area": "source"}
+	with := func(extra map[string]any) map[string]any {
+		m := map[string]any{}
+		for k, v := range src {
+			m[k] = v
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	put := func(id, body string) { must(t, os.WriteFile(filepath.Join(f.transfer, id), []byte(body), 0o600)) }
+	// a ZIP with nothing to skip: its result must still list skipped entries as []
+	var zbuf bytes.Buffer
+	zw := zip.NewWriter(&zbuf)
+	w, _ := zw.Create("site/index.php")
+	_, _ = w.Write([]byte("<?php"))
+	must(t, zw.Close())
+	put("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", zbuf.String())
+	put("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "hello")
+	steps := []struct {
+		op     string
+		params map[string]any
+	}{
+		{"list", src}, {"stat", with(map[string]any{"path": "index.php"})}, {"read", with(map[string]any{"path": "index.php"})},
+		{"upload", with(map[string]any{"path": "site.zip", "transfer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})},
+		{"extract", with(map[string]any{"path": "site.zip", "to": "x", "strip_root": true})},
+		{"write", with(map[string]any{"path": "hello.txt", "transfer": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"})},
+		{"mkdir", with(map[string]any{"path": "dir"})}, {"rename", with(map[string]any{"path": "dir", "name": "folder"})},
+		{"copy", with(map[string]any{"paths": []string{"hello.txt"}, "to": ""})}, {"move", with(map[string]any{"paths": []string{"hello.txt"}, "to": "folder"})},
+		{"search", with(map[string]any{"query": "hello"})}, {"archive", with(map[string]any{"paths": []string{"folder"}, "to": "f.zip"})},
+		{"detect", src}, {"download", with(map[string]any{"path": "index.php", "transfer": "cccccccccccccccccccccccccccccccc"})},
+		{"delete", with(map[string]any{"paths": []string{"folder", "x"}})},
+	}
+	for _, s := range steps {
+		if _, perr := f.call(t, s.op, s.params); perr != nil {
+			t.Fatalf("%s: %v", s.op, perr)
+		}
 	}
 }

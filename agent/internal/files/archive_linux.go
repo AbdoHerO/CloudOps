@@ -228,6 +228,9 @@ func (r *root) download(parts []string, out io.Writer, l Limits) error {
 	}
 }
 
+// docrootNames are folder names that hold a website's public files: never stripped as a wrapper.
+var docrootNames = map[string]bool{"public": true, "web": true, "www": true, "htdocs": true, "html": true, "public_html": true}
+
 // zipEntry is one validated member of an archive being extracted.
 type zipEntry struct {
 	f     *zip.File
@@ -250,6 +253,7 @@ func junk(parts []string) bool {
 // only folders and regular files (symlinks and special files are skipped), protected files
 // skipped, sizes and counts within the limits, and no member expanding suspiciously (zip bomb).
 func planExtract(zr *zip.Reader, stripRoot bool, l Limits) (plan []zipEntry, skipped []string, total int64, err error) {
+	skipped = []string{} // an empty list, never null, in the result
 	if len(zr.File) > l.Entries {
 		return nil, nil, 0, errf(CodeState, "the archive holds %d entries: more than the %d allowed", len(zr.File), l.Entries)
 	}
@@ -315,7 +319,8 @@ func planExtract(zr *zip.Reader, stripRoot bool, l Limits) (plan []zipEntry, ski
 	}
 	if stripRoot && len(plan) > 0 {
 		top := plan[0].parts[0]
-		strip := true
+		// A lone public/ (or web/, www/…) is the document root itself, not a wrapper folder.
+		strip := !docrootNames[strings.ToLower(top)]
 		for _, e := range plan {
 			if e.parts[0] != top || (len(e.parts) == 1 && !e.dir) {
 				strip = false
