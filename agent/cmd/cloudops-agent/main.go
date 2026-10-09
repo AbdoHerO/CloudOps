@@ -27,6 +27,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/audit"
 	"github.com/AbdoHerO/CloudOps/agent/internal/backup"
 	"github.com/AbdoHerO/CloudOps/agent/internal/certs"
+	"github.com/AbdoHerO/CloudOps/agent/internal/cfdns"
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
 	"github.com/AbdoHerO/CloudOps/agent/internal/contracts"
 	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
@@ -148,6 +149,7 @@ func serve(args []string) error {
 	deps.Workers = workers.Manager{Runner: runner, FS: files}
 	deps.Certs = certs.OriginCA{ValidityDays: cfg.TLSValidityDays}
 	deps.CertStore = certs.Store{FS: files}
+	deps.DNS = cfdns.Client{} // tokens in /etc/cloudops/dns, one per managed domain (M4)
 	deps.Backups = &backup.Engine{Runner: runner, FS: files, DB: mysql.Admin{Runner: runner},
 		Root: cfg.StateDir + "/backups", AppsRoot: cfg.AppsRoot, Version: version, IDs: users.IDs}
 	deps.Deploy = &deploy.Engine{

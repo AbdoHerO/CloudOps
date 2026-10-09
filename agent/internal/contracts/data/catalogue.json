@@ -216,6 +216,12 @@
       "timeout_seconds": 900, "secret_params": [], "idempotency": "Idempotent: with nothing due, nothing changes."
     },
     {
+      "name": "tls.zone.remove",
+      "summary": "Stop managing a domain: it leaves the managed domains and its certificate is removed once nothing uses it. Refused while a website still serves a hostname under it.",
+      "phase": 14, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 600, "secret_params": [], "idempotency": "Idempotent: removing a domain that is not managed changes nothing."
+    },
+    {
       "name": "filesystem.list",
       "summary": "List a folder of one website area (source, live, storage, logs), folders first, paged. Run by the files helper as the website's own user; every path stays inside the area (openat2 RESOLVE_BENEATH, no symlinks). Protected files are listed as protected.",
       "phase": 15, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
@@ -310,6 +316,42 @@
       "summary": "Delete one backup of an application (its directory under /var/lib/cloudops/backups). The confirmation repeats the slug.",
       "phase": 21, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 120, "secret_params": [], "idempotency": "Not idempotent: a second call finds no backup (not_found)."
+    },
+    {
+      "name": "dns.zone.connect",
+      "summary": "Connect Cloudflare DNS for one managed domain with a token the owner made for that domain only (Zone > DNS > Edit): the token is verified (it must reach this domain and nothing else, and read its records), then kept root-only in /etc/cloudops/dns. It is never returned or logged.",
+      "phase": 14, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": ["token"], "idempotency": "Idempotent: connecting again replaces the kept token."
+    },
+    {
+      "name": "dns.zone.disconnect",
+      "summary": "Forget the Cloudflare DNS token of a domain (records are left as they are).",
+      "phase": 14, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 10, "secret_params": [], "idempotency": "Idempotent."
+    },
+    {
+      "name": "dns.zone.status",
+      "summary": "For each domain with a DNS token (or the domains named): whether the token is usable, and the domain's Cloudflare status and nameservers. Read-only.",
+      "phase": 14, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "dns.records.list",
+      "summary": "The domain's DNS records (A, AAAA, CNAME, TXT, MX, CAA, NS, SRV), each marked when CloudOps made it. Read-only.",
+      "phase": 14, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 30, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "dns.record.set",
+      "summary": "Create or update a website address record (A, AAAA or CNAME) in a connected domain. Only records CloudOps made are ever changed; a record someone else made under the name is refused.",
+      "phase": 14, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "Idempotent: the same record again changes nothing."
+    },
+    {
+      "name": "dns.record.delete",
+      "summary": "Delete a record CloudOps made. Any other record is refused.",
+      "phase": 14, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "Idempotent once deleted (not_found)."
     }
   ]
 }

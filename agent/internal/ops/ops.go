@@ -14,6 +14,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/audit"
 	"github.com/AbdoHerO/CloudOps/agent/internal/backup"
 	"github.com/AbdoHerO/CloudOps/agent/internal/certs"
+	"github.com/AbdoHerO/CloudOps/agent/internal/cfdns"
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
 	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
 	"github.com/AbdoHerO/CloudOps/agent/internal/files"
@@ -87,8 +88,11 @@ type Deps struct {
 	Transfers Transfers
 	// FilesHelperPath overrides FilesHelper (tests run a test binary).
 	FilesHelperPath string
+	// DNS manages the records of managed domains through Cloudflare (M4).
+	DNS cfdns.Client
 
 	appMu sync.Mutex // serialises application mutations
+	dnsMu sync.Mutex // serialises DNS changes
 }
 
 // Registry returns every implemented handler.
@@ -128,6 +132,13 @@ func Registry(d *Deps) map[string]Handler {
 		"tls.status":                d.tlsStatus,
 		"tls.zone.add":              d.tlsZoneAdd,
 		"tls.renew":                 d.tlsRenew,
+		"tls.zone.remove":           d.tlsZoneRemove,
+		"dns.zone.connect":          d.dnsZoneConnect,
+		"dns.zone.disconnect":       d.dnsZoneDisconnect,
+		"dns.zone.status":           d.dnsZoneStatus,
+		"dns.records.list":          d.dnsRecordsList,
+		"dns.record.set":            d.dnsRecordSet,
+		"dns.record.delete":         d.dnsRecordDelete,
 	}
 	for op := range files.Ops {
 		ops["filesystem."+op] = d.filesOp(op)

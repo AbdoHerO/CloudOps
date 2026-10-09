@@ -513,6 +513,57 @@ func (d *Deps) tlsZoneAdd(ctx context.Context, call Call) (any, *protocol.Error)
 	return map[string]any{"zone": p.Zone, "run": run}, nil
 }
 
+// tlsZoneRemove stops managing a domain (M4): it leaves the managed domains, and its certificate
+// goes with the next reconciliation (nothing uses it). Refused while a website still serves a
+// hostname under it: that website would fall back to HTTP.
+func (d *Deps) tlsZoneRemove(ctx context.Context, call Call) (any, *protocol.Error) {
+	var p struct {
+		Zone    string `json:"zone"`
+		Confirm string `json:"confirm"`
+	}
+	if err := decode(call.Params, &p); err != nil {
+		return nil, err
+	}
+	if !zoneRe.MatchString(p.Zone) || !strings.Contains(p.Zone, ".") {
+		return nil, fail(protocol.CodeInvalidParams, "the domain must be a lower-case name such as example.com")
+	}
+	if p.Confirm != p.Zone {
+		return nil, fail(protocol.CodeInvalidParams, "confirm must repeat the domain")
+	}
+	if !d.appMu.TryLock() {
+		return nil, fail(protocol.CodeBusy, "another application change is in progress")
+	}
+	defer d.appMu.Unlock()
+	zones, err := d.loadZones()
+	if err != nil {
+		return nil, fail(protocol.CodeOperationFailed, "the managed domains could not be read")
+	}
+	if !slices.Contains(zones, p.Zone) {
+		return map[string]any{"zone": p.Zone, "removed": false}, nil
+	}
+	list, err := d.Apps.List()
+	if err != nil {
+		return nil, fail(protocol.CodeOperationFailed, "the application registry could not be read")
+	}
+	for _, a := range list {
+		for _, h := range a.Hostnames {
+			if zoneOf(h, zones) == p.Zone {
+				return nil, fail(protocol.CodeConflict, "the website "+a.Slug+" still serves "+h+": remove that hostname first")
+			}
+		}
+	}
+	rest := slices.DeleteFunc(slices.Clone(zones), func(z string) bool { return z == p.Zone })
+	if err := d.saveZones(rest); err != nil {
+		return nil, fail(protocol.CodeOperationFailed, "the managed domains could not be written")
+	}
+	if results, err := d.tlsReconcile(ctx, d.renewBefore(), false); err == nil {
+		d.recordTLS(callerName(call), results, true)
+	}
+	d.writeManifest()
+	d.reconcileParked(ctx)
+	return map[string]any{"zone": p.Zone, "removed": true}, nil
+}
+
 // tlsRenew renews every certificate within renew_before_days of its end (all with force), then
 // brings the sites up to date. Idempotent: a run with nothing due changes nothing. Called daily
 // by cloudops-tls-renew.timer; a run with a failure answers operation_failed (the unit fails and

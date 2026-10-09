@@ -4,7 +4,10 @@
 `examples/` is checked by the agent's test suite, and the catalogue is the agent's allowlist.
 Operations become `implemented` one by one in later phases; the catalogue records which.
 Phases 14 to 22 are the hosting-platform milestones M4 to M12 (phase = milestone + 10): the
-`filesystem.*` operations of the File Manager are phase 15 (M5).
+`filesystem.*` operations of the File Manager are phase 15 (M5). The `dns.*` operations and `tls.zone.remove`
+are phase 14 (M4): one Cloudflare token per managed domain, restricted to that domain
+(`dns.zone.connect` takes it as a secret parameter, masked in the audit log, and it is never
+returned), and only records CloudOps created are ever changed.
 
 These files are the single source of truth. The Go agent embeds them (a test fails if its
 embedded copy differs from this directory); the Laravel panel's tests validate every request it

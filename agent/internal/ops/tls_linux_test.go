@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"math/big"
@@ -19,12 +20,14 @@ import (
 	"time"
 
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
+	"github.com/AbdoHerO/CloudOps/agent/internal/audit"
 	"github.com/AbdoHerO/CloudOps/agent/internal/certs"
 	"github.com/AbdoHerO/CloudOps/agent/internal/config"
 	"github.com/AbdoHerO/CloudOps/agent/internal/contracts"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/ownership"
+	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
 	"github.com/AbdoHerO/CloudOps/agent/internal/system"
 )
 
@@ -208,5 +211,32 @@ func TestTLSRecordIsSecretFreeAndCountsFailures(t *testing.T) {
 	}
 	if errors.Is(err, os.ErrNotExist) {
 		t.Fatal("no log")
+	}
+}
+
+func TestZoneRemoveRefusesWhileAWebsiteServesAHostnameUnderIt(t *testing.T) {
+	d := tlsDeps(t, &fakeIssuer{days: 365}, &nginxRunner{testOK: true})
+	must(t, d.saveZones([]string{"example.com", "other.org"}))
+	rec, _ := json.Marshal(apps.Application{Slug: "shop", Hostnames: []string{"shop.example.com"}})
+	must(t, os.WriteFile(d.Apps.Dir+"/shop.json", rec, 0o640))
+	call := func(zone, confirm string) (any, *protocol.Error) {
+		raw, _ := json.Marshal(map[string]string{"zone": zone, "confirm": confirm})
+		return d.tlsZoneRemove(context.Background(), Call{Caller: audit.Caller{Role: "panel"}, Params: raw})
+	}
+	if _, perr := call("other.org", "example.com"); perr == nil || perr.Code != protocol.CodeInvalidParams {
+		t.Fatalf("a wrong confirmation: %v", perr)
+	}
+	if _, perr := call("example.com", "example.com"); perr == nil || perr.Code != protocol.CodeConflict || !strings.Contains(perr.Message, "shop.example.com") {
+		t.Fatalf("a domain a website still uses: %v", perr)
+	}
+	res, perr := call("other.org", "other.org")
+	if perr != nil || res.(map[string]any)["removed"] != true {
+		t.Fatalf("remove = %v, %v", res, perr)
+	}
+	if zones, _ := d.loadZones(); len(zones) != 1 || zones[0] != "example.com" {
+		t.Fatalf("zones after removal: %v", zones)
+	}
+	if res, perr := call("other.org", "other.org"); perr != nil || res.(map[string]any)["removed"] != false {
+		t.Fatalf("again = %v, %v", res, perr)
 	}
 }
