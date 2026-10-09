@@ -4,7 +4,10 @@
 aarch64) on **2026-10-08 at 04:35 UTC**, agent 0.7.1, panel release `20261008T042834Z`; re-run on
 **2026-10-08 at 13:05 UTC** with agent 0.8.0, panel release `20261008T124212Z`: same result;
 re-run on **2026-10-08 at 22:45 UTC** with agent 0.9.0 after port 443 was opened through
-CloudForge (v0.4.2, Firewall → VPS firewall): **26 PASS**.
+CloudForge (v0.4.2, Firewall → VPS firewall): **26 PASS**. Re-run on **2026-10-09 at 10:17 UTC**
+with agent 0.13.0 and panel release `20261009T082906Z` (master plan M4–M12): **26 PASS** again.
+Items 12–13 now use a fresh hostname, `v1-accept-test.abdocloud.com`. CloudOps itself created its
+DNS record through the owner's zone-only Cloudflare token (M4), then deleted it after the check.
 The hosting workflow beyond these 26 items (domains, masked environment, capacity, delete
 cascade, isolation, leaks) is tested by `integration-hosting.sh`, H1–H25 (`docs/HOSTING-WORKFLOW.md`).
 
@@ -31,8 +34,8 @@ Access for a public panel hostname, and the first real application (Phase 12).
 | 9 | Laravel environment | PASS | `APP_KEY` generated once, `.env` 0600, MySQL, migrations run |
 | 10 | Storage | PASS | `shared/storage` linked into the release; `storage:link` |
 | 11 | Nginx | PASS | CloudOps site; `/up` 200 through Nginx |
-| 12 | Domain | PASS (2026-10-08 22:45 UTC) | `abdocloud.com`, a real public domain, reaches its application through Cloudflare: `https://abdocloud.com/up` 200 from the Internet |
-| 13 | HTTPS where available | PASS (2026-10-08 22:45 UTC) | End to end: Cloudflare's edge certificate to the visitor, Full (strict) to the origin, the managed Origin CA certificate (`abdocloud.com` + `*.abdocloud.com`, renewed automatically) on the server |
+| 12 | Domain | PASS (2026-10-09 10:17 UTC) | `v1-accept-test.abdocloud.com` reaches its application from the Internet through Cloudflare (`/up` 200). Its DNS record was created by CloudOps (`dns.record.set`, A to this server, proxied) and deleted after the check (`dns.record.delete`); none is left. Earlier pass (2026-10-08): `abdocloud.com` itself |
+| 13 | HTTPS where available | PASS (2026-10-09 10:17 UTC) | End to end: Cloudflare's edge certificate to the visitor, Full (strict) to the origin, the managed Origin CA certificate (`abdocloud.com` + `*.abdocloud.com`, renewed automatically) on the server |
 | 14 | Queue worker | PASS | systemd unit as `co-v1-accept`, restarted after the deployment (a job processed without loss across a deployment: `integration-workers.sh`) |
 | 15 | Scheduler | PASS | cron ran `schedule:run` as `co-v1-accept` within two minutes |
 | 16 | Successful release | PASS | A second deployment live; workers restarted |

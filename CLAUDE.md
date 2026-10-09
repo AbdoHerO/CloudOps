@@ -73,8 +73,10 @@ Master plan, end of 2026-10-09:
 
 - **Done and installed:** M4–M12. Agent 0.13.0 and panel release `20261009T082906Z` run on the
   server, and every server suite passes (`docs/CLOUDOPS-SERVER-STATE.md`, last section).
-- **Waiting on the owner:** a Cloudflare token for one domain only, pasted in the panel, so that
-  CloudOps creates DNS records.
+- **Cloudflare DNS:** connected for `abdocloud.com`, with the owner's zone-only token. Verified
+  live: `dns` 25/25, acceptance 26/26.
+- **Open:** off-server backups (D-23, the owner chooses the storage) and inviting people from the
+  browser (`cloudops:user:create` on the server today).
 - **Security model:** `docs/SECURITY-MODEL.md`. **Domains:** `docs/MULTI-DOMAIN.md`.
   **Hosting features:** `docs/HOSTING-PLATFORM.md`, `docs/FILE-MANAGER.md`.
 - Every route about one website or domain goes through `AuthorizeWebsite`; a new route must be

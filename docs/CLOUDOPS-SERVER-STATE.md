@@ -792,20 +792,38 @@ Nothing else changed:
 | webhook / db / workers / backup | 29/29, 46/46, 40/40, 56/56 |
 | auth (now also the Domains & SSL, domain, audit log and Accounts pages) | 56/56 |
 | tls / files / import | 59/59, 45/45, 25/25 |
-| dns (new: live Cloudflare API, no real token) | 14/14 |
-| acceptance | 48/48 checks; items 12–13 blocked (a public DNS record is needed) |
+| dns (new: live Cloudflare API, no real token; 25/25 once the owner connected the token, below) | 14/14 |
+| acceptance | 48/48 checks, items 12–13 blocked (no DNS record yet); 26 PASS once the token was connected (below) |
 | hosting | 123/123 |
 
 The suites' fixture and deploy keys were removed afterwards: nothing left. The first auth run
 failed 21 checks because the server still had the previous copy of the suite, whose temporary
 account was not an administrator under M10. The suite was updated (`f668ea6`) and passed 56/56.
 
-**Waiting on the owner:**
+### Cloudflare DNS connected for abdocloud.com (2026-10-09, about 10:10 UTC)
 
-- A Cloudflare token for `abdocloud.com` only ("Edit zone DNS" template, Specific zone →
-  abdocloud.com), pasted on Domains & SSL → abdocloud.com → Cloudflare DNS.
-- With it, CloudOps creates the DNS records of new addresses. This also unblocks acceptance items
-  12–13 and the live record test (create, then delete, a CloudOps record).
+The owner made a token for `abdocloud.com` only and connected it in the panel (Domains & SSL →
+abdocloud.com → Cloudflare DNS). The agent verified that it reaches that zone and nothing else,
+and keeps it in `/etc/cloudops/dns/abdocloud.com.token` (root:root 0600, folder 0700). The panel
+user cannot read it.
+
+**Live verification, from 10:16 UTC:**
+
+| Check | Result |
+|---|---|
+| `integration-dns.sh`: a uniquely named temporary record `co-dns-check-<time>-<n>.abdocloud.com` (A 51.170.131.166, proxied) is created, listed by Cloudflare, set again unchanged, answered by `lovisa.ns.cloudflare.com`, deleted, then gone from the zone and from public DNS; the other records are identical; the token is unchanged | 25/25 |
+| …and the token is in no log (`/var/log/cloudops`, the panel's, Nginx's), not in the journal of the agent and panel services, not in the panel database (sessions, cache, jobs, audit, activity) and not in the panel's shared files | included above |
+| `acceptance-v1.sh`, items 12–13: `v1-accept-test.abdocloud.com` reached from the Internet through Cloudflare over HTTPS, its record created by CloudOps for the run and deleted afterwards | 26 PASS, 0 BLOCKED |
+| The zone afterwards: `abdocloud.com` A, `panel.abdocloud.com` A, `www.abdocloud.com` CNAME, the same ids, contents and proxy settings as before the tests; no test record left | identical |
+| `https://abdocloud.com/` 200, `https://www.abdocloud.com/` 200, `https://panel.abdocloud.com/` 302 (Cloudflare Access sign-in) | unchanged |
+
+Every DNS write is in the agent audit log: two test records, each deleted within ten seconds. The
+token value never left the server: the owner typed it into the panel. Nothing on the workstation
+or in Git holds it, and the repository's secret scan is clean.
+
+The first run of the DNS suite found one false failure. It asked `1.1.1.1` about the new record
+too early, and `1.1.1.1` then answered from its cache that the name did not exist. The suite now
+asks the zone's own Cloudflare nameserver (`lovisa.ns.cloudflare.com`), and passed 25/25.
 
 **Undo:**
 

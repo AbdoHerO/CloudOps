@@ -202,6 +202,19 @@ The panel works with agents older than 0.13: the domain page says DNS management
 the agent already secures (`abdocloud.com`) become verified domains of the first hosting account,
 and an unverified claim of one of them is taken back.
 
+## Verified live (2026-10-09)
+
+The owner connected a token for `abdocloud.com` only. On the server, against Cloudflare:
+
+- `integration-dns.sh` (25/25):
+  - a uniquely named temporary record was created, listed, answered by Cloudflare's nameservers,
+    deleted, and gone from the zone and public DNS;
+  - the zone's other records (apex A, `panel` A, `www` CNAME) stayed identical;
+  - the token was found in no log, no answer, not in the panel database and not in its files.
+- `acceptance-v1.sh` items 12–13 passed: CloudOps created the record of a new address, the
+  address answered over HTTPS from the Internet through Cloudflare, and the record was deleted
+  afterwards.
+
 ## What the owner does once per domain
 
 1. Add the domain to Cloudflare and set its nameservers at the registrar.
