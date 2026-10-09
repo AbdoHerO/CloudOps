@@ -310,16 +310,16 @@ class Agent
      * backup.run: database and shared/ into a backup on this server. Minutes for a large
      * database: call it from a queued job.
      *
-     * @return array{id: string, slug: string, created_at: string, database: bool, files: bool, size_bytes: int, sha256: string, location: string}
+     * @return array{id: string, slug: string, created_at: string, database: bool, files: bool, source?: bool, size_bytes: int, sha256: string, location: string}
      */
     public function runBackup(string $slug): array
     {
-        /** @var array{id: string, slug: string, created_at: string, database: bool, files: bool, size_bytes: int, sha256: string, location: string} */
+        /** @var array{id: string, slug: string, created_at: string, database: bool, files: bool, source?: bool, size_bytes: int, sha256: string, location: string} */
         return $this->run('backup.run', ['slug' => $slug])['backup'];
     }
 
     /**
-     * @return list<array{id: string, slug: string, created_at: string, database: bool, files: bool, size_bytes: int, sha256: string, location: string}>
+     * @return list<array{id: string, slug: string, created_at: string, database: bool, files: bool, source?: bool, size_bytes: int, sha256: string, location: string}>
      */
     public function backups(string $slug): array
     {
@@ -329,11 +329,11 @@ class Agent
     /**
      * backup.list with where backups go (V1: local only, off_server false until D-23).
      *
-     * @return array{backups: list<array{id: string, slug: string, created_at: string, database: bool, files: bool, size_bytes: int, sha256: string, location: string}>, destination: array{kind: string, off_server: bool}}
+     * @return array{backups: list<array{id: string, slug: string, created_at: string, database: bool, files: bool, source?: bool, size_bytes: int, sha256: string, location: string}>, destination: array{kind: string, off_server: bool}}
      */
     public function backupList(string $slug): array
     {
-        /** @var array{backups: list<array{id: string, slug: string, created_at: string, database: bool, files: bool, size_bytes: int, sha256: string, location: string}>, destination: array{kind: string, off_server: bool}} */
+        /** @var array{backups: list<array{id: string, slug: string, created_at: string, database: bool, files: bool, source?: bool, size_bytes: int, sha256: string, location: string}>, destination: array{kind: string, off_server: bool}} */
         return $this->run('backup.list', ['slug' => $slug]);
     }
 
@@ -341,12 +341,56 @@ class Agent
      * backup.restore: replaces the application's database and shared/ with the backup's, after a
      * safety backup of the current state (put back by itself if the restore fails).
      *
-     * @return array{restored: bool, database: bool, files: bool, safety_backup?: string}
+     * @return array{restored: bool, database: bool, files: bool, source?: bool, safety_backup?: string, health?: string}
      */
     public function restoreBackup(string $slug, string $backupId, string $confirm): array
     {
-        /** @var array{restored: bool, database: bool, files: bool, safety_backup?: string} */
+        /** @var array{restored: bool, database: bool, files: bool, source?: bool, safety_backup?: string, health?: string} */
         return $this->run('backup.restore', ['slug' => $slug, 'backup_id' => $backupId, 'confirm' => $confirm]);
+    }
+
+    /**
+     * backup.kept.list: backups kept on the server for websites that no longer exist.
+     *
+     * @return list<array{slug: string, backups: list<array<string, mixed>>, size_bytes: int}>
+     */
+    public function keptBackups(): array
+    {
+        /** @var list<array{slug: string, backups: list<array<string, mixed>>, size_bytes: int}> */
+        return $this->run('backup.kept.list')['websites'];
+    }
+
+    /**
+     * backup.kept.delete: one kept backup of a website that no longer exists, or all of them.
+     *
+     * @return list<string> the deleted backup ids
+     */
+    public function deleteKeptBackups(string $slug, ?string $backupId, string $confirm): array
+    {
+        /** @var list<string> */
+        return $this->run('backup.kept.delete', ['slug' => $slug, 'confirm' => $confirm] + ($backupId === null ? [] : ['backup_id' => $backupId]))['deleted'];
+    }
+
+    /**
+     * app.suspend: every hostname answers 503 with a neutral page; workers and the scheduler stop.
+     *
+     * @return array{suspended: bool, changed: bool, workers_stopped: bool, scheduler_stopped: bool}
+     */
+    public function suspendApplication(string $slug, string $confirm): array
+    {
+        /** @var array{suspended: bool, changed: bool, workers_stopped: bool, scheduler_stopped: bool} */
+        return $this->run('app.suspend', ['slug' => $slug, 'confirm' => $confirm]);
+    }
+
+    /**
+     * app.resume: the site, workers and scheduler as they were before app.suspend.
+     *
+     * @return array{suspended: bool, changed: bool, workers: int, scheduler: bool}
+     */
+    public function resumeApplication(string $slug): array
+    {
+        /** @var array{suspended: bool, changed: bool, workers: int, scheduler: bool} */
+        return $this->run('app.resume', ['slug' => $slug]);
     }
 
     /**

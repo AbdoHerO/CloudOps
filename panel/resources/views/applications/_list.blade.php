@@ -33,7 +33,7 @@
                         </span>
                     </a>
                 </td>
-                <td><x-status :value="$app->status" /></td>
+                <td>@if ($app->suspended_at)<x-badge tone="warn">Suspended</x-badge>@else<x-status :value="$app->status" />@endif</td>
                 <td>
                     @if ($h)
                         <x-badge :tone="$h->healthy ? 'ok' : 'bad'" title="{{ $h->detail }}">{{ $h->healthy ? 'Healthy' : 'Unhealthy' }}</x-badge>

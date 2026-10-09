@@ -29,7 +29,7 @@ func (d *Deps) siteParams(a apps.Application) nginx.SiteParams {
 		certs[h] = nginx.SiteCert{Name: c.Certificate, Proxied: c.Method == "origin_ca"} // Origin CA: proxied through Cloudflare
 	}
 	return nginx.SiteParams{Slug: a.Slug, Hostnames: a.Hostnames, AppDir: d.appDir(a.Slug), DocumentRoot: a.DocumentRoot,
-		PHPVersion: a.PHPVersion, Type: a.Type, Socket: d.FPM.Socket(a.PHPVersion, a.Slug), Certs: certs}
+		PHPVersion: a.PHPVersion, Type: a.Type, Socket: d.FPM.Socket(a.PHPVersion, a.Slug), Certs: certs, Suspended: a.Suspended}
 }
 
 func (d *Deps) pool(a apps.Application) phpfpm.Pool {

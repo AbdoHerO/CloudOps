@@ -45,7 +45,7 @@ import (
 const Format = 1
 
 // Parts are the only files a backup directory holds, in this order.
-var Parts = []string{"manifest.json", "db.sql.gz", "shared.tar.gz"}
+var Parts = []string{"manifest.json", "db.sql.gz", "shared.tar.gz", "source.tar.gz"}
 
 // Errors. None carries a credential or a storage provider's message.
 var (

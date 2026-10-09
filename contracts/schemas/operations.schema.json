@@ -121,7 +121,8 @@
         },
         "document_root": { "$ref": "common.schema.json#/$defs/documentRoot" },
         "health_path": { "$ref": "common.schema.json#/$defs/healthPath" },
-        "repository": { "$ref": "common.schema.json#/$defs/repository" }
+        "repository": { "$ref": "common.schema.json#/$defs/repository" },
+        "adopt_backups": { "description": "Backups kept from an earlier website of the same name become this website's; without it, such backups refuse the slug.", "type": "boolean" }
       }
     },
     "app.create.result": {
@@ -452,7 +453,9 @@
         "restored": { "type": "boolean" },
         "database": { "type": "boolean" },
         "files": { "type": "boolean" },
-        "safety_backup": { "description": "The backup of the state before the restore, taken first.", "$ref": "common.schema.json#/$defs/releaseId" }
+        "source": { "description": "The website's own files (source/) were put back (upload websites).", "type": "boolean" },
+        "safety_backup": { "description": "The backup of the state before the restore, taken first.", "$ref": "common.schema.json#/$defs/releaseId" },
+        "health": { "description": "The health check of the restored website.", "type": "string", "maxLength": 300 }
       }
     },
 
@@ -988,6 +991,81 @@
       "properties": {
         "deleted": { "type": "boolean" },
         "backup_id": { "$ref": "common.schema.json#/$defs/releaseId" }
+      }
+    },
+    "backup.kept.list.params": { "type": "object", "additionalProperties": false, "properties": {} },
+    "backup.kept.list.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["websites"],
+      "properties": {
+        "websites": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["slug", "backups", "size_bytes"],
+            "properties": {
+              "slug": { "$ref": "common.schema.json#/$defs/slug" },
+              "backups": { "type": "array", "maxItems": 1000, "items": { "$ref": "common.schema.json#/$defs/backup" } },
+              "size_bytes": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "backup.kept.delete.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "confirm"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "backup_id": { "description": "One backup; without it, every kept backup of the website.", "$ref": "common.schema.json#/$defs/releaseId" },
+        "confirm": { "$ref": "common.schema.json#/$defs/confirmation" }
+      }
+    },
+    "backup.kept.delete.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deleted"],
+      "properties": { "deleted": { "type": "array", "maxItems": 1000, "items": { "$ref": "common.schema.json#/$defs/releaseId" } } }
+    },
+    "app.suspend.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "confirm"],
+      "properties": {
+        "slug": { "$ref": "common.schema.json#/$defs/slug" },
+        "confirm": { "$ref": "common.schema.json#/$defs/confirmation" }
+      }
+    },
+    "app.suspend.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["suspended", "changed", "workers_stopped", "scheduler_stopped"],
+      "properties": {
+        "suspended": { "const": true },
+        "changed": { "type": "boolean" },
+        "workers_stopped": { "type": "boolean" },
+        "scheduler_stopped": { "type": "boolean" }
+      }
+    },
+    "app.resume.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug"],
+      "properties": { "slug": { "$ref": "common.schema.json#/$defs/slug" } }
+    },
+    "app.resume.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["suspended", "changed", "workers", "scheduler"],
+      "properties": {
+        "suspended": { "const": false },
+        "changed": { "type": "boolean" },
+        "workers": { "type": "integer", "minimum": 0 },
+        "scheduler": { "type": "boolean" }
       }
     },
     "dnsZone": {"type": "object", "additionalProperties": false, "required": ["zone", "zone_id", "status", "name_servers"], "properties": {"zone": {"$ref": "common.schema.json#/$defs/hostname"}, "zone_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "status": {"type": "string", "enum": ["active", "pending", "initializing", "moved", "deleted", "deactivated", "unknown"]}, "name_servers": {"type": "array", "maxItems": 10, "items": {"$ref": "common.schema.json#/$defs/hostname"}}}},

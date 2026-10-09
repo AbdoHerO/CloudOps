@@ -7,7 +7,10 @@ namespace App\Applications;
 use App\Agent\Agent;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
+use App\Domains\DnsRecords;
+use App\Domains\Hostnames;
 use App\Models\Application;
+use App\Models\BackupStorage;
 use App\Models\HostingAccount;
 use App\Models\Server;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +21,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class Provisioner
 {
-    public function __construct(private readonly Agent $agent) {}
+    public function __construct(private readonly Agent $agent, private readonly DnsRecords $dns) {}
 
     /**
      * Create the application, then (each optional) its database and the environment variables
@@ -29,7 +32,10 @@ final class Provisioner
      *                                   With $options['source'] = 'upload' the website has no repository ($repositoryUrl and $branch
      *                                   are ignored): it deploys from the files uploaded to its source folder.
      *                                   $options['account'] is the hosting account (default: the main account).
-     * @param  array{name?: ?string, document_root?: ?string, health_path?: ?string, migrate_on_deploy?: bool, database?: bool, environment?: array<string, string>, workers?: int, scheduler?: bool, source?: string, account?: ?int}  $options
+     *                                   $options['adopt_backups'] gives this website the backups kept from an earlier website of the
+     *                                   same name (administrators only, decided by the caller); without it such backups, on the
+     *                                   server or in R2, refuse the name: they would appear as this website's.
+     * @param  array{name?: ?string, document_root?: ?string, health_path?: ?string, migrate_on_deploy?: bool, database?: bool, environment?: array<string, string>, workers?: int, scheduler?: bool, source?: string, account?: ?int, adopt_backups?: bool}  $options
      * @return array{application: Application, linux_user: string, deploy_key: array{public_key: string, fingerprint: string}, warnings: list<string>}
      *
      * @throws AgentException
@@ -43,6 +49,12 @@ final class Provisioner
             if (($options[$key] ?? null) !== null && $options[$key] !== '') {
                 $params[$key] = $options[$key];
             }
+        }
+        $adopt = (bool) ($options['adopt_backups'] ?? false);
+        if ($adopt) {
+            $params['adopt_backups'] = true;
+        } else {
+            $this->refuseKeptRemoteCopies($slug);
         }
         $created = $this->agent->createApplication($params);
         $app = $created['application'];
@@ -76,6 +88,13 @@ final class Provisioner
         });
 
         $warnings = [];
+        foreach ($hostnames as $hostname) {
+            // Under a managed domain with Cloudflare DNS connected, the address gets its record.
+            $note = $this->dns->ensure($hostname);
+            if ($note !== null && str_contains($note, 'not created')) {
+                $warnings[] = "{$hostname}: {$note}";
+            }
+        }
         if ($options['database'] ?? false) {
             $this->attempt(fn () => $this->agent->createDatabase($slug), 'the database was not created', $warnings);
         }
@@ -88,6 +107,29 @@ final class Provisioner
         }
 
         return ['application' => $record, 'linux_user' => (string) $app['linux_user'], 'deploy_key' => $created['deploy_key'], 'warnings' => $warnings];
+    }
+
+    /**
+     * Off-server copies (R2) of an earlier website with this name would be listed as the new
+     * website's: refuse the name unless they are adopted on purpose. When the storage cannot be
+     * listed, the name is refused too (nothing is decided on a partial view).
+     *
+     * @throws AgentError
+     */
+    private function refuseKeptRemoteCopies(string $slug): void
+    {
+        $storage = BackupStorage::current();
+        if (! $storage->isConfigured() || $storage->connected_at === null) {
+            return;
+        }
+        try {
+            $copies = $this->agent->remoteList($storage->params(), $slug)['objects'];
+        } catch (AgentException) {
+            throw new AgentError('operation_failed', "the off-server storage could not be checked for copies of an earlier website named {$slug}: try again in a minute");
+        }
+        if ($copies !== []) {
+            throw new AgentError('conflict', 'off-server copies of an earlier website named '.$slug.' are kept in R2: delete them first (Settings → Kept backups), or reuse them explicitly');
+        }
     }
 
     /**
@@ -122,6 +164,13 @@ final class Provisioner
             throw new AgentError('precondition_failed', 'the application has a database: tick "drop the database" to delete it with the application');
         }
         $removed = [];
+        if (! $deleteBackups) {
+            // The backups are kept: a final one first, so they end with the website as it was
+            // (database included). A failure stops here, before anything is removed.
+            $final = $this->agent->runBackup($slug);
+            $removed[] = "nothing yet: a final backup {$final['id']} was taken and is kept";
+            $this->copyFinalBackup($slug, (string) $final['id'], $removed);
+        }
         $workers = is_array($record['workers'] ?? null) ? (int) ($record['workers']['count'] ?? 0) : 0;
         if ($workers > 0) {
             $this->agent->applyWorkers($slug, 0);
@@ -136,7 +185,35 @@ final class Provisioner
             $removed[] = 'database and MySQL user';
         }
 
-        return [...$removed, ...$this->delete($slug, $confirm, $deleteBackups)];
+        $hostnames = Hostnames::ordered($application);
+        $removed = [...$removed, ...$this->delete($slug, $confirm, $deleteBackups)];
+        foreach ($hostnames as $hostname) {
+            if (($note = $this->dns->remove($hostname)) !== null) {
+                $removed[] = "{$hostname}: {$note}";
+            }
+        }
+
+        return $removed;
+    }
+
+    /**
+     * Copy the final backup off the server too, when off-server copies are on (best effort: the
+     * local one is kept either way).
+     *
+     * @param  list<string>  $removed
+     */
+    private function copyFinalBackup(string $slug, string $id, array &$removed): void
+    {
+        $storage = BackupStorage::current();
+        if (! $storage->canUpload()) {
+            return;
+        }
+        try {
+            $this->agent->remoteUpload($storage->params(), (string) $storage->recipient, $slug, $id);
+            $removed[] = "the final backup {$id} was also copied to R2, encrypted";
+        } catch (AgentException) {
+            $removed[] = "the final backup {$id} could not be copied to R2 (it is kept on the server)";
+        }
     }
 
     /**

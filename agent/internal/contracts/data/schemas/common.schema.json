@@ -228,6 +228,10 @@
         "scheduler": {
           "type": "boolean"
         },
+        "suspended": {
+          "description": "Offline on purpose: every hostname answers 503 with a neutral page (app.suspend).",
+          "type": "boolean"
+        },
         "tls": {
           "description": "Hostnames served over HTTPS, with the certificate serving each (absent until the first).",
           "type": "object",
@@ -471,6 +475,10 @@
           "description": "Why it was taken when nobody asked: safety (before a restore).",
           "type": "string",
           "enum": ["safety"]
+        },
+        "source": {
+          "description": "It holds the website's own files (source/): upload websites.",
+          "type": "boolean"
         }
       }
     },

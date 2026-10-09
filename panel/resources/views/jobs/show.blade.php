@@ -45,7 +45,7 @@
         @endif
     @elseif ($job->status === 'failed')
         <x-alert tone="bad" title="It did not work.">Nothing was left half done: what worked before still works.</x-alert>
-        @if ($job->error_detail)
+        @if ($job->error_detail && auth()->user()?->can('admin'))
             <details class="card">
                 <summary class="card-head cursor-pointer list-none"><h2>Technical details</h2><x-icon name="chevron-down" :size="15" class="muted" /></summary>
                 <pre class="code-block mono m-[22px] mt-4 text-[12.5px]">{{ $job->error_detail }}</pre>

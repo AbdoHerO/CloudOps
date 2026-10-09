@@ -64,14 +64,19 @@ final class DomainController
         $data = $request->validate(['hostname' => ['required', 'string', 'max:253', 'regex:'.ApplicationController::HOSTNAME]],
             ['hostname.regex' => 'Enter a lower-case hostname such as www.shop.example.com.']);
 
-        return $this->done($application, $hostnames->attach($application, $data['hostname']), "{$data['hostname']} added. Point its DNS at this server.");
+        $error = $hostnames->attach($application, $data['hostname']);
+
+        return $this->done($application, $error, $hostnames->notes !== [] ? "{$data['hostname']} added. ".implode(' ', $hostnames->notes)
+            : "{$data['hostname']} added. Point its DNS at this server.");
     }
 
     public function destroy(Request $request, Application $application, Hostnames $hostnames): RedirectResponse
     {
         $hostname = (string) $request->input('hostname');
 
-        return $this->done($application, $hostnames->detach($application, $hostname), "{$hostname} removed; Nginx no longer serves it for this application.");
+        $error = $hostnames->detach($application, $hostname);
+
+        return $this->done($application, $error, "{$hostname} removed; Nginx no longer serves it for this application.".($hostnames->notes === [] ? '' : ' '.implode(' ', $hostnames->notes)));
     }
 
     public function primary(Request $request, Application $application, Hostnames $hostnames): RedirectResponse

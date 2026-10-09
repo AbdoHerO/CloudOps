@@ -29,6 +29,8 @@ final class AuthorizeWebsite
     public const ABILITIES = [
         'applications.show' => 'view',
         'applications.destroy' => 'delete',
+        'applications.suspend' => 'delete',
+        'applications.resume' => 'delete',
         'deployments.index' => 'view',
         'deployments.show' => 'view',
         'deployments.store' => 'operate',

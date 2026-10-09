@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 /**
  * The panel's mirror of an agent application record (contracts: application).
@@ -26,6 +27,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property ?string $webhook_secret encrypted with the panel's APP_KEY
  * @property bool $migrate_on_deploy
  * @property ?int $hosting_account_id the account the website belongs to (M10)
+ * @property ?Carbon $suspended_at offline on purpose since (app.suspend), or null
  * @property-read ?HostingAccount $account
  */
 #[Fillable(['server_id', 'hosting_account_id', 'slug', 'name', 'type', 'php_version', 'node_version', 'document_root', 'health_path', 'source', 'repository_url', 'repository_branch', 'webhook_secret', 'migrate_on_deploy', 'initial_workers', 'initial_scheduler', 'status', 'current_release'])]
@@ -37,7 +39,8 @@ class Application extends Model
      */
     protected function casts(): array
     {
-        return ['webhook_secret' => 'encrypted', 'migrate_on_deploy' => 'boolean', 'initial_workers' => 'integer', 'initial_scheduler' => 'boolean'];
+        return ['webhook_secret' => 'encrypted', 'migrate_on_deploy' => 'boolean', 'initial_workers' => 'integer', 'initial_scheduler' => 'boolean',
+            'suspended_at' => 'datetime'];
     }
 
     /**

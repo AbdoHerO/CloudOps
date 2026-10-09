@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Models\Application;
 use App\Models\Domain;
 use App\Models\HostingAccount;
+use App\Models\Invitation;
 use App\Models\User;
 use App\Support\Activity;
 use Illuminate\Contracts\View\View;
@@ -17,7 +18,8 @@ use Illuminate\Validation\Rule;
 /**
  * Hosting accounts, for platform administrators (M10): create an account, choose who belongs to
  * it and with which role, move a website from one account to another. People sign in with their
- * own password and authenticator; they are created on the server (cloudops:user:create).
+ * own password and authenticator; they are invited from this page (InvitationController), or
+ * created on the server (cloudops:user:create).
  */
 final class AccountController
 {
@@ -28,6 +30,7 @@ final class AccountController
                 ->orderBy('name')->get(),
             'users' => User::query()->orderBy('name')->get(),
             'unassigned' => Application::query()->whereNull('hosting_account_id')->orderBy('slug')->get(),
+            'invitations' => Invitation::query()->with('account')->latest('id')->limit(20)->get(),
         ]);
     }
 
@@ -51,7 +54,7 @@ final class AccountController
         ]);
         $user = User::query()->where('email', $data['email'])->first();
         if ($user === null) {
-            return back()->withErrors(['email' => "Nobody signs in as {$data['email']} yet. Create the person on the server first (cloudops:user:create)."]);
+            return back()->withErrors(['email' => "Nobody signs in as {$data['email']} yet. Invite them instead (Invite someone, on this page)."]);
         }
         $account->users()->syncWithoutDetaching([$user->id => ['role' => $data['role']]]);
         $account->users()->updateExistingPivot($user->id, ['role' => $data['role']]);

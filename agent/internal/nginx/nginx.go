@@ -442,10 +442,43 @@ type SiteParams struct {
 	// Certs are the hostnames with a certificate: which one, and whether the hostname is proxied
 	// through Cloudflare. Hostnames sharing a certificate share one HTTPS server.
 	Certs map[string]SiteCert
+	// Suspended: every hostname answers 503 with SuspendedPage (HTTPS kept); nothing reaches PHP.
+	Suspended bool
 	// LogDir and CertDir override LogDir and certs.Dir (tests only).
 	LogDir  string
 	CertDir string
 }
+
+// SuspendedRoot holds the page of a suspended website (root 0755, the page 0644).
+const SuspendedRoot = "/etc/cloudops/suspended"
+
+// SuspendedPage is what a suspended website shows. It names nothing about the server or why.
+const SuspendedPage = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Temporarily unavailable</title>
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;align-items:center;justify-content:center;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:#f6f7fb;color:#1d2433}
+main{max-width:520px;padding:32px;text-align:center}
+.mark{width:56px;height:56px;margin:0 auto 20px;border-radius:16px;background:linear-gradient(135deg,#94a3b8,#64748b)}
+h1{font-size:24px;margin:0 0 8px}
+p{margin:0;color:#5b6475}
+@media (prefers-color-scheme:dark){body{background:#0f1320;color:#e6e9f2}p{color:#9aa3b5}}
+</style>
+</head>
+<body>
+<main>
+<div class="mark" aria-hidden="true"></div>
+<h1>This website is temporarily unavailable</h1>
+<p>Please come back later.</p>
+</main>
+</body>
+</html>
+`
 
 // SiteCert is the certificate serving a hostname.
 type SiteCert struct {
@@ -558,8 +591,24 @@ var (
 	certNameRe = regexp.MustCompile(`^(zone|host)-([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 )
 
-var siteTemplate = template.Must(template.New("site").Funcs(template.FuncMap{"join": func(h []string) string { return strings.Join(h, " ") }}).Parse(`# Managed by the CloudOps agent - do not edit. Application: {{.Slug}}
-{{- define "body"}}
+var siteTemplate = template.Must(template.New("site").Funcs(template.FuncMap{"join": func(h []string) string { return strings.Join(h, " ") }}).Parse(`# Managed by the CloudOps agent - do not edit. Application: {{.Slug}}{{if .Suspended}} (suspended){{end}}
+{{- define "body"}}{{if .Suspended}}
+    # Suspended: a neutral page with 503 for every request; nothing reaches PHP.
+    root {{.SuspendedRoot}};
+    charset utf-8;
+    server_tokens off;
+    access_log {{.LogDir}}/{{.Slug}}-access.log;
+    error_log {{.LogDir}}/{{.Slug}}-error.log;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Retry-After "3600" always;
+    error_page 503 /index.html;
+    location = /index.html {
+        internal;
+    }
+    location / {
+        return 503;
+    }
+{{else}}
     root {{.Root}};
     index index.php index.html;
     charset utf-8;
@@ -615,7 +664,7 @@ var siteTemplate = template.Must(template.New("site").Funcs(template.FuncMap{"jo
         fastcgi_hide_header X-Powered-By;
         fastcgi_read_timeout 60s;
     }
-{{end}}{{end}}
+{{end}}{{end}}{{end}}
 {{if .Plain}}server {
     listen 80;
     listen [::]:80;
@@ -707,10 +756,10 @@ func RenderSite(p SiteParams) ([]byte, error) {
 	var buf bytes.Buffer
 	err := siteTemplate.Execute(&buf, struct {
 		SiteParams
-		Root, LogDir, RealIP string
-		Plain, Secure        []string
-		TLS                  []*tlsServer
-	}{p, root, logDir, RealIPConf, plain, secure, tls})
+		Root, LogDir, RealIP, SuspendedRoot string
+		Plain, Secure                       []string
+		TLS                                 []*tlsServer
+	}{p, root, logDir, RealIPConf, SuspendedRoot, plain, secure, tls})
 	return buf.Bytes(), err
 }
 

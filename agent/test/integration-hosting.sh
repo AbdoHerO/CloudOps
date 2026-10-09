@@ -94,6 +94,14 @@ remove_app() {
   call app.delete "{\"slug\":\"$s\",\"confirm\":\"$s\",\"delete_backups\":true}"
 }
 
+remove_app_keep() {
+  # The panel's delete cascade with the backups kept (the panel takes a final backup first).
+  local s=$1
+  call worker.apply "{\"slug\":\"$s\",\"count\":0}" >/dev/null
+  call scheduler.apply "{\"slug\":\"$s\",\"enabled\":false}" >/dev/null
+  call app.delete "{\"slug\":\"$s\",\"confirm\":\"$s\"}"
+}
+
 no_orphans() {
   local s=$1 host=$2 db=co_${1//-/_}
   check "$s: no Linux user or group" absent_user "co-$s"
@@ -282,6 +290,17 @@ phase_run() {
   check "H25 ... nor in what the agent returns for the .env" bash -c "! setpriv --reuid=cloudops --regid=cloudops --init-groups $AGENT call app.env.read '{\"slug\":\"$L\"}' 2>/dev/null | grep -qF -e \"\$1\" -e \"\$2\"" _ "$APPKEY" "$DBPASS"
   check "H25 the .env is unreadable by the panel user" bash -c "! setpriv --reuid=cloudops --regid=cloudops --init-groups test -r $APPS/$L/shared/.env"
 
+  echo "== H26. Suspend and resume =="
+  R=$(call app.suspend "{\"slug\":\"$P\",\"confirm\":\"$P\"}")
+  check "H26 suspend $P" test "$(jget 'str(d["result"]["changed"])' <<<"$R")" = True
+  check "H26 its address answers 503 with the neutral page" bash -c "[[ \$(curl -s -o $WORK/suspended -w '%{http_code}' --max-time 10 -H 'Host: $PH' http://127.0.0.1/) == 503 ]] && grep -q 'temporarily unavailable' $WORK/suspended"
+  check "H26 nothing reaches PHP while it is suspended" test "$(http_code "$PH" /probe.php)" = 503
+  check "H26 a deployment waits for resume" test "$(call deploy.run "{\"slug\":\"$P\"}" | jget 'd["error"]["code"]')" = precondition_failed
+  check "H26 nginx -t passes while it is suspended" nginx -t -q
+  R=$(call app.resume "{\"slug\":\"$P\"}")
+  check "H26 resume $P" test "$(jget 'str(d["result"]["changed"])' <<<"$R")" = True
+  check "H26 it answers as before" test "$(http $PH / | head -1)" = "php-site v1"
+
   echo "== H22. Removing $L removes everything it owned =="
   R=$(remove_app $L)
   check "H22 the cascade (workers, scheduler, database, application, backups) succeeds" test "$(ok_of "$R")" = True
@@ -294,8 +313,14 @@ phase_run() {
   check "H23 $P keeps its user, pool and site" bash -c "getent passwd co-$P >/dev/null && [[ -f /etc/cloudops/php/8.3/pool.d/$P.conf && -f /etc/cloudops/nginx/sites/$P.conf ]]"
   check "H23 $KEEP is exactly as before (site, pool, .env, release, database, user)" test "$(keep_print)" = "$(cat "$WORK/keep")"
   check "H23 $KEEP still answers" test "$(http_code "$KEEP.cloudops.internal" /up)" = 200
-  R=$(remove_app $P)
-  check "H22 remove $P" test "$(ok_of "$R")" = True
+  echo "== H27. Backups kept after a website is deleted =="
+  call backup.run "{\"slug\":\"$P\"}" >/dev/null
+  R=$(remove_app_keep $P)
+  check "H27 remove $P, keeping its backups" test "$(ok_of "$R")" = True
+  check "H27 its backups are listed as kept" test "$(call backup.kept.list | jget "[w['slug'] for w in d['result']['websites']].count('$P')")" = 1
+  check "H27 a new website with the same name is refused while they are kept" test "$(call app.create "{\"slug\":\"$P\",\"type\":\"php\",\"php_version\":\"8.3\",\"hostnames\":[\"$PH\"],\"source\":\"upload\"}" | jget 'd["error"]["code"]')" = conflict
+  check "H27 an existing website's backups cannot be deleted as kept ones" test "$(call backup.kept.delete "{\"slug\":\"$KEEP\",\"confirm\":\"$KEEP\"}" | jget 'd["error"]["code"]')" = precondition_failed
+  check "H27 the kept backups are deleted with the name confirmed" test "$(call backup.kept.delete "{\"slug\":\"$P\",\"confirm\":\"$P\"}" | jget 'len(d["result"]["deleted"]) >= 1')" = True
   no_orphans $P $PH
   check "H23 $KEEP still exactly as before after both removals" test "$(keep_print)" = "$(cat "$WORK/keep")"
 

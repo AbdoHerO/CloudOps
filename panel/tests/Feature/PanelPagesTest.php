@@ -123,9 +123,12 @@ it('deletes an application only with the exact name typed', function () {
     expect($this->agent->calls)->toBe([]);
 
     $this->agent->answer('app.read', ['application' => ['slug' => 'shop', 'workers' => ['count' => 0, 'queues' => []], 'scheduler' => false, 'database' => null]])
+        ->answer('backup.run', ['backup' => ['id' => '20261009T120000Z', 'slug' => 'shop', 'created_at' => '2026-10-09T12:00:00Z', 'database' => false, 'files' => true,
+            'size_bytes' => 1000, 'sha256' => str_repeat('d', 64), 'location' => 'local']])
         ->answer('app.delete', ['deleted' => true, 'removed' => ['/srv/cloudops/apps/shop']]);
     $this->delete('/applications/shop', ['confirm' => 'shop'])->assertRedirect('/applications');
-    expect(Application::query()->where('slug', 'shop')->exists())->toBeFalse();
+    expect(Application::query()->where('slug', 'shop')->exists())->toBeFalse()
+        ->and(collect($this->agent->calls)->pluck('op')->all())->toBe(['app.read', 'backup.run', 'app.delete']); // its backups are kept: a final one first
 });
 
 it('creates, rotates and drops the database through the agent', function () {

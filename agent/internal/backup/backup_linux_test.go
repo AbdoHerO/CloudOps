@@ -104,7 +104,7 @@ func TestRunListAndRestore(t *testing.T) {
 		t.Fatalf("list %+v %v (want %+v)", list, err, s)
 	}
 
-	dbOK, filesOK, err := e.Restore(context.Background(), app, s.ID)
+	dbOK, filesOK, _, err := e.Restore(context.Background(), app, s.ID)
 	if err != nil || !dbOK || !filesOK {
 		t.Fatalf("restore: %v %v %v", dbOK, filesOK, err)
 	}
@@ -133,7 +133,7 @@ func TestRestoreRefusesACorruptBackupAndChangesNothing(t *testing.T) {
 	b, _ := os.ReadFile(f)
 	b[len(b)-1] ^= 0xff
 	_ = os.WriteFile(f, b, 0o600)
-	if _, _, err := e.Restore(context.Background(), app, s.ID); !errors.Is(err, ErrCorrupt) {
+	if _, _, _, err := e.Restore(context.Background(), app, s.ID); !errors.Is(err, ErrCorrupt) {
 		t.Fatalf("corrupt backup: %v", err)
 	}
 	if db.recreated {
@@ -151,13 +151,13 @@ func TestRestoreNeedsTheDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Database = nil
-	if _, _, err := e.Restore(context.Background(), app, s.ID); !errors.Is(err, ErrNoDB) {
+	if _, _, _, err := e.Restore(context.Background(), app, s.ID); !errors.Is(err, ErrNoDB) {
 		t.Fatalf("got %v", err)
 	}
-	if _, _, err := e.Restore(context.Background(), app, "20990101T000000Z"); !errors.Is(err, ErrNotFound) {
+	if _, _, _, err := e.Restore(context.Background(), app, "20990101T000000Z"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown backup: %v", err)
 	}
-	if _, _, err := e.Restore(context.Background(), app, "../../etc"); !errors.Is(err, ErrNotFound) {
+	if _, _, _, err := e.Restore(context.Background(), app, "../../etc"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("path in the id: %v", err)
 	}
 }
@@ -281,5 +281,53 @@ func TestDelete(t *testing.T) {
 	}
 	if err := e.Delete("shop", "../../etc"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("path as id: %v", err)
+	}
+}
+
+// An upload website's only copy of its code is source/: every backup holds it, and a restore puts
+// it back (swapped, never half-written). A Git website's backup does not need it.
+func TestAnUploadWebsitesFilesAreBackedUpAndRestored(t *testing.T) {
+	e, _, tar, app := testEngine(t)
+	if err := os.MkdirAll(e.AppsRoot+"/shop/source", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(e.AppsRoot+"/shop/source/index.html", []byte("<h1>edited after the backup</h1>"), 0o640)
+	app.Source = apps.SourceUpload
+	s, err := e.Run(context.Background(), app)
+	if err != nil || !s.Source {
+		t.Fatalf("run: %+v %v", s, err)
+	}
+	m, _, err := e.manifest("shop", s.ID)
+	if err != nil || m.Source == nil || m.Source.File != "source.tar.gz" || len(m.Source.SHA256) != 64 {
+		t.Fatalf("manifest: %+v %v", m.Source, err)
+	}
+	if err := e.Check(app, s.ID); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	_, _, sourceOK, err := e.Restore(context.Background(), app, s.ID)
+	if err != nil || !sourceOK || tar.extracted != "tar-bytes" {
+		t.Fatalf("restore: %v %v", sourceOK, err)
+	}
+	if _, err := os.Stat(e.AppsRoot + "/shop/source/index.html"); !os.IsNotExist(err) {
+		t.Fatal("source/ was not replaced by the backup's")
+	}
+	if _, err := os.Stat(e.AppsRoot + "/shop/source/.env"); err != nil { // the fake tar's marker
+		t.Fatalf("the restored source/ is missing: %v", err)
+	}
+	if entries, _ := os.ReadDir(e.AppsRoot + "/shop"); len(entries) != 2 {
+		t.Fatalf("staging or old directories left behind: %v", entries)
+	}
+
+	// a corrupted website-files part refuses the restore, changing nothing
+	_ = os.WriteFile(e.dir("shop", s.ID)+"/source.tar.gz", []byte("tampered"), 0o600)
+	if _, _, _, err := e.Restore(context.Background(), app, s.ID); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("a corrupted source part: %v, want ErrCorrupt", err)
+	}
+
+	git := app
+	git.Source = ""
+	g, err := e.Run(context.Background(), git)
+	if err != nil || g.Source {
+		t.Fatalf("a Git website's backup: %+v %v", g, err)
 	}
 }

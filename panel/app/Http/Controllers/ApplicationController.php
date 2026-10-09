@@ -114,9 +114,10 @@ final class ApplicationController
                 'workers' => $laravel ? (int) ($data['workers'] ?? 0) : 0,
                 'scheduler' => $laravel && $request->boolean('scheduler'),
                 'account' => $account->id,
+                'adopt_backups' => Access::user()->is_admin && $request->boolean('adopt_backups'),
             ]);
         } catch (AgentError $e) {
-            return back()->withInput()->withErrors(['slug' => Access::refusal($e)]);
+            return back()->withInput()->withErrors(['slug' => Access::refusal($e)])->with('offer_adopt', Access::offersAdoption($e));
         } catch (AgentException $e) {
             return back()->withInput()->withErrors(['slug' => $e->getMessage()]);
         }

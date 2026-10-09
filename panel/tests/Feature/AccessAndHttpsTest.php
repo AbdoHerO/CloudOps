@@ -7,7 +7,9 @@ use App\Auth\RecoveryCodes;
 use App\Auth\Totp;
 use App\Models\Application;
 use App\Models\AuditEvent;
+use App\Models\HostingAccount;
 use App\Models\HostingJob;
+use App\Models\Invitation;
 use App\Models\Server;
 use App\Models\User;
 use App\Monitoring\Monitor;
@@ -200,4 +202,20 @@ it('checks an HTTPS hostname through its HTTPS server', function () {
     $this->agent->answer('worker.status', ['workers' => [], 'scheduler' => false]);
 
     expect(app(Monitor::class)->check($shop)->healthy)->toBeTrue();
+});
+
+it('accepts an invitation on the public panel only from the address Access verified as the invited one', function () {
+    User::factory()->create(['email' => 'owner@example.com']);
+    $token = Invitation::newToken();
+    Invitation::query()->create(['email' => 'sara@example.com', 'hosting_account_id' => HostingAccount::main()->id, 'role' => 'viewer',
+        'token_hash' => Invitation::hash($token), 'expires_at' => now()->addDay()]);
+    $form = ['code' => $token, 'name' => 'Sara', 'password' => 'correct horse battery staple', 'password_confirmation' => 'correct horse battery staple'];
+
+    throughAccess($this, 'stranger@example.com'); // holds the link, but is not the invited address
+    $this->post('/invitations/accept', $form)->assertSessionHasErrors('code');
+    expect(session()->has('invitation.pending'))->toBeFalse()
+        ->and(AuditEvent::query()->where('operation', 'panel.invitation.accept')->where('outcome', 'wrong_address')->exists())->toBeTrue();
+
+    throughAccess($this, 'sara@example.com');
+    $this->post('/invitations/accept', $form)->assertRedirect('/invitations/two-factor');
 });

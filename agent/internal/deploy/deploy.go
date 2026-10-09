@@ -908,6 +908,30 @@ func (e *Engine) saveRecord(rec Record) error {
 	return e.FS.WriteFileAtomic(dir+"/"+rec.ID+".json", append(b, '\n'), 0o640, 0, 0)
 }
 
+// Healthy checks the live website through Nginx, as after a deployment (three attempts): a
+// restore uses it to know the restored website still answers.
+func (e *Engine) Healthy(ctx context.Context, app apps.Application) (string, error) {
+	if e.HTTPStatus == nil || len(app.Hostnames) == 0 {
+		return "not checked", nil
+	}
+	var last string
+	for attempt := 1; attempt <= 3; attempt++ {
+		code, err := e.HTTPStatus(ctx, app.Hostnames[0], app.HealthPath)
+		if err == nil && healthy(app.Type, code) {
+			return fmt.Sprintf("%s -> %d through Nginx (attempt %d)", app.HealthPath, code, attempt), nil
+		}
+		if err != nil {
+			last = err.Error()
+		} else {
+			last = fmt.Sprintf("status %d", code)
+		}
+		if attempt < 3 {
+			time.Sleep(time.Second)
+		}
+	}
+	return "", fmt.Errorf("%s answered %s", app.HealthPath, last)
+}
+
 // SaveRecord stores a record produced outside Deploy (reverts).
 func (e *Engine) SaveRecord(rec Record) error { return e.saveRecord(rec) }
 

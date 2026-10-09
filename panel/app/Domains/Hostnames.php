@@ -17,13 +17,20 @@ use Illuminate\Support\Facades\DB;
  * domain pages (M4). Every change goes through app.hostnames.set: the agent refuses a hostname
  * something else on the server serves, and keeps the previous site when nginx -t fails. Before
  * that, the panel refuses a hostname another website uses, or one under a managed domain of
- * another hosting account.
+ * another hosting account. DNS follows (DnsRecords): an address added under a managed domain
+ * with Cloudflare DNS connected gets its record, an address removed loses the record CloudOps
+ * made; moving an address between websites leaves DNS as it is.
  */
 final class Hostnames
 {
     public const MAX = 10;
 
-    public function __construct(private readonly Agent $agent) {}
+    /** @var list<string> what happened to DNS records in the last change, for the person */
+    public array $notes = [];
+
+    private bool $syncDns = true;
+
+    public function __construct(private readonly Agent $agent, private readonly DnsRecords $dns) {}
 
     /**
      * @return list<string> the primary first
@@ -106,17 +113,22 @@ final class Hostnames
         if (count($hostnames) >= self::MAX) {
             return 'A website has at most '.self::MAX.' domains.';
         }
-        if (($error = $this->detach($from, $hostname)) !== null) {
-            return $error;
-        }
-        $error = $this->apply($to, [...$hostnames, $hostname], ['domain.move', "Moved the domain {$hostname} from {$from->slug} to {$to->slug}"]);
-        if ($error !== null) {
-            $this->apply($from, [...self::ordered($from), $hostname], ['domain.add', "Put the domain {$hostname} back on {$from->slug}"]);
+        $this->syncDns = false; // the address stays on this server: its DNS record stays as it is
+        try {
+            if (($error = $this->detach($from, $hostname)) !== null) {
+                return $error;
+            }
+            $error = $this->apply($to, [...$hostnames, $hostname], ['domain.move', "Moved the domain {$hostname} from {$from->slug} to {$to->slug}"]);
+            if ($error !== null) {
+                $this->apply($from, [...self::ordered($from), $hostname], ['domain.add', "Put the domain {$hostname} back on {$from->slug}"]);
 
-            return $error.' The domain stays on '.$from->label().'.';
-        }
+                return $error.' The domain stays on '.$from->label().'.';
+            }
 
-        return null;
+            return null;
+        } finally {
+            $this->syncDns = true;
+        }
     }
 
     /**
@@ -125,6 +137,8 @@ final class Hostnames
      */
     private function apply(Application $application, array $hostnames, array $log): ?string
     {
+        $before = self::ordered($application);
+        $this->notes = [];
         try {
             $record = $this->agent->setHostnames($application->slug, $hostnames);
         } catch (AgentError $e) {
@@ -142,6 +156,18 @@ final class Hostnames
         });
         $application->unsetRelation('hostnames');
         Activity::log($log[0], $log[1], $application);
+        if ($this->syncDns) {
+            foreach (array_diff($applied, $before) as $added) {
+                if (($note = $this->dns->ensure($added)) !== null) {
+                    $this->notes[] = "{$added}: {$note}";
+                }
+            }
+            foreach (array_diff($before, $applied) as $removed) {
+                if (($note = $this->dns->remove($removed)) !== null) {
+                    $this->notes[] = "{$removed}: {$note}";
+                }
+            }
+        }
 
         return null;
     }

@@ -50,6 +50,7 @@
                     <label class="label" for="slug">Identifier</label>
                     <input @class(['input mono', 'input-error' => $errors->has('slug')]) id="slug" name="slug" value="{{ old('slug') }}" required pattern="[a-z][a-z0-9\-]{1,24}[a-z0-9]" maxlength="26" placeholder="my-shop" data-summary-source>
                     <span class="help">Lower-case letters, digits and dashes (3 to 26). Used on the server; it cannot be changed later.</span>
+                    @include('applications._adopt-backups')
                 </div>
             </div>
             @include('applications._account-field')

@@ -17,7 +17,7 @@
             <button type="button" class="btn btn-secondary btn-icon" data-copy-from="#totp-secret" aria-label="Copy the key"><x-icon name="copy" :size="15" /></button>
         </div>
     </details>
-    <form method="POST" action="{{ route('setup.two-factor.confirm') }}" class="mt-5 grid gap-4">
+    <form method="POST" action="{{ $action ?? route('setup.two-factor.confirm') }}" class="mt-5 grid gap-4">
         @csrf
         <div class="field">
             <label class="label" for="code">3. Type the 6-digit code the app now shows</label>
@@ -25,6 +25,6 @@
         </div>
         <button type="submit" class="btn btn-primary w-full" data-loading="Creating…">Create my account</button>
     </form>
-    <p class="mt-5 text-center text-[13px]"><a href="{{ route('setup') }}">Start again</a></p>
+    <p class="mt-5 text-center text-[13px]"><a href="{{ $restart ?? route('setup') }}">Start again</a></p>
 </div>
 @endsection

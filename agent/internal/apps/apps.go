@@ -75,6 +75,9 @@ type Application struct {
 	Database       *Database   `json:"database"`
 	Workers        Workers     `json:"workers"`
 	Scheduler      bool        `json:"scheduler"`
+	// Suspended: offline on purpose (every hostname answers 503 with a neutral page; workers and
+	// the scheduler stopped). Nothing is deleted; app.resume undoes it.
+	Suspended bool `json:"suspended,omitempty"`
 	// TLS: hostnames with a certificate (Phase 8). Absent until the first one.
 	TLS map[string]Certificate `json:"tls,omitempty"`
 }
@@ -92,6 +95,15 @@ func DatabaseNameFor(slug string) string { return "co_" + strings.ReplaceAll(slu
 type Registry struct {
 	Dir string // <state_dir>/apps
 	FS  fsx.FS
+	// KeepOwner leaves file ownership unchanged instead of root:root (unit tests run unprivileged).
+	KeepOwner bool
+}
+
+func (r Registry) owner() (int, int) {
+	if r.KeepOwner {
+		return fsx.NoChange, fsx.NoChange
+	}
+	return 0, 0
 }
 
 // ErrNotFound means the application is not recorded.
@@ -164,14 +176,15 @@ func (r Registry) Put(a Application) error {
 	if err != nil {
 		return err
 	}
-	if err := r.FS.MkdirAll(r.Dir, 0o750, 0, 0); err != nil {
+	uid, gid := r.owner()
+	if err := r.FS.MkdirAll(r.Dir, 0o750, uid, gid); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(a, "", "  ")
 	if err != nil {
 		return err
 	}
-	return r.FS.WriteFileAtomic(p, append(b, '\n'), 0o640, 0, 0)
+	return r.FS.WriteFileAtomic(p, append(b, '\n'), 0o640, uid, gid)
 }
 
 // Delete removes a record.

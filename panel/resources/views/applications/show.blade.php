@@ -10,6 +10,10 @@
     $published = $application->status === 'deployed';
 @endphp
 
+@if ($application->suspended_at)
+    <x-alert tone="warn" class="mb-5" title="This website is suspended.">Since {{ $application->suspended_at->diffForHumans() }}, its addresses show "temporarily unavailable"; queue workers and the scheduler are stopped. Nothing was deleted. @can('delete', $application)<a href="{{ route('settings.edit', $application) }}">Resume it in Settings</a>.@endcan</x-alert>
+@endif
+
 <div class="stats">
     <div class="stat">
         <div class="stat-label"><x-icon name="activity" :size="15" /> Health</div>

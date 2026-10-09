@@ -246,15 +246,7 @@ final class ManagedDomainController
         if (($error = $hostnames->attach($website, $hostname)) !== null) {
             return back()->withInput()->withErrors(['label' => $error]);
         }
-        $note = '';
-        if ($domain->dns_connected && ($ip = (string) config('cloudops.server.public_ip', '')) !== '') {
-            try {
-                $agent->setDnsRecord($domain->name, $hostname, 'A', $ip, true);
-                $note = ' Its DNS record was created.';
-            } catch (AgentException $e) {
-                $note = ' Its DNS record was not created: '.$e->getMessage();
-            }
-        }
+        $note = $hostnames->notes === [] ? '' : ' '.implode(' ', $hostnames->notes);
 
         return redirect()->route('managed.show', $domain)->with('status', "{$hostname} now shows {$website->label()}.{$note}");
     }
@@ -287,7 +279,7 @@ final class ManagedDomainController
             return back()->withErrors(['hostname' => $error]);
         }
 
-        return back()->with('status', "{$hostname} no longer shows {$from->label()}.");
+        return back()->with('status', "{$hostname} no longer shows {$from->label()}.".($hostnames->notes === [] ? '' : ' '.implode(' ', $hostnames->notes)));
     }
 
     /**

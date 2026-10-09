@@ -57,6 +57,7 @@
                         <label class="label" for="slug">Identifier</label>
                         <input @class(['input mono', 'input-error' => $errors->has('slug')]) id="slug" name="slug" value="{{ old('slug', $suggested) }}" required pattern="[a-z][a-z0-9\-]{1,24}[a-z0-9]" maxlength="26">
                         <span class="help">Lower-case letters, digits and dashes; it cannot change later.</span>
+                        @include('applications._adopt-backups')
                     </div>
                 </div>
                 @include('applications._account-field')

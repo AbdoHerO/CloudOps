@@ -77,6 +77,64 @@
 
     <div class="grid content-start gap-5">
         <div class="card">
+            <div class="card-head"><h2>Invite someone</h2></div>
+            <form method="POST" action="{{ route('accounts.invitations.store') }}" class="card-pad grid gap-3" autocomplete="off">
+                @csrf
+                <div class="field">
+                    <label class="label" for="invite-email">Their email</label>
+                    <input class="input" id="invite-email" type="email" name="email" value="{{ old('email') }}" required maxlength="255" placeholder="name@example.com">
+                </div>
+                <div class="field">
+                    <label class="label" for="invite-account">Account</label>
+                    <select class="select" id="invite-account" name="account">
+                        @foreach ($accounts as $account)<option value="{{ $account->id }}" @selected((string) old('account') === (string) $account->id)>{{ $account->name }}</option>@endforeach
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="field">
+                        <label class="label" for="invite-role">Role</label>
+                        <select class="select" id="invite-role" name="role">
+                            @foreach (\App\Models\HostingAccount::ROLES as $key => $label)<option value="{{ $key }}" @selected($key === (old('role') ?? 'developer'))>{{ $label }}</option>@endforeach
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="invite-days">Valid for</label>
+                        <select class="select" id="invite-days" name="days">
+                            @foreach ([1 => '1 day', 3 => '3 days', 7 => '7 days'] as $d => $label)<option value="{{ $d }}" @selected($d === 3)>{{ $label }}</option>@endforeach
+                        </select>
+                    </div>
+                </div>
+                <label class="check"><input type="checkbox" name="admin" value="1"> <span>Also a platform administrator (every account, the server itself)</span></label>
+                <button type="submit" class="btn btn-primary"><x-icon name="user-plus" :size="16" /> Create the invitation</button>
+                <p class="text-xs muted">You get a link to send them yourself. It works once, until it expires.</p>
+            </form>
+        </div>
+        @if ($invitations->isNotEmpty())
+            <div class="card">
+                <div class="card-head"><h2>Invitations</h2></div>
+                <div class="card-pad grid gap-2 text-[13px]">
+                    @foreach ($invitations as $inv)
+                        @php $invStatus = $inv->status(); @endphp
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="truncate font-medium">{{ $inv->email }}</div>
+                                <div class="text-xs muted">{{ $inv->account?->name ?? '—' }} · {{ \App\Models\HostingAccount::ROLES[$inv->role] ?? '?' }}{{ $inv->is_admin ? ' · administrator' : '' }} · {{ match ($invStatus) { 'pending' => 'expires '.$inv->expires_at->diffForHumans(), 'accepted' => 'accepted '.$inv->accepted_at?->diffForHumans(), 'revoked' => 'revoked', default => 'expired' } }}</div>
+                            </div>
+                            @if ($invStatus === 'pending')
+                                <form method="POST" action="{{ route('accounts.invitations.destroy', $inv) }}" data-confirm="The link sent to {{ $inv->email }} stops working." data-confirm-title="Revoke this invitation?" data-confirm-label="Revoke">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn btn-ghost btn-sm">Revoke</button>
+                                </form>
+                            @else
+                                <x-badge :tone="$invStatus === 'accepted' ? 'ok' : 'plain'">{{ ucfirst($invStatus) }}</x-badge>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @endif
+        <div class="card">
             <div class="card-head"><h2>New account</h2></div>
             <form method="POST" action="{{ route('accounts.store') }}" class="card-pad grid gap-3">
                 @csrf
@@ -111,7 +169,7 @@
         @endif
         <div class="card card-pad grid gap-3 text-[13px] soft">
             <div class="flex gap-2.5"><x-icon name="shield-check" :size="16" class="mt-0.5 flex-none text-brand" /><span><strong class="text-ink">Owner</strong> manages everything in the account, deletions included. <strong class="text-ink">Developer</strong> deploys and edits files, settings, domains and backups, but cannot delete. <strong class="text-ink">Viewer</strong> sees status, deployments, domains and backups.</span></div>
-            <div class="flex gap-2.5"><x-icon name="key-round" :size="16" class="mt-0.5 flex-none text-brand" /><span>Everyone signs in with a password and an authenticator app. People are created on the server: <span class="mono">php artisan cloudops:user:create</span>.</span></div>
+            <div class="flex gap-2.5"><x-icon name="key-round" :size="16" class="mt-0.5 flex-none text-brand" /><span>Everyone signs in with a password and an authenticator app. Invite people above; they set both when they open the link.</span></div>
         </div>
     </div>
 </div>

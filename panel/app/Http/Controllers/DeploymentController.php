@@ -43,6 +43,9 @@ final class DeploymentController
 
     public function store(Request $request, Application $application, Deployer $deployer): RedirectResponse
     {
+        if ($application->suspended_at !== null) {
+            return back()->withErrors(['deploy' => 'The website is suspended: resume it (Settings) before deploying.']);
+        }
         $deployment = $deployer->queue($application, 'manual', Actor::current(), null,
             $request->boolean('migrate') ? true : null, ! $request->boolean('skip_assets'));
 

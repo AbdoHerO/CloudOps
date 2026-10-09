@@ -20,7 +20,8 @@ final class MonitorApps extends Command
 
     public function handle(Monitor $monitor): int
     {
-        foreach (Application::query()->orderBy('slug')->get() as $app) {
+        // A suspended website answers 503 on purpose: it is not checked (nor reported unhealthy).
+        foreach (Application::query()->whereNull('suspended_at')->orderBy('slug')->get() as $app) {
             $c = $monitor->check($app);
             $this->line(sprintf('%-28s %s  http %s  %s ms  workers %d/%d  %s', $app->slug, $c->healthy ? 'healthy  ' : 'UNHEALTHY',
                 $c->http_status ?? '-', $c->response_ms ?? '-', $c->workers_active, $c->workers_expected, $c->detail ?? ''));

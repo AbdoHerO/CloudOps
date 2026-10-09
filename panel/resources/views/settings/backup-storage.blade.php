@@ -13,6 +13,7 @@
 
 <nav class="segmented mb-4" aria-label="Settings">
     <a href="{{ route('storage.show') }}" aria-current="page"><x-icon name="cloud" :size="14" /> Backup storage</a>
+    <a href="{{ route('kept.index') }}"><x-icon name="archive" :size="14" /> Kept backups</a>
 </nav>
 
 @foreach ($warnings as $w)

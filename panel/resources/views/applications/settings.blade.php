@@ -64,6 +64,41 @@
 </div>
 
 @can('delete', $application)
+@if ($application->suspended_at)
+<div class="section card">
+    <div class="card-head">
+        <div>
+            <h2>Suspended</h2>
+            <p class="mt-1 text-[13px] soft">Since {{ $application->suspended_at->diffForHumans() }}: every address shows "temporarily unavailable" (HTTP 503), and queue workers and the scheduler are stopped. Nothing was deleted.</p>
+        </div>
+        <x-badge tone="warn">Suspended</x-badge>
+    </div>
+    <form method="POST" action="{{ route('applications.resume', $application) }}" class="card-pad">
+        @csrf
+        <button type="submit" class="btn btn-primary" data-loading="Resuming…"><x-icon name="play" :size="16" /> Resume the website</button>
+    </form>
+</div>
+@else
+<div class="section card">
+    <div class="card-head">
+        <div>
+            <h2>Suspend this website</h2>
+            <p class="mt-1 text-[13px] soft">Takes it offline without deleting anything: every address shows "temporarily unavailable" (HTTP 503, over HTTPS); queue workers and the scheduler stop; deployments wait. Files, database, backups, certificates and settings stay. Resume it here at any time.</p>
+        </div>
+    </div>
+    <form method="POST" action="{{ route('applications.suspend', $application) }}" class="card-pad flex flex-wrap items-end gap-3" data-confirm="{{ $application->label() }} goes offline until you resume it. Nothing is deleted." data-confirm-title="Suspend {{ $application->label() }}?" data-confirm-label="Suspend">
+        @csrf
+        <div class="field min-w-[240px] flex-1 sm:max-w-sm">
+            <label class="label" for="confirm_suspend">Type <span class="mono">{{ $application->slug }}</span> to confirm</label>
+            <input class="input" id="confirm_suspend" name="confirm_suspend" required autocomplete="off">
+        </div>
+        <button type="submit" class="btn btn-secondary"><x-icon name="pause" :size="16" /> Suspend</button>
+    </form>
+</div>
+@endif
+@endcan
+
+@can('delete', $application)
 <div class="section card card-danger">
     <div class="card-head">
         <div>
@@ -77,7 +112,7 @@
         @if ($record['database'] ?? null)
             <label class="check"><input type="checkbox" name="drop_database" value="1"> <span>Also delete its database <span class="mono">{{ $record['database']['name'] }}</span> and all its data <span class="muted">(required: a website with a database cannot be deleted otherwise)</span></span></label>
         @endif
-        <label class="check"><input type="checkbox" name="delete_backups" value="1"> <span>Also delete its backups <span class="muted">(otherwise they stay on the server)</span></span></label>
+        <label class="check"><input type="checkbox" name="delete_backups" value="1"> <span>Also delete its backups <span class="muted">(otherwise a final backup is taken first, and they are kept: Settings → Kept backups)</span></span></label>
         <div class="flex flex-wrap items-end gap-3">
             <div class="field min-w-[240px] flex-1 sm:max-w-sm">
                 <label class="label" for="confirm">Type <span class="mono">{{ $application->slug }}</span> to confirm</label>

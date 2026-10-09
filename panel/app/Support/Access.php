@@ -132,6 +132,15 @@ final class Access
      * What the panel shows when the agent refuses. An administrator sees the agent's words; a
      * member does not learn what else the server hosts (a hostname conflict names the site).
      */
+    /**
+     * The name was refused because backups of an earlier website of that name are kept (on the
+     * server or in R2): an administrator may reuse them on purpose.
+     */
+    public static function offersAdoption(AgentError $e): bool
+    {
+        return self::user()->is_admin && $e->errorCode === 'conflict' && str_contains($e->getMessage(), 'earlier website');
+    }
+
     public static function refusal(AgentError $e): string
     {
         if (self::user()->is_admin) {

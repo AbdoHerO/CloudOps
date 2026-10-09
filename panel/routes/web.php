@@ -3,6 +3,7 @@
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\ApplicationController;
 use App\Http\Controllers\AuditController;
+use App\Http\Controllers\Auth\InvitationAcceptController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\SetupController;
 use App\Http\Controllers\BackupController;
@@ -15,10 +16,13 @@ use App\Http\Controllers\DomainController;
 use App\Http\Controllers\EnvironmentController;
 use App\Http\Controllers\FileController;
 use App\Http\Controllers\ImportController;
+use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\JobController;
+use App\Http\Controllers\KeptBackupsController;
 use App\Http\Controllers\LogController;
 use App\Http\Controllers\ManagedDomainController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\SuspensionController;
 use App\Http\Controllers\TlsController;
 use App\Http\Controllers\WorkerController;
 use Illuminate\Support\Facades\Route;
@@ -38,6 +42,11 @@ Route::middleware('guest')->group(function (): void {
     Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:login');
     Route::get('/login/two-factor', [LoginController::class, 'showChallenge'])->name('login.two-factor');
     Route::post('/login/two-factor', [LoginController::class, 'challenge'])->middleware('throttle:login');
+    // Accepting an invitation (M10): the code comes in the POST body (the link keeps it after #).
+    Route::get('/invitations/accept', [InvitationAcceptController::class, 'show'])->name('invitation.accept');
+    Route::post('/invitations/accept', [InvitationAcceptController::class, 'store'])->name('invitation.store')->middleware('throttle:login');
+    Route::get('/invitations/two-factor', [InvitationAcceptController::class, 'showTwoFactor'])->name('invitation.two-factor');
+    Route::post('/invitations/two-factor', [InvitationAcceptController::class, 'confirmTwoFactor'])->name('invitation.two-factor.confirm')->middleware('throttle:login');
 });
 
 Route::middleware('auth')->group(function (): void {
@@ -77,6 +86,16 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/{account}/members', [AccountController::class, 'addMember'])->name('members.store');
         Route::delete('/{account}/members/{user}', [AccountController::class, 'removeMember'])->name('members.destroy');
         Route::delete('/{account}', [AccountController::class, 'destroy'])->name('destroy');
+        Route::post('/invitations', [InvitationController::class, 'store'])->name('invitations.store')->middleware('throttle:20,1');
+        Route::delete('/invitations/{invitation}', [InvitationController::class, 'destroy'])->name('invitations.destroy');
+    });
+
+    // Settings → Kept backups: backups of websites that no longer exist; administrators only.
+    Route::prefix('/settings/kept-backups')->name('kept.')->middleware('can:admin')->group(function (): void {
+        Route::get('/', [KeptBackupsController::class, 'index'])->name('index');
+        Route::delete('/local', [KeptBackupsController::class, 'destroyLocal'])->name('local.destroy');
+        Route::post('/remote/verify', [KeptBackupsController::class, 'verifyRemote'])->name('remote.verify')->middleware('throttle:10,1');
+        Route::delete('/remote', [KeptBackupsController::class, 'destroyRemote'])->name('remote.destroy');
     });
 
     // Settings → Backup storage (D-23): the off-server R2 bucket; administrators only.
@@ -119,6 +138,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/applications', [ApplicationController::class, 'store'])->name('applications.store')->middleware('can:create-website');
     Route::get('/applications/{application:slug}', [ApplicationController::class, 'show'])->name('applications.show');
     Route::delete('/applications/{application:slug}', [ApplicationController::class, 'destroy'])->name('applications.destroy');
+    Route::post('/applications/{application:slug}/suspend', [SuspensionController::class, 'suspend'])->name('applications.suspend');
+    Route::post('/applications/{application:slug}/resume', [SuspensionController::class, 'resume'])->name('applications.resume');
 
     Route::get('/applications/{application:slug}/deployments', [DeploymentController::class, 'index'])->name('deployments.index');
     Route::post('/applications/{application:slug}/deployments', [DeploymentController::class, 'store'])->name('deployments.store');

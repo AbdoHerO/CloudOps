@@ -38,6 +38,9 @@ func (d *Deps) workerApply(ctx context.Context, call Call) (any, *protocol.Error
 		return nil, perr
 	}
 	if p.Count > 0 {
+		if perr := suspendedRefusal(a); perr != nil {
+			return nil, perr
+		}
 		if perr := deployedLaravel(a); perr != nil {
 			return nil, perr
 		}
@@ -115,6 +118,9 @@ func (d *Deps) schedulerApply(_ context.Context, call Call) (any, *protocol.Erro
 		return nil, perr
 	}
 	if p.Enabled {
+		if perr := suspendedRefusal(a); perr != nil {
+			return nil, perr
+		}
 		if perr := deployedLaravel(a); perr != nil {
 			return nil, perr
 		}

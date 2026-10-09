@@ -59,6 +59,9 @@ func (d *Deps) deployRun(ctx context.Context, call Call) (any, *protocol.Error) 
 	if p.Ref != "" && (!refRe.MatchString(p.Ref) || strings.Contains(p.Ref, "..")) {
 		return nil, fail(protocol.CodeInvalidParams, "invalid ref")
 	}
+	if a, err := d.Apps.Get(p.Slug); err == nil && a.Suspended {
+		return nil, suspendedRefusal(a)
+	}
 	build := p.BuildAssets == nil || *p.BuildAssets
 	rec, err := d.Deploy.Deploy(ctx, p.Slug, deploy.Options{Ref: p.Ref, Migrate: p.Migrate, BuildAssets: build, Trigger: p.Trigger})
 	if err != nil {
@@ -78,6 +81,9 @@ func (d *Deps) deployRevert(ctx context.Context, call Call) (any, *protocol.Erro
 	}
 	if p.Release != "" && !releaseIDRe.MatchString(p.Release) {
 		return nil, fail(protocol.CodeInvalidParams, "invalid release id")
+	}
+	if a, err := d.Apps.Get(p.Slug); err == nil && a.Suspended {
+		return nil, suspendedRefusal(a)
 	}
 	rec, err := d.Deploy.Revert(ctx, p.Slug, p.Release)
 	if err != nil {

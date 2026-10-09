@@ -98,10 +98,8 @@ it('takes a non-technical owner from a domain and a ZIP to a managed Laravel web
     $this->post('/applications/myshop/environment/variable', ['key' => 'MAIL_FROM_NAME', 'value' => 'My Shop'])->assertSessionHas('status');
     expect($this->server->env['myshop'])->toContain("MAIL_FROM_NAME='My Shop'");
 
-    // 3 (second half). The address's DNS record, created from the domain page.
-    $this->get('/domains/myshop.com')->assertOk()->assertSee('www.myshop.com')->assertSee('Create record');
-    $this->post('/domains/myshop.com/records', ['hostname' => 'www.myshop.com'])->assertSessionHas('status');
-    $this->get('/domains/myshop.com')->assertOk()->assertSee('Ready')->assertDontSee('Create record');
+    // 3 (second half). The address's DNS record was created with the website: nothing to click.
+    $this->get('/domains/myshop.com')->assertOk()->assertSee('www.myshop.com')->assertSee('Ready')->assertDontSee('Create record');
     expect(Domain::query()->sole()->status)->toBe('active')
         ->and($this->server->records['myshop.com'][0])->toMatchArray(['type' => 'A', 'name' => 'www.myshop.com', 'content' => '51.170.131.166', 'proxied' => true, 'managed' => true]);
 

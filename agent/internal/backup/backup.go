@@ -1,14 +1,14 @@
 // Package backup takes and restores backups of an application: its database (mysqldump as
-// cloudops_admin) and its shared/ directory (.env and storage/, archived by tar running as the
-// application user, so root never reads through a symlink the application planted).
+// cloudops_admin), its shared/ directory (.env and storage/), and, for a website deployed from its
+// uploaded files, those files (source/). Directories are archived by tar running as the
+// application user, so root never reads through a symlink the application planted.
 //
 //	/var/lib/cloudops/backups/<slug>/<id>/   root 0700
-//	    db.sql.gz      shared.tar.gz          root 0600
+//	    db.sql.gz      shared.tar.gz    source.tar.gz (upload websites)   root 0600
 //	    manifest.json  the parts' SHA-256; the backup's sha256 is the manifest's
 //
-// V1 keeps backups on the server only ("local"): shipping them off the server waits for the
-// owner's destination and key-custody decision (D-23). A local backup is not a backup of the
-// server.
+// A Git website's code comes back from its repository; an upload website's only copy of its code
+// is source/, so it is in every backup. Off-server copies (D-23) are made by package remote.
 package backup
 
 import (
@@ -73,6 +73,8 @@ type Manifest struct {
 	Release      *string `json:"release"`
 	Database     *Part   `json:"database"`
 	Files        *Part   `json:"files"`
+	// Source is the website's own files (source/), for a website deployed from its uploaded files.
+	Source *Part `json:"source,omitempty"`
 	// Label says why a backup was taken when it was not asked for: "safety" for the backup a
 	// restore takes first.
 	Label string `json:"label,omitempty"`
@@ -85,6 +87,7 @@ type Summary struct {
 	CreatedAt string `json:"created_at"`
 	Database  bool   `json:"database"`
 	Files     bool   `json:"files"`
+	Source    bool   `json:"source"`
 	SizeBytes int64  `json:"size_bytes"`
 	SHA256    string `json:"sha256"`
 	Location  string `json:"location"`
@@ -173,11 +176,19 @@ func (e *Engine) run(ctx context.Context, a apps.Application, label, keep string
 		}
 		m.Database = part
 	}
-	part, err := e.archiveShared(ctx, dir, a)
+	part, err := e.archiveDir(ctx, dir, a, "shared", "shared.tar.gz",
+		"--exclude=./storage/framework/cache/data/*", "--exclude=./storage/framework/sessions/*", "--exclude=./storage/framework/views/*")
 	if err != nil {
 		return Summary{}, fmt.Errorf("backup: files: %w", err)
 	}
 	m.Files = part
+	if a.Uploaded() {
+		part, err := e.archiveDir(ctx, dir, a, "source", "source.tar.gz")
+		if err != nil {
+			return Summary{}, fmt.Errorf("backup: website files: %w", err)
+		}
+		m.Source = part
+	}
 
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
@@ -216,26 +227,31 @@ func (e *Engine) dumpDatabase(ctx context.Context, dir, name string) (*Part, err
 	return &Part{File: "db.sql.gz", SHA256: hex.EncodeToString(h.Sum(nil)), Size: hf.size, Database: name}, nil
 }
 
-// archiveShared runs tar as the application user: it can only read what the application can.
-func (e *Engine) archiveShared(ctx context.Context, dir string, a apps.Application) (*Part, error) {
+// archiveDir archives one of the application's directories (shared or source) with tar running
+// as the application user: it can only read what the application can.
+func (e *Engine) archiveDir(ctx context.Context, dir string, a apps.Application, name, file string, excludes ...string) (*Part, error) {
 	uid, gid, err := e.IDs(a.LinuxUser)
 	if err != nil {
 		return nil, err
 	}
-	f, err := create(dir + "/shared.tar.gz")
+	f, err := create(dir + "/" + file)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
 	hf := &hashingFile{f: f, h: h}
-	shared := e.appDir(a.Slug) + "/shared"
+	src := e.appDir(a.Slug) + "/" + name
+	if name == "source" {
+		uid, gid := int(uid), int(gid)
+		if err := e.FS.MkdirAll(src, 0o750, uid, gid); err != nil { // an upload website before its first files
+			return nil, err
+		}
+	}
+	args := append([]string{"--create", "--gzip", "--file=-", "--directory=" + src}, excludes...)
 	res, err := e.Runner.Run(ctx, system.Cmd{
-		Path: Tar,
-		Args: []string{"--create", "--gzip", "--file=-", "--directory=" + shared,
-			"--exclude=./storage/framework/cache/data/*", "--exclude=./storage/framework/sessions/*",
-			"--exclude=./storage/framework/views/*", "--warning=no-file-changed", "."},
-		Dir: shared, Env: []string{"PATH=/usr/bin:/bin", "LC_ALL=C"},
+		Path: Tar, Args: append(args, "--warning=no-file-changed", "."),
+		Dir: src, Env: []string{"PATH=/usr/bin:/bin", "LC_ALL=C"},
 		Credential: &system.Credential{UID: uid, GID: gid}, StdoutWriter: hf, Timeout: 25 * time.Minute,
 	})
 	if err != nil {
@@ -248,19 +264,27 @@ func (e *Engine) archiveShared(ctx context.Context, dir string, a apps.Applicati
 	if err := f.Sync(); err != nil {
 		return nil, err
 	}
-	return &Part{File: "shared.tar.gz", SHA256: hex.EncodeToString(h.Sum(nil)), Size: hf.size}, nil
+	return &Part{File: file, SHA256: hex.EncodeToString(h.Sum(nil)), Size: hf.size}, nil
+}
+
+// parts are the backup's files that exist.
+func (m Manifest) parts() []*Part {
+	out := []*Part{}
+	for _, p := range []*Part{m.Database, m.Files, m.Source} {
+		if p != nil {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func summarize(m Manifest, manifestJSON []byte) Summary {
 	sum := sha256.Sum256(append(manifestJSON, '\n'))
 	var size int64
-	if m.Database != nil {
-		size += m.Database.Size
+	for _, p := range m.parts() {
+		size += p.Size
 	}
-	if m.Files != nil {
-		size += m.Files.Size
-	}
-	return Summary{ID: m.ID, Slug: m.Slug, CreatedAt: m.CreatedAt, Database: m.Database != nil, Files: m.Files != nil,
+	return Summary{ID: m.ID, Slug: m.Slug, CreatedAt: m.CreatedAt, Database: m.Database != nil, Files: m.Files != nil, Source: m.Source != nil,
 		SizeBytes: size, SHA256: hex.EncodeToString(sum[:]), Location: "local", Label: m.Label}
 }
 
@@ -384,8 +408,8 @@ func (e *Engine) Adopt(slug, id, staged string) (Summary, error) {
 	}
 	m, b, err := e.manifest(slug, id)
 	if err == nil {
-		for _, p := range []*Part{m.Database, m.Files} {
-			if p != nil && err == nil {
+		for _, p := range m.parts() {
+			if err == nil {
 				err = verify(dir+"/"+p.File, p.SHA256)
 			}
 		}
@@ -434,11 +458,11 @@ func (e *Engine) SafeRestore(ctx context.Context, a apps.Application, id string)
 		return r, fmt.Errorf("%w: %v", ErrSafety, err)
 	}
 	r.Safety = safety.ID
-	r.Database, r.Files, err = e.Restore(ctx, a, id)
+	r.Database, r.Files, r.Source, err = e.Restore(ctx, a, id)
 	if err == nil {
 		return r, nil
 	}
-	if _, _, back := e.Restore(ctx, a, safety.ID); back != nil {
+	if _, _, _, back := e.Restore(ctx, a, safety.ID); back != nil {
 		return r, fmt.Errorf("%w (and putting the safety backup %s back failed too: %v)", err, safety.ID, back)
 	}
 	r.RolledBack = true
@@ -448,6 +472,7 @@ func (e *Engine) SafeRestore(ctx context.Context, a apps.Application, id string)
 // RestoreResult is what SafeRestore did.
 type RestoreResult struct {
 	Database, Files bool
+	Source          bool   // the website's own files (source/) were put back
 	Safety          string // the safety backup taken first
 	RolledBack      bool   // the restore failed and the safety backup was put back
 }
@@ -460,10 +485,7 @@ func (e *Engine) Check(a apps.Application, id string) error {
 		return err
 	}
 	dir := e.dir(a.Slug, id)
-	for _, p := range []*Part{m.Database, m.Files} {
-		if p == nil {
-			continue
-		}
+	for _, p := range m.parts() {
 		if err := verify(dir+"/"+p.File, p.SHA256); err != nil {
 			return err
 		}
@@ -474,39 +496,43 @@ func (e *Engine) Check(a apps.Application, id string) error {
 	return nil
 }
 
-// Restore puts a backup back over the application's database and shared/ directory. Every part
-// is verified first; nothing is changed when one does not match. SafeRestore wraps it.
-func (e *Engine) Restore(ctx context.Context, a apps.Application, id string) (db, files bool, err error) {
+// Restore puts a backup back over the application's database, shared/ directory and, for an
+// upload website, its files (source/). Every part is verified first; nothing is changed when one
+// does not match. SafeRestore wraps it.
+func (e *Engine) Restore(ctx context.Context, a apps.Application, id string) (db, files, source bool, err error) {
 	m, _, err := e.manifest(a.Slug, id)
 	if err != nil {
-		return false, false, err
+		return false, false, false, err
 	}
 	dir := e.dir(a.Slug, id)
-	for _, p := range []*Part{m.Database, m.Files} {
-		if p == nil {
-			continue
-		}
+	for _, p := range m.parts() {
 		if err := verify(dir+"/"+p.File, p.SHA256); err != nil {
-			return false, false, err
+			return false, false, false, err
 		}
 	}
 	if m.Database != nil && (a.Database == nil || a.Database.Name != m.Database.Database) {
-		return false, false, ErrNoDB
+		return false, false, false, ErrNoDB
 	}
 
 	if m.Database != nil {
 		if err := e.restoreDatabase(ctx, dir+"/"+m.Database.File, m.Database.Database); err != nil {
-			return false, false, fmt.Errorf("backup: database: %w", err)
+			return false, false, false, fmt.Errorf("backup: database: %w", err)
 		}
 		db = true
 	}
 	if m.Files != nil {
-		if err := e.restoreShared(ctx, dir+"/"+m.Files.File, a, id); err != nil {
-			return db, false, fmt.Errorf("backup: files: %w", err)
+		if err := e.restoreDir(ctx, dir+"/"+m.Files.File, a, "shared", id); err != nil {
+			return db, false, false, fmt.Errorf("backup: files: %w", err)
 		}
 		files = true
 	}
-	return db, files, nil
+	if m.Source != nil {
+		if err := e.restoreDir(ctx, dir+"/"+m.Source.File, a, "source", id); err != nil {
+			return db, files, false, fmt.Errorf("backup: website files: %w", err)
+		}
+		source = true
+	}
+	return db, files, source, nil
 }
 
 func (e *Engine) restoreDatabase(ctx context.Context, path, name string) error {
@@ -525,15 +551,15 @@ func (e *Engine) restoreDatabase(ctx context.Context, path, name string) error {
 	return e.DB.Import(ctx, name, gz)
 }
 
-// restoreShared extracts the archive as the application user next to shared/, then swaps the
-// two directories, so the application never sees a half-restored shared/.
-func (e *Engine) restoreShared(ctx context.Context, path string, a apps.Application, id string) error {
+// restoreDir extracts the archive as the application user next to the directory (shared or
+// source), then swaps the two, so the application never sees a half-restored directory.
+func (e *Engine) restoreDir(ctx context.Context, path string, a apps.Application, name, id string) error {
 	uid, gid, err := e.IDs(a.LinuxUser)
 	if err != nil {
 		return err
 	}
 	appDir := e.appDir(a.Slug)
-	staging := appDir + "/shared.restore-" + id
+	staging := appDir + "/" + name + ".restore-" + id
 	_ = e.FS.RemoveAll(staging)
 	if err := e.FS.MkdirAll(staging, 0o750, int(uid), int(gid)); err != nil {
 		return err
@@ -553,17 +579,27 @@ func (e *Engine) restoreShared(ctx context.Context, path string, a apps.Applicat
 		_ = e.FS.RemoveAll(staging)
 		return errors.New("tar could not extract the archive")
 	}
-	old := appDir + "/shared.pre-restore-" + id
-	if err := os.Rename(appDir+"/shared", old); err != nil {
+	old := appDir + "/" + name + ".pre-restore-" + id
+	hadOld := true
+	if err := os.Rename(appDir+"/"+name, old); errors.Is(err, os.ErrNotExist) {
+		hadOld = false
+	} else if err != nil {
 		_ = e.FS.RemoveAll(staging)
 		return ErrMoveFiles
 	}
-	if err := os.Rename(staging, appDir+"/shared"); err != nil {
-		_ = os.Rename(old, appDir+"/shared")
+	if err := os.Rename(staging, appDir+"/"+name); err != nil {
+		if hadOld {
+			_ = os.Rename(old, appDir+"/"+name)
+		}
 		return ErrMoveFiles
 	}
-	if err := e.FS.RemoveAll(old); err != nil {
-		return err
+	if hadOld {
+		if err := e.FS.RemoveAll(old); err != nil {
+			return err
+		}
+	}
+	if name != "shared" {
+		return nil
 	}
 	return e.ensureStorage(appDir, int(uid), int(gid))
 }

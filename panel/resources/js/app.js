@@ -69,6 +69,14 @@ document.addEventListener('submit', (event) => {
     }
 });
 
+// An invitation link keeps its code after "#" (never sent to a server, so never in a log): copy it
+// into the form, then drop it from the address bar.
+const invitationCode = $('[data-invitation-code]');
+if (invitationCode && location.hash.length > 1) {
+    invitationCode.value = decodeURIComponent(location.hash.slice(1));
+    history.replaceState(null, '', location.pathname + location.search);
+}
+
 // Copy to clipboard: data-copy="text" or data-copy-from="#id".
 $$('[data-copy], [data-copy-from]').forEach((button) => {
     button.addEventListener('click', async () => {

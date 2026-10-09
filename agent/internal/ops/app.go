@@ -63,6 +63,8 @@ type appCreateParams struct {
 	HealthPath   string           `json:"health_path"`
 	Source       string           `json:"source"`
 	Repository   *apps.Repository `json:"repository"`
+	// AdoptBackups: backups kept from an earlier website of the same name become this website's.
+	AdoptBackups bool `json:"adopt_backups"`
 }
 
 type slugParams struct {
@@ -224,6 +226,11 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 
 	if d.Apps.Exists(p.Slug) {
 		return nil, fail(protocol.CodeConflict, "an application with this slug already exists")
+	}
+	// Backups kept when an earlier website of the same name was deleted would otherwise appear
+	// as this website's (and could be restored into it): reusing the name needs adopt_backups.
+	if kept, _ := d.Backups.List(p.Slug); len(kept) > 0 && !p.AdoptBackups {
+		return nil, fail(protocol.CodeConflict, "backups of an earlier website named "+p.Slug+" are kept on this server: delete them first, or reuse them explicitly (adopt_backups)")
 	}
 	name := users.NameFor(p.Slug)
 	appDir := d.appDir(p.Slug)

@@ -190,6 +190,12 @@ final class SimulatedServer extends Agent
     private function opAppCreate(array $p): array
     {
         $slug = $p['slug'];
+        if (isset($this->apps[$slug])) {
+            throw new AgentError('conflict', 'an application with this slug already exists');
+        }
+        if (($this->backups[$slug] ?? []) !== [] && ! ($p['adopt_backups'] ?? false)) {
+            throw new AgentError('conflict', "backups of an earlier website named {$slug} are kept on this server: delete them first, or reuse them explicitly (adopt_backups)");
+        }
         $this->apps[$slug] = [
             'slug' => $slug, 'type' => $p['type'], 'php_version' => $p['php_version'], 'node_version' => null, 'hostnames' => $p['hostnames'],
             'document_root' => $p['document_root'] ?? 'public', 'health_path' => $p['health_path'] ?? '/', 'source' => $p['source'] ?? 'git',
@@ -199,7 +205,7 @@ final class SimulatedServer extends Agent
         $this->files[$slug] = ['source' => [], 'live' => [], 'storage' => [], 'logs' => []];
         $this->env[$slug] = "APP_NAME=Laravel\nAPP_ENV=production\nAPP_KEY=base64:c2VjcmV0LWFwcC1rZXktdmFsdWUtMTIzNDU2Nzg5MDEy\nAPP_URL=https://{$p['hostnames'][0]}\n";
         $this->deployments[$slug] = [];
-        $this->backups[$slug] = [];
+        $this->backups[$slug] ??= [];
 
         return ['application' => $this->apps[$slug], 'deploy_key' => ['public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl co-'.$slug,
             'fingerprint' => 'SHA256:Hq3x9m0sQe2b4Jt7Yw1uP6vR8kLzN5cD0aF3gH7jK2a']];
@@ -224,6 +230,94 @@ final class SimulatedServer extends Agent
         $this->apps[$p['slug']]['hostnames'] = $p['hostnames'];
 
         return ['application' => $this->apps[$p['slug']]];
+    }
+
+    private function opAppDelete(array $p): array
+    {
+        if ($p['confirm'] !== $p['slug']) {
+            throw new AgentError('invalid_params', 'confirm must repeat the exact slug');
+        }
+        $app = $this->simApp($p['slug']);
+        if ($app['database'] !== null) {
+            throw new AgentError('precondition_failed', 'the application has a database: delete it first (db.delete)');
+        }
+        unset($this->apps[$p['slug']], $this->files[$p['slug']], $this->env[$p['slug']], $this->deployments[$p['slug']]);
+        if ($p['delete_backups'] ?? false) {
+            unset($this->backups[$p['slug']]);
+        }
+
+        return ['deleted' => true, 'removed' => ["/srv/cloudops/apps/{$p['slug']}"]];
+    }
+
+    private function opDbDelete(array $p): array
+    {
+        $this->simApp($p['slug']);
+        $this->apps[$p['slug']]['database'] = null;
+
+        return ['deleted' => true];
+    }
+
+    private function opAppSuspend(array $p): array
+    {
+        $app = $this->simApp($p['slug']);
+        $changed = ! ($app['suspended'] ?? false);
+        $this->apps[$p['slug']]['suspended'] = true;
+
+        return ['suspended' => true, 'changed' => $changed, 'workers_stopped' => true, 'scheduler_stopped' => true];
+    }
+
+    private function opAppResume(array $p): array
+    {
+        $app = $this->simApp($p['slug']);
+        $changed = (bool) ($app['suspended'] ?? false);
+        unset($this->apps[$p['slug']]['suspended']);
+
+        return ['suspended' => false, 'changed' => $changed, 'workers' => $app['workers']['count'], 'scheduler' => $app['scheduler']];
+    }
+
+    private function opBackupKeptList(array $p): array
+    {
+        $out = [];
+        foreach ($this->backups as $slug => $list) {
+            if (! isset($this->apps[$slug]) && $list !== []) {
+                $out[] = ['slug' => $slug, 'backups' => array_reverse($list), 'size_bytes' => array_sum(array_column($list, 'size_bytes'))];
+            }
+        }
+
+        return ['websites' => $out];
+    }
+
+    private function opBackupKeptDelete(array $p): array
+    {
+        if ($p['confirm'] !== $p['slug']) {
+            throw new AgentError('invalid_params', 'confirm must repeat the exact slug');
+        }
+        if (isset($this->apps[$p['slug']])) {
+            throw new AgentError('precondition_failed', 'this website exists: manage its backups on its own page');
+        }
+        $deleted = [];
+        foreach ($this->backups[$p['slug']] ?? [] as $b) {
+            if (! isset($p['backup_id']) || $b['id'] === $p['backup_id']) {
+                $deleted[] = $b['id'];
+            }
+        }
+        $this->backups[$p['slug']] = array_values(array_filter($this->backups[$p['slug']] ?? [], fn (array $b): bool => ! in_array($b['id'], $deleted, true)));
+        if ($this->backups[$p['slug']] === []) {
+            unset($this->backups[$p['slug']]);
+        }
+
+        return ['deleted' => $deleted];
+    }
+
+    private function opDnsRecordDelete(array $p): array
+    {
+        $found = array_values(array_filter($this->records[$p['zone']] ?? [], fn (array $r): bool => $r['id'] === $p['id']));
+        if ($found === [] || ! $found[0]['managed']) {
+            throw new AgentError('precondition_failed', 'only a record CloudOps made can be deleted');
+        }
+        $this->records[$p['zone']] = array_values(array_filter($this->records[$p['zone']], fn (array $r): bool => $r['id'] !== $p['id']));
+
+        return ['deleted' => true, 'record' => $found[0]];
     }
 
     private function opAppDeploykeyRead(array $p): array
@@ -464,8 +558,9 @@ final class SimulatedServer extends Agent
 
     private function opBackupRun(array $p): array
     {
-        $b = ['id' => $this->simId(), 'slug' => $p['slug'], 'created_at' => $this->simNow(), 'database' => $this->simApp($p['slug'])['database'] !== null, 'files' => true,
-            'size_bytes' => 482133, 'sha256' => hash('sha256', 'backup'.$this->seq), 'location' => 'local'];
+        $app = $this->simApp($p['slug']);
+        $b = ['id' => $this->simId(), 'slug' => $p['slug'], 'created_at' => $this->simNow(), 'database' => $app['database'] !== null, 'files' => true,
+            'source' => ($app['source'] ?? 'git') === 'upload', 'size_bytes' => 482133, 'sha256' => hash('sha256', 'backup'.$this->seq), 'location' => 'local'];
         $this->backups[$p['slug']][] = $b;
 
         return ['backup' => $b];
@@ -485,7 +580,10 @@ final class SimulatedServer extends Agent
         $safety = $this->opBackupRun(['slug' => $p['slug']])['backup'];
         $this->backups[$p['slug']][count($this->backups[$p['slug']]) - 1]['label'] = 'safety';
 
-        return ['restored' => true, 'database' => true, 'files' => true, 'safety_backup' => $safety['id']];
+        $b = array_values($found)[0];
+
+        return ['restored' => true, 'database' => $b['database'], 'files' => true, 'source' => $b['source'] ?? false, 'safety_backup' => $safety['id'],
+            'health' => ($this->apps[$p['slug']]['health_path'] ?? '/').' -> 200 through Nginx (attempt 1)'];
     }
 
     private function opBackupDelete(array $p): array

@@ -40,7 +40,7 @@
     },
     {
       "name": "app.create",
-      "summary": "Create an application: Linux user and group co-<slug>, directory layout, deploy key, PHP-FPM pool, HTTP Nginx site. Refuses hostnames served by any non-CloudOps configuration. Source git (a repository) or upload (deployed from the files uploaded to <app>/source, phase 16).",
+      "summary": "Create an application: Linux user and group co-<slug>, directory layout, deploy key, PHP-FPM pool, HTTP Nginx site. Refuses hostnames served by any non-CloudOps configuration, and a slug whose earlier website's backups are kept unless adopt_backups. Source git (a repository) or upload (deployed from the files uploaded to <app>/source, phase 16).",
       "phase": 6, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 120, "secret_params": [],
       "idempotency": "Not idempotent: an existing slug is 'conflict'. A failure part-way removes what this call created."
@@ -151,7 +151,7 @@
     },
     {
       "name": "backup.run",
-      "summary": "Back up the application's database and shared/ directory, on this server (location 'local'); shipping off the server waits for D-23.",
+      "summary": "Back up the application's database, its shared/ directory (.env, storage) and, for an upload website, its own files (source/), on this server (location 'local'); off-server copies are backup.remote.upload (D-23).",
       "phase": 11, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 1800, "secret_params": [], "idempotency": "Each call is a new backup."
     },
@@ -163,7 +163,7 @@
     },
     {
       "name": "backup.restore",
-      "summary": "Restore a backup over the application's database and shared/ directory. Requires confirm == slug. A safety backup of the current state is taken first (label safety, never pruned during the restore); if the restore fails half way, it is put back at once (phase 21).",
+      "summary": "Restore a backup over the application's database, shared/ directory and (upload websites) source/. Requires confirm == slug. A safety backup of the current state is taken first (label safety, never pruned during the restore); the live database settings of .env are kept; the restored website must pass its health check. If the restore fails half way, or the restored website fails its health check, the safety backup is put back at once (phase 21).",
       "phase": 11, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 1800, "secret_params": [], "idempotency": "Restoring the same backup twice gives the same state."
     },
@@ -310,6 +310,30 @@
       "summary": "Look at a folder of a website area (after an upload, before the first deployment): Laravel, PHP or static, document root, composer.json requirements, package.json, .env.example and whether it uses MySQL. Reads names and two small text files only.",
       "phase": 16, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 30, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "app.suspend",
+      "summary": "Take a website offline without deleting anything: every hostname answers 503 with a neutral page (HTTPS kept), its queue workers stop and its scheduler entry is removed. Files, database, backups, certificates and settings stay; deployments, workers and the scheduler are refused until app.resume. Requires confirm == slug.",
+      "phase": 22, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "Idempotent: a suspended website stays suspended (changed false)."
+    },
+    {
+      "name": "app.resume",
+      "summary": "Put a suspended website back online: its site, queue workers and scheduler as they were before app.suspend.",
+      "phase": 22, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "Idempotent: a running website is left as it is (changed false)."
+    },
+    {
+      "name": "backup.kept.list",
+      "summary": "The backups kept on this server for websites that no longer exist (deleted with their backups kept), by former website.",
+      "phase": 22, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 60, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "backup.kept.delete",
+      "summary": "Delete kept backups of a website that no longer exists: one (backup_id) or all. Requires confirm == slug; a slug that belongs to an application is refused (backup.delete manages those).",
+      "phase": 22, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 120, "secret_params": [], "idempotency": "Not idempotent: deleted backups are gone (a second call deletes nothing)."
     },
     {
       "name": "backup.delete",

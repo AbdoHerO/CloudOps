@@ -50,7 +50,7 @@
     <div class="card-head">
         <div>
             <h2>Backups</h2>
-            <p class="mt-1 text-[13px] soft">Each backup holds the database and the website's settings and uploaded files (<span class="mono">shared/</span>), every part checked by SHA-256. Restoring first saves the current state, and puts it back by itself if the restore fails.</p>
+            <p class="mt-1 text-[13px] soft">Each backup holds the database, the website's settings and storage (<span class="mono">.env</span>, <span class="mono">storage/</span>) and, for a website published from uploaded files, those files; every part is checked by SHA-256. A Git website's code comes back from its repository. Restoring first saves the current state, checks the restored website answers, and puts the saved state back by itself if anything fails.</p>
         </div>
         @can('operate', $application)
         <form method="POST" action="{{ route('backups.store', $application) }}">
@@ -75,7 +75,7 @@
                                 @if (($b['label'] ?? '') === 'safety')<x-badge tone="info" title="Taken automatically before a restore">Before a restore</x-badge>@endif</div>
                             <div class="mono text-xs muted">{{ $b['id'] }}</div>
                         </td>
-                        <td class="soft">{{ $b['database'] ? 'Database and files' : 'Files' }} <span class="text-xs muted">· {{ $b['location'] }}</span></td>
+                        <td class="soft">{{ collect([$b['database'] ? 'Database' : null, $b['files'] ? 'settings and storage' : null, ($b['source'] ?? false) ? 'website files' : null])->filter()->implode(', ') }} <span class="text-xs muted">· {{ $b['location'] }}</span></td>
                         <td class="soft">{{ number_format($b['size_bytes'] / 1048576, 1) }} MiB</td>
                         <td class="hidden md:table-cell"><span class="mono text-xs muted" title="{{ $b['sha256'] }}">{{ substr($b['sha256'], 0, 12) }}…</span></td>
                         <td>

@@ -90,6 +90,8 @@ type Deps struct {
 	FilesHelperPath string
 	// DNS manages the records of managed domains through Cloudflare (M4).
 	DNS cfdns.Client
+	// SuspendedRoot holds the page of suspended websites (default nginx.SuspendedRoot; tests).
+	SuspendedRoot string
 
 	appMu sync.Mutex // serialises application mutations
 	dnsMu sync.Mutex // serialises DNS changes
@@ -116,6 +118,10 @@ func Registry(d *Deps) map[string]Handler {
 		"db.status":                 d.dbStatus,
 		"db.delete":                 d.dbDelete,
 		"worker.apply":              d.workerApply,
+		"app.suspend":               d.appSuspend,
+		"app.resume":                d.appResume,
+		"backup.kept.list":          d.backupKeptList,
+		"backup.kept.delete":        d.backupKeptDelete,
 		"worker.restart":            d.workerRestart,
 		"worker.status":             d.workerStatus,
 		"scheduler.apply":           d.schedulerApply,
