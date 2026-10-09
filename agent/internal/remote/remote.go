@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -159,9 +160,11 @@ func classify(err error) error {
 		return ErrNotFound
 	}
 	if resp.StatusCode == 0 {
-		// Cloudflare refuses the TLS handshake for an account id it does not know.
+		// Cloudflare refuses the TLS handshake for an account id it does not know (Go reports
+		// a received alert as a "remote error"; QUIC as a tls.AlertError).
+		var op *net.OpError
 		var alert tls.AlertError
-		if errors.As(err, &alert) {
+		if (errors.As(err, &op) && op.Op == "remote error") || errors.As(err, &alert) {
 			return ErrAccount
 		}
 		return ErrUnreachable

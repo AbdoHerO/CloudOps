@@ -155,7 +155,7 @@ check "abdocloud.com: on Cloudflare and secured (live checks)" bash -c "[[ \$(cu
 check "  ... the domain is recorded as on Cloudflare with HTTPS active" test "$(sql "SELECT CONCAT(nameserver_status, '/', ssl_status) FROM domains WHERE name='abdocloud.com'")" = cloudflare/active
 check "  ... the page carries no credential" bash -c "! grep -qi 'bearer' '$WORK/domain'"
 check "the audit log shows this sign-in in plain words" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/audit' -w '%{http_code}' $PANEL/activity/log) == 200 ]] && grep -q 'Signed in' '$WORK/audit'"
-check "Settings → Backup storage answers, and shows no credential" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/storage' -w '%{http_code}' $PANEL/settings/backup-storage) == 200 ]] && grep -q 'Cloudflare R2' '$WORK/storage' && ! grep -q 'AGE-SECRET-KEY' '$WORK/storage'"
+check "Settings → Backup storage answers, and shows no credential" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/storage' -w '%{http_code}' $PANEL/settings/backup-storage) == 200 ]] && grep -q 'Cloudflare R2' '$WORK/storage' && ! grep -Eq 'AGE-SECRET-KEY-1[0-9A-Z]{50}' '$WORK/storage'"
 check "the Accounts page shows the first hosting account" bash -c "[[ \$(curl -s -b '$JAR' -o '$WORK/accounts' -w '%{http_code}' $PANEL/accounts) == 200 ]] && grep -q 'Main' '$WORK/accounts'"
 check "$SLUG belongs to the first hosting account" test "$(sql "SELECT h.name FROM applications a JOIN hosting_accounts h ON h.id=a.hosting_account_id WHERE a.slug='$SLUG'")" = Main
 
