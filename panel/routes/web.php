@@ -158,6 +158,8 @@ Route::middleware('auth')->group(function (): void {
 
     Route::get('/applications/{application:slug}/settings', [SettingsController::class, 'edit'])->name('settings.edit');
     Route::put('/applications/{application:slug}/settings', [SettingsController::class, 'update'])->name('settings.update');
+    Route::put('/applications/{application:slug}/settings/hosting', [SettingsController::class, 'hosting'])->name('settings.hosting');
+    Route::post('/applications/{application:slug}/restart', [SettingsController::class, 'restart'])->name('settings.restart');
 
     Route::get('/applications/{application:slug}/database', [DatabaseController::class, 'show'])->name('databases.show');
     Route::post('/applications/{application:slug}/database', [DatabaseController::class, 'store'])->name('databases.store');

@@ -17,7 +17,7 @@ use Illuminate\Support\Carbon;
  *
  * @property string $slug
  * @property ?string $name
- * @property string $type laravel or php
+ * @property string $type laravel, php, static (files served by Nginx) or nextjs (a Node.js process)
  * @property string $source git or upload (deployed from the files uploaded to its source folder)
  * @property string $repository_url empty for an upload website
  * @property string $repository_branch
@@ -49,6 +49,31 @@ class Application extends Model
     public function label(): string
     {
         return $this->name !== null && $this->name !== '' ? $this->name : $this->slug;
+    }
+
+    /** The website types and their names in the panel. */
+    public const TYPES = ['laravel' => 'Laravel', 'php' => 'Plain PHP', 'static' => 'Static site', 'nextjs' => 'Next.js'];
+
+    public function typeLabel(): string
+    {
+        return self::TYPES[$this->type] ?? $this->type;
+    }
+
+    /** Requests reach PHP-FPM (Laravel and plain PHP); a static or Next.js website has no PHP. */
+    public function runsPhp(): bool
+    {
+        return $this->type === 'laravel' || $this->type === 'php';
+    }
+
+    /** Served by its own Node.js process (next start) behind Nginx. */
+    public function isNextJs(): bool
+    {
+        return $this->type === 'nextjs';
+    }
+
+    public function isStatic(): bool
+    {
+        return $this->type === 'static';
     }
 
     /**

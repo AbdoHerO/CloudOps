@@ -6,7 +6,12 @@
 @if ($env)
     @php $vars = \App\Applications\EnvFile::variables($env['content']); @endphp
     @if (! $env['exists'])
-        <x-alert tone="info" class="mb-5">There are no settings yet: the first deployment creates them, with a secure application key.</x-alert>
+        <x-alert tone="info" class="mb-5">There are no settings yet: {{ $application->type === 'laravel' ? 'the first deployment creates them, with a secure application key.' : 'add them here, or the first deployment creates an empty file.' }}</x-alert>
+    @endif
+    @if ($application->isNextJs())
+        <x-alert tone="info" class="mb-5">Read by <span class="mono">next build</span> and by the running website. Saving restarts it without downtime. <span class="mono">NEXT_PUBLIC_</span> values are built into the pages visitors download: deploy again after changing one, and never put a secret in one.</x-alert>
+    @elseif ($application->isStatic())
+        <x-alert tone="info" class="mb-5">Read by the build only (for example <span class="mono">VITE_API_URL</span>), at the next deployment. What the build uses ends up in the published files: never put a secret here.</x-alert>
     @endif
     <div class="grid gap-5 lg:grid-cols-3">
         <div class="card lg:col-span-2">

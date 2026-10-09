@@ -99,12 +99,15 @@ class Agent
     }
 
     /**
-     * app.update: repository, branch and health path; the next deployment uses them.
+     * app.update: repository, branch and health path (the next deployment uses them); for a static
+     * website its public folder and single-page fallback (at once), for a Next.js website its
+     * memory limit (the process restarts without downtime).
      *
      * @param  array{url: string, branch: string}|null  $repository
+     * @param  array{document_root?: string, spa_fallback?: bool, memory_mb?: int}  $options
      * @return array<string, mixed> the agent's application record
      */
-    public function updateApplication(string $slug, ?array $repository, ?string $healthPath): array
+    public function updateApplication(string $slug, ?array $repository, ?string $healthPath, array $options = []): array
     {
         $params = ['slug' => $slug];
         if ($repository !== null) {
@@ -113,9 +116,34 @@ class Agent
         if ($healthPath !== null) {
             $params['health_path'] = $healthPath;
         }
+        $params += $options;
 
         /** @var array<string, mixed> */
         return $this->run('app.update', $params)['application'];
+    }
+
+    /**
+     * app.runtime.status: a Next.js website's two process slots (systemd units), the live one
+     * first in 'active_slot'.
+     *
+     * @return array{state: string, active_slot: string, port: int, memory_mb: int, slots: list<array{slot: string, state: string, pid: int, memory_bytes: int, restarts: int, since: string, port: int, enabled: bool}>}
+     */
+    public function runtimeStatus(string $slug): array
+    {
+        /** @var array{state: string, active_slot: string, port: int, memory_mb: int, slots: list<array{slot: string, state: string, pid: int, memory_bytes: int, restarts: int, since: string, port: int, enabled: bool}>} */
+        return $this->run('app.runtime.status', ['slug' => $slug]);
+    }
+
+    /**
+     * app.runtime.restart: restarts a Next.js website without downtime (the other slot starts
+     * the live release, passes its health check, then takes the traffic).
+     *
+     * @return array{restarted: bool, active_slot: string, detail: string}
+     */
+    public function runtimeRestart(string $slug): array
+    {
+        /** @var array{restarted: bool, active_slot: string, detail: string} */
+        return $this->run('app.runtime.restart', ['slug' => $slug]);
     }
 
     /**

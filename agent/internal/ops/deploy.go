@@ -209,6 +209,17 @@ func (d *Deps) writeEnv(ctx context.Context, a apps.Application, content string)
 // refreshApp makes a deployed Laravel application pick up a changed shared/: it rebuilds the
 // configuration cache of the live release and restarts the queue workers.
 func (d *Deps) refreshApp(ctx context.Context, a apps.Application) (bool, error) {
+	if a.Type == apps.TypeNextJS {
+		// The live slot as recorded now: a caller's copy may predate an earlier restart.
+		if cur, err := d.Apps.Get(a.Slug); err == nil {
+			a = cur
+		}
+		if !running(a) {
+			return false, nil
+		}
+		_, err := d.restartRuntime(ctx, a)
+		return err == nil, err
+	}
 	if a.Type != "laravel" || a.CurrentRelease == nil || *a.CurrentRelease == PlaceholderRelease {
 		return false, nil
 	}

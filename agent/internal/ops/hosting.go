@@ -16,6 +16,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/node"
 	"github.com/AbdoHerO/CloudOps/agent/internal/phpfpm"
 	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
 	"github.com/AbdoHerO/CloudOps/agent/internal/system"
@@ -125,13 +126,19 @@ var (
 	healthRe = regexp.MustCompile(`^/[A-Za-z0-9._~/-]{0,199}$`)
 )
 
-// appUpdate changes the repository, the branch or the health path of an application. The deploy
-// key stays the same; the next deployment uses the new source.
-func (d *Deps) appUpdate(_ context.Context, call Call) (any, *protocol.Error) {
+// appUpdate changes the repository, the branch or the health path of an application, the
+// public folder and single-page fallback of a static website, or the memory limit of a Next.js
+// website. The deploy key stays the same; the next deployment uses the new source. A new public
+// folder or fallback applies at once (the site is rewritten through nginx -t); a new memory limit
+// restarts the Next.js process without downtime.
+func (d *Deps) appUpdate(ctx context.Context, call Call) (any, *protocol.Error) {
 	var p struct {
-		Slug       string           `json:"slug"`
-		Repository *apps.Repository `json:"repository"`
-		HealthPath *string          `json:"health_path"`
+		Slug         string           `json:"slug"`
+		Repository   *apps.Repository `json:"repository"`
+		HealthPath   *string          `json:"health_path"`
+		DocumentRoot *string          `json:"document_root"`
+		SPAFallback  *bool            `json:"spa_fallback"`
+		MemoryMB     *int             `json:"memory_mb"`
 	}
 	if err := decode(call.Params, &p); err != nil {
 		return nil, err
@@ -149,6 +156,15 @@ func (d *Deps) appUpdate(_ context.Context, call Call) (any, *protocol.Error) {
 	if p.HealthPath != nil && (!healthRe.MatchString(*p.HealthPath) || strings.Contains(*p.HealthPath, "..")) {
 		return nil, fail(protocol.CodeInvalidParams, "invalid health path")
 	}
+	if (p.DocumentRoot != nil || p.SPAFallback != nil) && a.Type != apps.TypeStatic {
+		return nil, fail(protocol.CodeInvalidParams, "the public folder and the single-page fallback can be changed for static websites")
+	}
+	if p.DocumentRoot != nil && !slices.Contains(apps.DocumentRoots, *p.DocumentRoot) {
+		return nil, fail(protocol.CodeInvalidParams, "invalid public folder")
+	}
+	if p.MemoryMB != nil && (a.Type != apps.TypeNextJS || a.Runtime == nil || !slices.Contains(node.MemoryChoices, *p.MemoryMB)) {
+		return nil, fail(protocol.CodeInvalidParams, "the memory limit (256, 512, 1024 or 2048 MB) is for Next.js websites")
+	}
 	unlock, perr := d.lockApp(p.Slug)
 	if perr != nil {
 		return nil, perr
@@ -161,8 +177,42 @@ func (d *Deps) appUpdate(_ context.Context, call Call) (any, *protocol.Error) {
 	if p.HealthPath != nil {
 		a.HealthPath = *p.HealthPath
 	}
+	siteChanged := false
+	if p.DocumentRoot != nil && *p.DocumentRoot != a.DocumentRoot {
+		a.DocumentRoot, siteChanged = *p.DocumentRoot, true
+	}
+	if p.SPAFallback != nil && *p.SPAFallback != a.SPAFallback {
+		a.SPAFallback, siteChanged = *p.SPAFallback, true
+	}
+	if siteChanged {
+		site, err := nginx.RenderSite(d.siteParams(a))
+		if err != nil {
+			return nil, fail(protocol.CodeOperationFailed, "the site could not be rendered")
+		}
+		if err := d.Nginx.ApplySite(ctx, a.Slug, site); err != nil {
+			if perr := refusal(err); perr != nil {
+				return nil, perr
+			}
+			return nil, fail(protocol.CodeOperationFailed, "nginx refused the new site; the previous one stays")
+		}
+	}
+	memoryChanged := p.MemoryMB != nil && *p.MemoryMB != a.Runtime.MemoryMB
+	if memoryChanged {
+		rt := *a.Runtime
+		rt.MemoryMB = *p.MemoryMB
+		a.Runtime = &rt
+		if _, err := d.Node.EnsureUnits(ctx, d.nodeApp(a)); err != nil {
+			return nil, fail(protocol.CodeOperationFailed, "the process units could not be rewritten")
+		}
+	}
 	if err := d.Apps.Put(a); err != nil {
 		return nil, fail(protocol.CodeOperationFailed, "the application record could not be written")
+	}
+	if memoryChanged && running(a) {
+		if _, err := d.restartRuntime(ctx, a); err != nil {
+			return nil, fail(protocol.CodeOperationFailed, "the new memory limit is saved, but the restart failed (the running process keeps serving): "+err.Error())
+		}
+		a, _ = d.Apps.Get(p.Slug)
 	}
 	d.writeManifest()
 	return map[string]any{"application": a}, nil
@@ -329,14 +379,20 @@ func (d *Deps) systemCapacity(_ context.Context, call Call) (any, *protocol.Erro
 	if err != nil {
 		return nil, fail(protocol.CodeOperationFailed, "the application registry could not be read")
 	}
-	workers, databases := 0, 0
+	workers, databases, pools, nodeMiB := 0, 0, 0, 0
 	for _, a := range list {
 		workers += a.Workers.Count
 		if a.Database != nil {
 			databases++
 		}
+		if a.RunsPHP() {
+			pools++
+		}
+		if a.Type == apps.TypeNextJS && a.Runtime != nil {
+			nodeMiB += a.Runtime.MemoryMB
+		}
 	}
-	children := len(list) * phpfpm.MaxChildrenPerPool
+	children := pools * phpfpm.MaxChildrenPerPool
 	mem := meminfo()
 	diskTotal, diskFree, _ := system.DiskUsage(d.Config.AppsRoot)
 	var warnings []string
@@ -358,6 +414,11 @@ func (d *Deps) systemCapacity(_ context.Context, call Call) (any, *protocol.Erro
 	if worst := uint64(children) * FPMMemoryPerChildMiB << 20; worst > phpfpm.MasterMemoryMax {
 		warnings = append(warnings, fmt.Sprintf("PHP-FPM: at full load %d children could need %.1f GiB, above the %.0f GiB the PHP masters may use",
 			children, float64(worst)/(1<<30), float64(phpfpm.MasterMemoryMax)/(1<<30)))
+	}
+	// Each Next.js website may use up to its memory limit (twice that for a few seconds while a
+	// deployment or restart swaps its process).
+	if t := mem["MemTotal"]; t > 0 && uint64(nodeMiB)<<20 > t/2 {
+		warnings = append(warnings, fmt.Sprintf("Next.js: the websites' memory limits add up to %d MiB, more than half of this server's memory", nodeMiB))
 	}
 	warnings = append(warnings, d.tlsWarnings()...)
 	if warnings == nil {

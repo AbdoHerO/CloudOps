@@ -11,7 +11,7 @@
 @endphp
 
 @if ($application->suspended_at)
-    <x-alert tone="warn" class="mb-5" title="This website is suspended.">Since {{ $application->suspended_at->diffForHumans() }}, its addresses show "temporarily unavailable"; queue workers and the scheduler are stopped. Nothing was deleted. @can('delete', $application)<a href="{{ route('settings.edit', $application) }}">Resume it in Settings</a>.@endcan</x-alert>
+    <x-alert tone="warn" class="mb-5" title="This website is suspended.">Since {{ $application->suspended_at->diffForHumans() }}, its addresses show "temporarily unavailable"; {{ $application->isNextJs() ? 'its Node.js process is stopped' : 'queue workers and the scheduler are stopped' }}. Nothing was deleted. @can('delete', $application)<a href="{{ route('settings.edit', $application) }}">Resume it in Settings</a>.@endcan</x-alert>
 @endif
 
 <div class="stats">
@@ -42,6 +42,21 @@
         <div class="mt-2 text-[15px] font-semibold">{{ $currentRelease ? (\App\Support\Release::time($currentRelease)?->diffForHumans() ?? $currentRelease) : 'Not published yet' }}</div>
         <div class="stat-note mono">{{ $currentRelease ?? '—' }}</div>
     </div>
+    @if ($application->isNextJs())
+    <div class="stat">
+        <div class="stat-label"><x-icon name="hexagon" :size="15" /> Node.js process</div>
+        <div class="mt-2">
+            @include('applications._runtime-state')
+            <div class="stat-note mt-2">limit {{ $runtime['memory_mb'] ?? ($record['runtime']['memory_mb'] ?? '—') }} MB · restarts by itself if it crashes</div>
+        </div>
+    </div>
+    @elseif ($application->isStatic())
+    <div class="stat">
+        <div class="stat-label"><x-icon name="app-window" :size="15" /> Publishing</div>
+        <div class="mt-2 text-[15px] font-semibold">{{ ($record['document_root'] ?? $application->document_root) === '.' ? 'Repository root' : ($record['document_root'] ?? $application->document_root).'/' }}</div>
+        <div class="stat-note">{{ ($record['spa_fallback'] ?? false) ? 'single-page app: every address opens index.html' : 'files only; a missing page answers 404' }}</div>
+    </div>
+    @else
     <div class="stat">
         <div class="stat-label"><x-icon name="database" :size="15" /> Database</div>
         <div class="mt-2">
@@ -52,6 +67,7 @@
             @endif
         </div>
     </div>
+    @endif
 </div>
 
 @if ($health && ! $health->healthy)
@@ -117,10 +133,14 @@
         <form method="POST" action="{{ route('deployments.store', $application) }}" class="card-pad grid gap-4">
             @csrf
             <p class="soft">@if ($application->isUploaded())Publishes the files in <a href="{{ route('files.index', ['application' => $application, 'area' => 'source']) }}">Website files</a>@else Builds branch <span class="mono">{{ $application->repository_branch }}</span> of <span class="mono break-all">{{ $application->repository_url }}</span>@endif beside the live version and switches only when it answers correctly. If it fails after the switch, the previous version comes back automatically.</p>
+            @if ($application->runsPhp())
             <div class="flex flex-wrap gap-x-6 gap-y-3">
                 <label class="check"><input type="checkbox" name="migrate" value="1"> <span>Update the database structure <span class="block text-xs muted">runs the application's migrations; never undone automatically</span></span></label>
                 <label class="check"><input type="checkbox" name="skip_assets" value="1"> <span>Skip the front-end build <span class="block text-xs muted">faster when only PHP changed</span></span></label>
             </div>
+            @elseif ($application->isNextJs())
+            <p class="text-[13px] soft">Runs <span class="mono">npm ci</span> and <span class="mono">next build</span>, starts the new version beside the live one and moves the traffic only once it answers its health check.</p>
+            @endif
             <div class="flex flex-wrap items-center gap-2">
                 <button type="submit" class="btn btn-primary" data-loading="Starting…"><x-icon name="rocket" :size="16" /> Deploy now</button>
                 @if ($previousRelease)
@@ -128,6 +148,9 @@
                 @endif
                 @if ($application->type === 'laravel' && $workerCount > 0)
                     <button type="submit" form="restart-workers-form" class="btn btn-ghost"><x-icon name="refresh-cw" :size="16" /> Restart workers</button>
+                @endif
+                @if ($application->isNextJs() && ($runtime['state'] ?? '') === 'running')
+                    <button type="submit" form="restart-runtime-form" class="btn btn-ghost" data-loading="Restarting…"><x-icon name="refresh-cw" :size="16" /> Restart</button>
                 @endif
             </div>
         </form>
@@ -145,6 +168,11 @@
         @if ($application->type === 'laravel' && $workerCount > 0)
             @can('operate', $application)
             <form id="restart-workers-form" method="POST" action="{{ route('workers.restart', $application) }}">@csrf</form>
+            @endcan
+        @endif
+        @if ($application->isNextJs() && ($runtime['state'] ?? '') === 'running')
+            @can('operate', $application)
+            <form id="restart-runtime-form" method="POST" action="{{ route('settings.restart', $application) }}">@csrf</form>
             @endcan
         @endif
     </div>

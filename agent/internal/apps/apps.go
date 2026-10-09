@@ -29,6 +29,44 @@ const (
 	SourceUpload = "upload"
 )
 
+// Types of website: Laravel and plain PHP run on PHP-FPM; a static website is files served by
+// Nginx only (built from package.json when it has a build script); a Next.js website runs its own
+// Node.js process (Runtime).
+const (
+	TypeLaravel = "laravel"
+	TypePHP     = "php"
+	TypeStatic  = "static"
+	TypeNextJS  = "nextjs"
+)
+
+// DocumentRoots are the public folders a website may have (the build output of a front end:
+// dist, out, build).
+var DocumentRoots = []string{"public", ".", "dist", "out", "build"}
+
+// Runtime is a Next.js website's Node.js process: two systemd units (slots a and b, ports Port and
+// Port+1) of which ActiveSlot serves; the other starts the next release before it takes over.
+type Runtime struct {
+	Port       int    `json:"port"`
+	MemoryMB   int    `json:"memory_mb"`
+	ActiveSlot string `json:"active_slot"` // "a", "b", or "" before the first deployment
+}
+
+// SlotPort is the port of a slot.
+func (r Runtime) SlotPort(slot string) int {
+	if slot == "b" {
+		return r.Port + 1
+	}
+	return r.Port
+}
+
+// OtherSlot is the slot that is not s.
+func OtherSlot(s string) string {
+	if s == "a" {
+		return "b"
+	}
+	return "a"
+}
+
 // Repository is the Git deployment source.
 type Repository struct {
 	URL    string `json:"url"`
@@ -75,6 +113,11 @@ type Application struct {
 	Database       *Database   `json:"database"`
 	Workers        Workers     `json:"workers"`
 	Scheduler      bool        `json:"scheduler"`
+	// SPAFallback: a static website serves index.html for a path without a file extension that
+	// matches no file (client-side routing).
+	SPAFallback bool `json:"spa_fallback,omitempty"`
+	// Runtime: the Node.js process of a Next.js website.
+	Runtime *Runtime `json:"runtime,omitempty"`
 	// Suspended: offline on purpose (every hostname answers 503 with a neutral page; workers and
 	// the scheduler stopped). Nothing is deleted; app.resume undoes it.
 	Suspended bool `json:"suspended,omitempty"`
@@ -84,6 +127,9 @@ type Application struct {
 
 // Uploaded reports whether the application deploys from its uploaded files.
 func (a Application) Uploaded() bool { return a.Source == SourceUpload }
+
+// RunsPHP reports whether requests of this website reach PHP-FPM (Laravel and plain PHP).
+func (a Application) RunsPHP() bool { return a.Type == TypeLaravel || a.Type == TypePHP }
 
 // LinuxUserFor is the Linux user (and group) of an application.
 func LinuxUserFor(slug string) string { return "co-" + slug }

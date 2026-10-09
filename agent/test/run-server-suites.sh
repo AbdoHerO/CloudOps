@@ -11,7 +11,8 @@
 #     agent/test/run-server-suites.sh [suite ...]
 #
 # Suites (default: all, in this order): m1 m2 panel m3 webhook db workers backup remote auth tls dns
-# files import acceptance hosting. "remote" needs the R2 settings saved in the panel (else BLOCKED). "hosting" runs run-integration-hosting.sh (its own two applications).
+# files import acceptance hosting node. "remote" needs the R2 settings saved in the panel (else BLOCKED). "hosting" runs run-integration-hosting.sh (its own two applications);
+# "node" runs run-integration-node.sh (four static and Next.js websites of its own).
 # Each suite's full output is kept on this workstation in /tmp/cloudops-suite-<suite>.out.
 # =============================================================================================
 set -uo pipefail
@@ -23,7 +24,7 @@ REPO=${FIXTURE_REPO:-AbdoHerO/CloudOps}
 HERE=$(cd "$(dirname "$0")" && pwd)
 SSH=(ssh -i "$CLOUDOPS_SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes "$CLOUDOPS_SSH")
 SUITES=("$@")
-((${#SUITES[@]})) || SUITES=(m1 m2 panel m3 webhook db workers backup remote auth tls dns files import acceptance hosting)
+((${#SUITES[@]})) || SUITES=(m1 m2 panel m3 webhook db workers backup remote auth tls dns files import acceptance hosting node)
 KEY_ID=""
 FAILED=()
 
@@ -54,10 +55,10 @@ if ((needs_fixture)); then
 fi
 
 for s in "${SUITES[@]}"; do
-  if [[ $s == hosting ]]; then
-    CLOUDOPS_SSH=$CLOUDOPS_SSH CLOUDOPS_SSH_KEY=$CLOUDOPS_SSH_KEY GH=$GH bash "$HERE/run-integration-hosting.sh" >/tmp/cloudops-suite-hosting.out 2>&1
+  if [[ $s == hosting || $s == node ]]; then
+    CLOUDOPS_SSH=$CLOUDOPS_SSH CLOUDOPS_SSH_KEY=$CLOUDOPS_SSH_KEY GH=$GH bash "$HERE/run-integration-$s.sh" >"/tmp/cloudops-suite-$s.out" 2>&1
     rc=$?
-    out=$(cat /tmp/cloudops-suite-hosting.out)
+    out=$(cat "/tmp/cloudops-suite-$s.out")
   elif [[ $s == acceptance ]]; then
     out=$("${SSH[@]}" 'cd ~/cloudops-tests && sudo bash acceptance-v1.sh 2>&1')
     rc=$?

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/audit"
@@ -21,6 +22,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/mysql"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/node"
 	"github.com/AbdoHerO/CloudOps/agent/internal/phpfpm"
 	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
 	"github.com/AbdoHerO/CloudOps/agent/internal/system"
@@ -92,6 +94,12 @@ type Deps struct {
 	DNS cfdns.Client
 	// SuspendedRoot holds the page of suspended websites (default nginx.SuspendedRoot; tests).
 	SuspendedRoot string
+	// Node runs Next.js websites' processes (docs/NODE-RUNTIME.md).
+	Node node.Manager
+	// PortInUse overrides node.Listening when ports are allocated (tests).
+	PortInUse func(port int) bool
+	// RuntimeStartTimeout bounds a Next.js slot's start (default 90 s; tests shorten it).
+	RuntimeStartTimeout time.Duration
 
 	appMu sync.Mutex // serialises application mutations
 	dnsMu sync.Mutex // serialises DNS changes
@@ -119,6 +127,8 @@ func Registry(d *Deps) map[string]Handler {
 		"db.delete":                 d.dbDelete,
 		"worker.apply":              d.workerApply,
 		"app.suspend":               d.appSuspend,
+		"app.runtime.status":        d.appRuntimeStatus,
+		"app.runtime.restart":       d.appRuntimeRestart,
 		"app.resume":                d.appResume,
 		"backup.kept.list":          d.backupKeptList,
 		"backup.kept.delete":        d.backupKeptDelete,

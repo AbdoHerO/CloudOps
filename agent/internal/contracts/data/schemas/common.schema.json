@@ -35,10 +35,13 @@
       ]
     },
     "appType": {
+      "description": "laravel and php run on PHP-FPM; static is files served by Nginx (optionally built); nextjs runs its own Node.js process.",
       "type": "string",
       "enum": [
         "laravel",
-        "php"
+        "php",
+        "static",
+        "nextjs"
       ]
     },
     "appSource": {
@@ -51,7 +54,10 @@
       "type": "string",
       "enum": [
         "public",
-        "."
+        ".",
+        "dist",
+        "out",
+        "build"
       ]
     },
     "gitUrl": {
@@ -231,6 +237,21 @@
         "suspended": {
           "description": "Offline on purpose: every hostname answers 503 with a neutral page (app.suspend).",
           "type": "boolean"
+        },
+        "spa_fallback": {
+          "description": "A static website serves index.html for a path without a file extension that matches no file.",
+          "type": "boolean"
+        },
+        "runtime": {
+          "description": "A Next.js website's Node.js process: two systemd slots on 127.0.0.1 ports port and port+1.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["port", "memory_mb", "active_slot"],
+          "properties": {
+            "port": { "type": "integer", "minimum": 42000, "maximum": 43998 },
+            "memory_mb": { "type": "integer", "enum": [256, 512, 1024, 2048] },
+            "active_slot": { "type": "string", "enum": ["a", "b", ""] }
+          }
         },
         "tls": {
           "description": "Hostnames served over HTTPS, with the certificate serving each (absent until the first).",

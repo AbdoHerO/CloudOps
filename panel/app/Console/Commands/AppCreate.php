@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Agent\Exceptions\AgentError;
 use App\Agent\Exceptions\AgentException;
 use App\Applications\Provisioner;
+use App\Models\Application;
 use Illuminate\Console\Command;
 
 /**
@@ -17,12 +18,16 @@ final class AppCreate extends Command
     protected $signature = 'cloudops:app:create
         {slug : lower-case identifier, e.g. shop}
         {hostnames* : one or more hostnames; the first is the primary}
-        {--type=laravel : laravel or php}
+        {--type=laravel : laravel, php, static or nextjs}
         {--php=8.3 : PHP version}
         {--repo= : https:// URL without credentials, or git@host:path}
-        {--branch=main : branch to deploy}';
+        {--branch=main : branch to deploy}
+        {--docroot= : public folder: public or . (PHP), also dist, out or build (static)}
+        {--spa : static websites: serve index.html for paths that are not files}
+        {--memory= : Next.js websites: memory limit in MB (256, 512, 1024 or 2048)}
+        {--health= : health check path, e.g. /api/health}';
 
-    protected $description = 'Create a CloudOps application (Linux user, directories, deploy key, PHP-FPM pool, HTTP site)';
+    protected $description = 'Create a CloudOps application (Linux user, directories, deploy key, PHP-FPM pool or Node.js units, HTTP site)';
 
     public function handle(Provisioner $provisioner): int
     {
@@ -36,9 +41,20 @@ final class AppCreate extends Command
             return self::FAILURE;
         }
 
+        $type = (string) $this->option('type');
+        if (! array_key_exists($type, Application::TYPES)) {
+            $this->error('--type must be one of: '.implode(', ', array_keys(Application::TYPES)));
+
+            return self::FAILURE;
+        }
+        $memory = $this->option('memory');
         try {
-            $created = $provisioner->create($slug, (string) $this->option('type'), (string) $this->option('php'),
-                $hostnames, $repo, (string) $this->option('branch'));
+            $created = $provisioner->create($slug, $type, (string) $this->option('php'), $hostnames, $repo, (string) $this->option('branch'), [
+                'document_root' => $this->option('docroot') !== null ? (string) $this->option('docroot') : null,
+                'health_path' => $this->option('health') !== null ? (string) $this->option('health') : null,
+                'spa_fallback' => (bool) $this->option('spa'),
+                'memory_mb' => $memory !== null ? (int) $memory : null,
+            ]);
         } catch (AgentError $e) {
             $this->error("The agent refused: {$e->errorCode}: {$e->getMessage()}");
 

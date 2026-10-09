@@ -98,6 +98,9 @@ func (d *Deps) dbCreate(ctx context.Context, call Call) (any, *protocol.Error) {
 	if a.Database != nil {
 		return nil, fail(protocol.CodeConflict, "the application already has a database")
 	}
+	if a.Type == apps.TypeStatic {
+		return nil, fail(protocol.CodePreconditionFailed, "a static website runs no code on the server: it cannot use a database")
+	}
 	unlock, perr := d.lockApp(p.Slug)
 	if perr != nil {
 		return nil, perr
@@ -113,7 +116,7 @@ func (d *Deps) dbCreate(ctx context.Context, call Call) (any, *protocol.Error) {
 	if err != nil {
 		return nil, fail(protocol.CodeOperationFailed, "shared/.env could not be read safely")
 	}
-	if !exists {
+	if !exists && a.Type == apps.TypeLaravel {
 		// Before the first deployment: the complete first .env, with its one-time APP_KEY.
 		if env, err = deploy.InitialEnv(a, d.appDir(a.Slug)); err != nil {
 			return nil, fail(protocol.CodeOperationFailed, "no APP_KEY could be generated")

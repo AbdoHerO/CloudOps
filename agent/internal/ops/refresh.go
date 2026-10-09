@@ -29,7 +29,16 @@ func (d *Deps) siteParams(a apps.Application) nginx.SiteParams {
 		certs[h] = nginx.SiteCert{Name: c.Certificate, Proxied: c.Method == "origin_ca"} // Origin CA: proxied through Cloudflare
 	}
 	return nginx.SiteParams{Slug: a.Slug, Hostnames: a.Hostnames, AppDir: d.appDir(a.Slug), DocumentRoot: a.DocumentRoot,
-		PHPVersion: a.PHPVersion, Type: a.Type, Socket: d.FPM.Socket(a.PHPVersion, a.Slug), Certs: certs, Suspended: a.Suspended}
+		PHPVersion: a.PHPVersion, Type: a.Type, Socket: d.FPM.Socket(a.PHPVersion, a.Slug), Certs: certs, Suspended: a.Suspended,
+		SPAFallback: a.SPAFallback && a.Type == apps.TypeStatic, Proxy: proxyOf(a)}
+}
+
+// proxyOf is where Nginx sends a Next.js website's requests: its active slot, once deployed.
+func proxyOf(a apps.Application) string {
+	if a.Type != apps.TypeNextJS || a.Runtime == nil || a.Runtime.ActiveSlot == "" {
+		return ""
+	}
+	return fmt.Sprintf("127.0.0.1:%d", a.Runtime.SlotPort(a.Runtime.ActiveSlot))
 }
 
 func (d *Deps) pool(a apps.Application) phpfpm.Pool {
@@ -88,7 +97,7 @@ func (d *Deps) RefreshApplications(ctx context.Context) []string {
 	var report []string
 	versions := map[string]bool{}
 	for _, a := range list {
-		if !versions[a.PHPVersion] {
+		if a.RunsPHP() && !versions[a.PHPVersion] {
 			versions[a.PHPVersion] = true
 			if err := d.FPM.EnsureMaster(ctx, a.PHPVersion); err != nil {
 				report = append(report, outcome("php "+a.PHPVersion+" master unit", err))
@@ -118,7 +127,7 @@ func (d *Deps) RefreshApplications(ctx context.Context) []string {
 	}
 	for _, a := range list {
 		pool := d.pool(a)
-		if want, err := phpfpm.RenderPool(d.FPM, pool); err == nil {
+		if want, err := phpfpm.RenderPool(d.FPM, pool); err == nil && a.RunsPHP() {
 			if have, _ := os.ReadFile(d.FPM.PoolPath(a.PHPVersion, a.Slug)); !bytes.Equal(have, want) {
 				report = append(report, outcome(a.Slug+": php-fpm pool", d.FPM.ApplyPool(ctx, pool)))
 			}
@@ -130,6 +139,11 @@ func (d *Deps) RefreshApplications(ctx context.Context) []string {
 		}
 		if err := d.writeLogrotate(a); err != nil {
 			report = append(report, outcome(a.Slug+": logrotate", err))
+		}
+		if a.Type == apps.TypeNextJS && a.Runtime != nil {
+			if changed, err := d.Node.EnsureUnits(ctx, d.nodeApp(a)); err != nil || changed {
+				report = append(report, outcome(a.Slug+": runtime units", err))
+			}
 		}
 		// Logs that root processes used to open inside the application directory (before 0.6.0).
 		for _, old := range []string{"nginx-access.log", "nginx-error.log", "php-slow.log"} {

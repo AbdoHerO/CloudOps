@@ -11,9 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/node"
 	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
 	"github.com/AbdoHerO/CloudOps/agent/internal/system"
 	"github.com/AbdoHerO/CloudOps/agent/internal/workers"
@@ -79,10 +81,23 @@ func (d *Deps) logsRead(ctx context.Context, call Call) (any, *protocol.Error) {
 
 	var raw string
 	truncated := false
-	if p.Source == "worker" {
-		out, err := d.journal(ctx, a.Slug, p.Lines)
+	if p.Source == "worker" || p.Source == "runtime" {
+		units := []string{}
+		if p.Source == "worker" {
+			for i := 1; i <= workers.MaxWorkers; i++ {
+				units = append(units, workers.UnitName(a.Slug, i))
+			}
+		} else {
+			if a.Type != apps.TypeNextJS {
+				return nil, fail(protocol.CodePreconditionFailed, "this website has no Node.js runtime")
+			}
+			for _, s := range node.Slots {
+				units = append(units, node.UnitName(a.Slug, s))
+			}
+		}
+		out, err := d.journal(ctx, units, p.Lines)
 		if err != nil {
-			return nil, fail(protocol.CodeOperationFailed, "the worker journal could not be read")
+			return nil, fail(protocol.CodeOperationFailed, "the journal could not be read")
 		}
 		raw = out
 	} else {
@@ -124,11 +139,11 @@ func (d *Deps) logsRead(ctx context.Context, call Call) (any, *protocol.Error) {
 	return map[string]any{"lines": lines, "truncated": truncated}, nil
 }
 
-// journal is the tail of the application's worker units in the systemd journal.
-func (d *Deps) journal(ctx context.Context, slug string, n int) (string, error) {
+// journal is the tail of some of the application's own units in the systemd journal.
+func (d *Deps) journal(ctx context.Context, units []string, n int) (string, error) {
 	args := []string{"--no-pager", "--quiet", "--output=short-iso", "--lines=" + strconv.Itoa(n)}
-	for i := 1; i <= workers.MaxWorkers; i++ {
-		args = append(args, "--unit="+workers.UnitName(slug, i))
+	for _, u := range units {
+		args = append(args, "--unit="+u)
 	}
 	res, err := d.Runner.Run(ctx, system.Cmd{Path: Journalctl, Args: args, Env: []string{"PATH=/usr/bin:/bin", "LC_ALL=C"},
 		Timeout: 8 * time.Second, MaxOutput: logReadBytes})

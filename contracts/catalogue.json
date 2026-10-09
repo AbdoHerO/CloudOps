@@ -40,7 +40,7 @@
     },
     {
       "name": "app.create",
-      "summary": "Create an application: Linux user and group co-<slug>, directory layout, deploy key, PHP-FPM pool, HTTP Nginx site. Refuses hostnames served by any non-CloudOps configuration, and a slug whose earlier website's backups are kept unless adopt_backups. Source git (a repository) or upload (deployed from the files uploaded to <app>/source, phase 16).",
+      "summary": "Create an application: Linux user and group co-<slug>, directory layout, deploy key, PHP-FPM pool, HTTP Nginx site. Refuses hostnames served by any non-CloudOps configuration, and a slug whose earlier website's backups are kept unless adopt_backups. Source git (a repository) or upload (deployed from the files uploaded to <app>/source, phase 16). Types: laravel and php (PHP-FPM), static (files served by Nginx, built from package.json when it has a build script; public folder ., public, dist, out or build; optional spa_fallback), nextjs (its own Node.js process: two systemd slot units on a 127.0.0.1 port pair, memory_mb; Git only; docs/NODE-RUNTIME.md).",
       "phase": 6, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 120, "secret_params": [],
       "idempotency": "Not idempotent: an existing slug is 'conflict'. A failure part-way removes what this call created."
@@ -310,6 +310,18 @@
       "summary": "Look at a folder of a website area (after an upload, before the first deployment): Laravel, PHP or static, document root, composer.json requirements, package.json, .env.example and whether it uses MySQL. Reads names and two small text files only.",
       "phase": 16, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 30, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "app.runtime.status",
+      "summary": "The Node.js process of a Next.js website: state (running, stopped, suspended, not_deployed), the active slot, and each slot unit's state, PID, memory, restarts and port.",
+      "phase": 23, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
+      "timeout_seconds": 20, "secret_params": [], "idempotency": "read-only"
+    },
+    {
+      "name": "app.runtime.restart",
+      "summary": "Restart a Next.js website without downtime: the other slot starts the live release and must answer its health path on its own port, then Nginx switches to it (nginx -t gated) and the old slot stops. A failure leaves the running process serving.",
+      "phase": 23, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
+      "timeout_seconds": 180, "secret_params": [], "idempotency": "Each call swaps the slots; the result is the same release running."
     },
     {
       "name": "app.suspend",

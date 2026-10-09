@@ -36,6 +36,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/manifest"
 	"github.com/AbdoHerO/CloudOps/agent/internal/mysql"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/node"
 	"github.com/AbdoHerO/CloudOps/agent/internal/ops"
 	"github.com/AbdoHerO/CloudOps/agent/internal/ownership"
 	"github.com/AbdoHerO/CloudOps/agent/internal/phpfpm"
@@ -147,6 +148,7 @@ func serve(args []string) error {
 	deps.MySQL = mysql.Admin{Runner: runner}
 	deps.Transfers = ops.TransferDir{Dir: cfg.TransferDir}
 	deps.Workers = workers.Manager{Runner: runner, FS: files}
+	deps.Node = node.Manager{Runner: runner, FS: files}
 	deps.Certs = certs.OriginCA{ValidityDays: cfg.TLSValidityDays}
 	deps.CertStore = certs.Store{FS: files}
 	deps.DNS = cfdns.Client{} // tokens in /etc/cloudops/dns, one per managed domain (M4)
@@ -161,6 +163,8 @@ func serve(args []string) error {
 			_, err := deps.Workers.Restart(ctx, a.Slug, a.Workers.Count)
 			return err
 		},
+		// Next.js websites: blue-green process slots (docs/NODE-RUNTIME.md).
+		Runtime: ops.NodeRuntime{D: deps},
 	}
 	if err := manifest.Write(files, cfg.StateDir, version, cfg.PHPVersions, nil); err != nil {
 		return fmt.Errorf("manifest: %w", err)

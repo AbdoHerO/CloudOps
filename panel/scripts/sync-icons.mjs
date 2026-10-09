@@ -15,6 +15,7 @@ const icons = [
     'scissors', 'clipboard', 'save', 'undo-2', 'calendar-clock', 'gauge', 'network', 'at-sign', 'pause',
     'shield-alert', 'file-up', 'folder-up', 'code', 'mail', 'package', 'wand-sparkles', 'circle-dashed', 'loader-circle',
     'user-plus', 'user-minus', 'arrow-right-left', 'cloud-upload', 'cloud-download', 'cloud-off', 'hard-drive-download',
+    'app-window', 'hexagon',
 ];
 const src = 'node_modules/lucide-static/icons';
 for (const old of readdirSync('resources/icons')) {

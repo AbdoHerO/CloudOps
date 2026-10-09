@@ -122,7 +122,9 @@
         "document_root": { "$ref": "common.schema.json#/$defs/documentRoot" },
         "health_path": { "$ref": "common.schema.json#/$defs/healthPath" },
         "repository": { "$ref": "common.schema.json#/$defs/repository" },
-        "adopt_backups": { "description": "Backups kept from an earlier website of the same name become this website's; without it, such backups refuse the slug.", "type": "boolean" }
+        "adopt_backups": { "description": "Backups kept from an earlier website of the same name become this website's; without it, such backups refuse the slug.", "type": "boolean" },
+        "spa_fallback": { "description": "static websites: serve index.html for paths that are not files.", "type": "boolean" },
+        "memory_mb": { "description": "nextjs websites: the process memory limit (default 512).", "type": "integer", "enum": [256, 512, 1024, 2048] }
       }
     },
     "app.create.result": {
@@ -395,7 +397,7 @@
       "required": ["slug", "source"],
       "properties": {
         "slug": { "$ref": "common.schema.json#/$defs/slug" },
-        "source": { "type": "string", "enum": ["laravel", "nginx-access", "nginx-error", "php-error", "php-slow", "worker"] },
+        "source": { "type": "string", "enum": ["laravel", "nginx-access", "nginx-error", "php-error", "php-slow", "worker", "runtime"] },
         "lines": { "type": "integer", "minimum": 1, "maximum": 500 }
       }
     },
@@ -607,10 +609,55 @@
       "properties": {
         "slug": { "$ref": "common.schema.json#/$defs/slug" },
         "repository": { "$ref": "common.schema.json#/$defs/repository" },
-        "health_path": { "$ref": "common.schema.json#/$defs/healthPath" }
+        "health_path": { "$ref": "common.schema.json#/$defs/healthPath" },
+        "document_root": { "description": "static websites only.", "$ref": "common.schema.json#/$defs/documentRoot" },
+        "spa_fallback": { "description": "static websites only.", "type": "boolean" },
+        "memory_mb": { "description": "nextjs websites only; restarts the process without downtime.", "type": "integer", "enum": [256, 512, 1024, 2048] }
       }
     },
     "app.update.result": { "$ref": "#/$defs/app.read.result" },
+    "app.runtime.status.params": { "$ref": "#/$defs/slugOnly" },
+    "app.runtime.status.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "active_slot", "port", "memory_mb", "slots"],
+      "properties": {
+        "state": { "type": "string", "enum": ["running", "stopped", "suspended", "not_deployed"] },
+        "active_slot": { "type": "string", "enum": ["a", "b", ""] },
+        "port": { "type": "integer", "minimum": 42000, "maximum": 43998 },
+        "memory_mb": { "type": "integer", "minimum": 0 },
+        "slots": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["slot", "state", "pid", "memory_bytes", "restarts", "since", "port", "enabled"],
+            "properties": {
+              "slot": { "type": "string", "enum": ["a", "b"] },
+              "state": { "type": "string", "maxLength": 32 },
+              "pid": { "type": "integer", "minimum": 0 },
+              "memory_bytes": { "type": "integer", "minimum": 0 },
+              "restarts": { "type": "integer", "minimum": 0 },
+              "since": { "type": "string", "maxLength": 64 },
+              "port": { "type": "integer", "minimum": 0 },
+              "enabled": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "app.runtime.restart.params": { "$ref": "#/$defs/slugOnly" },
+    "app.runtime.restart.result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["restarted", "active_slot", "detail"],
+      "properties": {
+        "restarted": { "const": true },
+        "active_slot": { "type": "string", "enum": ["a", "b", ""] },
+        "detail": { "type": "string", "maxLength": 300 }
+      }
+    },
 
     "app.env.read.params": { "$ref": "#/$defs/slugOnly" },
     "app.env.read.result": {

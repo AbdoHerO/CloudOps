@@ -11,7 +11,7 @@
         'files' => $operate ? ['Files', 'folder-open', route('files.index', $application)] : null,
         'domains' => ['Domains', 'globe', route('domains.index', $application)],
         'environment' => $operate ? ['Environment', 'key-round', route('environment.edit', $application)] : null,
-        'database' => $operate ? ['Database', 'database', route('databases.show', $application)] : null,
+        'database' => $operate && ! $application->isStatic() ? ['Database', 'database', route('databases.show', $application)] : null,
         'workers' => $application->type === 'laravel' ? ['Workers', 'cpu', route('workers.show', $application)] : null,
         'logs' => $operate ? ['Logs', 'scroll-text', route('logs.show', $application)] : null,
         'backups' => ['Backups', 'archive', route('backups.index', $application)],
@@ -35,7 +35,7 @@
                         <x-icon :name="$secure ? 'lock' : 'globe'" :size="13" />{{ $primary }}<x-icon name="arrow-up-right" :size="13" />
                     </a>
                 @endif
-                <span>{{ $application->type === 'laravel' ? 'Laravel · ' : '' }}PHP {{ $application->php_version }}</span>
+                <span>{{ $application->runsPhp() ? ($application->type === 'laravel' ? 'Laravel · ' : '').'PHP '.$application->php_version : ($application->isNextJs() ? 'Next.js · Node.js' : 'Static site') }}</span>
                 @if ($application->name)<span class="mono text-xs muted">{{ $application->slug }}</span>@endif
             </div>
         </div>

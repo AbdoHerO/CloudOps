@@ -196,14 +196,30 @@ final class SimulatedServer extends Agent
         if (($this->backups[$slug] ?? []) !== [] && ! ($p['adopt_backups'] ?? false)) {
             throw new AgentError('conflict', "backups of an earlier website named {$slug} are kept on this server: delete them first, or reuse them explicitly (adopt_backups)");
         }
+        // The agent's own checks of the type options (checkTypeOptions).
+        if (($p['spa_fallback'] ?? false) && $p['type'] !== 'static') {
+            throw new AgentError('invalid_params', 'spa_fallback is for static websites');
+        }
+        if (isset($p['memory_mb']) && $p['type'] !== 'nextjs') {
+            throw new AgentError('invalid_params', 'memory_mb is for Next.js websites');
+        }
         $this->apps[$slug] = [
             'slug' => $slug, 'type' => $p['type'], 'php_version' => $p['php_version'], 'node_version' => null, 'hostnames' => $p['hostnames'],
-            'document_root' => $p['document_root'] ?? 'public', 'health_path' => $p['health_path'] ?? '/', 'source' => $p['source'] ?? 'git',
+            'document_root' => $p['document_root'] ?? ($p['type'] === 'laravel' ? 'public' : '.'), 'health_path' => $p['health_path'] ?? ($p['type'] === 'laravel' ? '/up' : '/'),
+            'source' => $p['source'] ?? 'git',
             'repository' => $p['repository'] ?? null, 'linux_user' => "co-{$slug}", 'created_at' => $this->simNow(), 'current_release' => null,
             'database' => null, 'workers' => ['count' => 0, 'queues' => []], 'scheduler' => false,
         ];
+        if ($p['type'] === 'static') {
+            $this->apps[$slug]['spa_fallback'] = (bool) ($p['spa_fallback'] ?? false);
+        }
+        if ($p['type'] === 'nextjs') {
+            $this->apps[$slug]['runtime'] = ['port' => 42000 + 2 * (count(array_filter($this->apps, fn (array $a): bool => $a['type'] === 'nextjs')) - 1),
+                'memory_mb' => $p['memory_mb'] ?? 512, 'active_slot' => ''];
+        }
         $this->files[$slug] = ['source' => [], 'live' => [], 'storage' => [], 'logs' => []];
-        $this->env[$slug] = "APP_NAME=Laravel\nAPP_ENV=production\nAPP_KEY=base64:c2VjcmV0LWFwcC1rZXktdmFsdWUtMTIzNDU2Nzg5MDEy\nAPP_URL=https://{$p['hostnames'][0]}\n";
+        // Only a Laravel website starts with a .env (and its APP_KEY).
+        $this->env[$slug] = $p['type'] === 'laravel' ? "APP_NAME=Laravel\nAPP_ENV=production\nAPP_KEY=base64:c2VjcmV0LWFwcC1rZXktdmFsdWUtMTIzNDU2Nzg5MDEy\nAPP_URL=https://{$p['hostnames'][0]}\n" : '';
         $this->deployments[$slug] = [];
         $this->backups[$slug] ??= [];
 
@@ -222,6 +238,58 @@ final class SimulatedServer extends Agent
         }
 
         return ['application' => $record];
+    }
+
+    private function opAppUpdate(array $p): array
+    {
+        $app = $this->simApp($p['slug']);
+        if ((isset($p['document_root']) || isset($p['spa_fallback'])) && $app['type'] !== 'static') {
+            throw new AgentError('invalid_params', 'the public folder and the single-page fallback can be changed for static websites');
+        }
+        if (isset($p['memory_mb']) && $app['type'] !== 'nextjs') {
+            throw new AgentError('invalid_params', 'the memory limit (256, 512, 1024 or 2048 MB) is for Next.js websites');
+        }
+        foreach (['health_path', 'document_root', 'spa_fallback', 'repository'] as $key) {
+            if (array_key_exists($key, $p)) {
+                $app[$key] = $p[$key];
+            }
+        }
+        if (isset($p['memory_mb'])) {
+            $app['runtime']['memory_mb'] = $p['memory_mb'];
+            if ($app['runtime']['active_slot'] !== '' && ! ($app['suspended'] ?? false)) {
+                $app['runtime']['active_slot'] = $app['runtime']['active_slot'] === 'a' ? 'b' : 'a'; // restarted on the other slot
+            }
+        }
+        $this->apps[$p['slug']] = $app;
+
+        return ['application' => $app];
+    }
+
+    private function opAppRuntimeStatus(array $p): array
+    {
+        $app = $this->simApp($p['slug']);
+        $rt = $app['runtime'] ?? throw new AgentError('precondition_failed', 'this website has no Node.js runtime (it is not a Next.js website)');
+        $state = match (true) {
+            $app['suspended'] ?? false => 'suspended',
+            $rt['active_slot'] === '' => 'not_deployed',
+            default => 'running',
+        };
+        $slots = array_map(fn (string $s): array => ['slot' => $s, 'state' => $state === 'running' && $s === $rt['active_slot'] ? 'active' : 'inactive',
+            'pid' => $state === 'running' && $s === $rt['active_slot'] ? 4242 : 0, 'memory_bytes' => $state === 'running' && $s === $rt['active_slot'] ? 83886080 : 0,
+            'restarts' => 0, 'since' => '', 'port' => $rt['port'] + ($s === 'b' ? 1 : 0), 'enabled' => $state === 'running' && $s === $rt['active_slot']], ['a', 'b']);
+
+        return ['state' => $state, 'active_slot' => $rt['active_slot'], 'port' => $rt['port'], 'memory_mb' => $rt['memory_mb'], 'slots' => $slots];
+    }
+
+    private function opAppRuntimeRestart(array $p): array
+    {
+        if ($this->opAppRuntimeStatus($p)['state'] !== 'running') {
+            throw new AgentError('precondition_failed', 'the website has no running process to restart (deploy it first, or resume it)');
+        }
+        $slot = $this->apps[$p['slug']]['runtime']['active_slot'] === 'a' ? 'b' : 'a';
+        $this->apps[$p['slug']]['runtime']['active_slot'] = $slot;
+
+        return ['restarted' => true, 'active_slot' => $slot, 'detail' => "slot {$slot} healthy; traffic moved to slot {$slot}"];
     }
 
     private function opAppHostnamesSet(array $p): array
@@ -338,7 +406,9 @@ final class SimulatedServer extends Agent
     {
         $db = $this->simApp($p['slug'])['database'];
 
-        return ['exists' => $db !== null, 'database' => $db['name'] ?? null, 'user' => $db['user'] ?? null, 'tables' => $db !== null ? 12 : 0, 'size_bytes' => $db !== null ? 196608 : 0];
+        $name = 'co_'.str_replace('-', '_', $p['slug']); // the agent names the database before it exists
+
+        return ['exists' => $db !== null, 'database' => $db['name'] ?? $name, 'user' => $db['user'] ?? $name, 'tables' => $db !== null ? 12 : 0, 'size_bytes' => $db !== null ? 196608 : 0];
     }
 
     private function opAppEnvRead(array $p): array
@@ -449,7 +519,14 @@ final class SimulatedServer extends Agent
         $files = $this->simArea($p);
         $laravel = isset($files['artisan'], $files['public/index.php']) && str_contains($files['composer.json'] ?? '', 'laravel/framework');
 
-        return ['type' => $laravel ? 'laravel' : (isset($files['index.php']) ? 'php' : 'unknown'), 'document_root' => $laravel ? 'public' : '.', 'root' => '',
+        $type = match (true) {
+            $laravel => 'laravel',
+            isset($files['index.php']) => 'php',
+            isset($files['index.html']) => 'static',
+            default => 'unknown',
+        };
+
+        return ['type' => $type, 'document_root' => $laravel ? 'public' : '.', 'root' => '',
             'php' => '^8.2', 'framework' => $laravel ? '^12.0' : '', 'composer' => isset($files['composer.json']), 'package_json' => isset($files['package.json']),
             'env_example' => isset($files['.env.example']), 'database' => $laravel, 'exposed_secrets' => [], 'notes' => []];
     }
@@ -505,6 +582,10 @@ final class SimulatedServer extends Agent
         $this->deployments[$slug][] = $d;
         $this->apps[$slug]['current_release'] = $d['id'];
         $this->files[$slug]['live'] = $this->files[$slug]['source']; // the published release
+        if (isset($this->apps[$slug]['runtime'])) {
+            // A Next.js release starts on the slot that was not live, then takes the traffic.
+            $this->apps[$slug]['runtime']['active_slot'] = $this->apps[$slug]['runtime']['active_slot'] === 'a' ? 'b' : 'a';
+        }
 
         return ['deployment' => $d];
     }
@@ -546,6 +627,10 @@ final class SimulatedServer extends Agent
 
     private function opLogsRead(array $p): array
     {
+        if ($p['source'] === 'runtime') {
+            return ['lines' => ['Oct 09 10:00:21 cloudops-shop-web-a[4242]:  ✓ Ready in 412ms', 'Oct 09 10:05:02 cloudops-shop-web-a[4242]: GET /api/health 200'], 'truncated' => false];
+        }
+
         return ['lines' => ['[2026-10-09 10:00:21] production.INFO: Shop started', '[2026-10-09 10:05:02] production.INFO: Order 1001 paid'], 'truncated' => false];
     }
 

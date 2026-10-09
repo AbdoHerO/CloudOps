@@ -69,6 +69,8 @@ const SAMPLES = [
     'backup.kept.delete' => ['slug' => 'oldshop', 'backup_id' => '20261008T120000Z', 'confirm' => 'oldshop'],
     'app.suspend' => ['slug' => 'shop', 'confirm' => 'shop'],
     'app.resume' => ['slug' => 'shop'],
+    'app.runtime.status' => ['slug' => 'store'],
+    'app.runtime.restart' => ['slug' => 'store'],
     'tls.zone.remove' => ['zone' => 'myshop.com', 'confirm' => 'myshop.com'],
     'dns.zone.connect' => ['zone' => 'myshop.com', 'token' => 'Zt0kenForMyshopOnly_abcdefghijkl'],
     'dns.zone.disconnect' => ['zone' => 'myshop.com'],
@@ -94,6 +96,19 @@ it('accepts an upload website without a repository and a Git website only with o
         ->and(Contracts::params('app.create', $base))->toBeFalse()
         ->and(Contracts::params('app.create', $base + ['source' => 'upload'] + $repo))->toBeFalse()
         ->and(Contracts::params('app.create', $base + ['source' => 'ftp']))->toBeFalse();
+});
+
+it('accepts the options of each website type', function () {
+    $base = ['slug' => 'site', 'php_version' => '8.3', 'hostnames' => ['site.example.com'], 'repository' => ['url' => 'https://github.com/example/site.git', 'branch' => 'main']];
+    expect(Contracts::params('app.create', $base + ['type' => 'static', 'document_root' => 'dist', 'spa_fallback' => true]))->toBeTrue()
+        ->and(Contracts::params('app.create', $base + ['type' => 'static', 'document_root' => 'out']))->toBeTrue()
+        ->and(Contracts::params('app.create', $base + ['type' => 'nextjs', 'memory_mb' => 1024]))->toBeTrue()
+        ->and(Contracts::params('app.create', $base + ['type' => 'nextjs', 'memory_mb' => 300]))->toBeFalse()
+        ->and(Contracts::params('app.create', $base + ['type' => 'static', 'document_root' => '../etc']))->toBeFalse()
+        ->and(Contracts::params('app.create', $base + ['type' => 'django']))->toBeFalse()
+        ->and(Contracts::params('app.update', ['slug' => 'site', 'document_root' => 'build', 'spa_fallback' => false]))->toBeTrue()
+        ->and(Contracts::params('app.update', ['slug' => 'site', 'memory_mb' => 2048]))->toBeTrue()
+        ->and(Contracts::params('logs.read', ['slug' => 'site', 'source' => 'runtime', 'lines' => 100]))->toBeTrue();
 });
 
 it('has a sample for every implemented operation', function () {

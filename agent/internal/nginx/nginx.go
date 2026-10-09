@@ -444,6 +444,12 @@ type SiteParams struct {
 	Certs map[string]SiteCert
 	// Suspended: every hostname answers 503 with SuspendedPage (HTTPS kept); nothing reaches PHP.
 	Suspended bool
+	// SPAFallback (static websites): a path without a file extension that matches no file serves
+	// index.html (client-side routing); a missing file still answers 404.
+	SPAFallback bool
+	// Proxy (Next.js websites): the address of the active runtime slot, 127.0.0.1:<port>; empty
+	// before the first deployment (the placeholder page is served).
+	Proxy string
 	// LogDir and CertDir override LogDir and certs.Dir (tests only).
 	LogDir  string
 	CertDir string
@@ -588,6 +594,7 @@ var (
 	hostnameRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 	pathRe     = regexp.MustCompile(`^/[a-z0-9/._-]+$`)
 	versionRe  = regexp.MustCompile(`^[0-9]\.[0-9]$`)
+	proxyRe    = regexp.MustCompile(`^127\.0\.0\.1:[1-9][0-9]{3,4}$`)
 	certNameRe = regexp.MustCompile(`^(zone|host)-([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 )
 
@@ -607,6 +614,81 @@ var siteTemplate = template.Must(template.New("site").Funcs(template.FuncMap{"jo
     }
     location / {
         return 503;
+    }
+{{else if eq .Type "static"}}
+    # A static website: files only; nothing reaches PHP.
+    root {{.Root}};
+    index index.html;
+    charset utf-8;
+    server_tokens off;
+    disable_symlinks if_not_owner;
+
+    access_log {{.LogDir}}/{{.Slug}}-access.log;
+    error_log {{.LogDir}}/{{.Slug}}-error.log;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+    location ~ \.php$ {
+        return 404;
+    }
+{{- if .SPAFallback}}
+    # Single-page application: a path that is not a file serves index.html; a missing file
+    # (a path with an extension) still answers 404.
+    location ~ \.[A-Za-z0-9]+$ {
+        try_files $uri =404;
+    }
+    location / {
+        try_files $uri $uri/index.html /index.html;
+    }
+{{- else}}
+    # /about serves about.html, else about/index.html (static exports with or without trailing
+    # slashes; a Next.js export also writes an about/ folder of route data next to about.html). A
+    # folder without index.html answers 404, never a listing or 403.
+    location / {
+        try_files $uri $uri.html $uri/index.html =404;
+    }
+    error_page 404 /404.html;
+{{- end}}
+{{else if and (eq .Type "nextjs") .Proxy}}
+    # A Next.js website: its own Node.js process, as the website user, on 127.0.0.1.
+    charset utf-8;
+    client_max_body_size 16m;
+    server_tokens off;
+
+    access_log {{.LogDir}}/{{.Slug}}-access.log;
+    error_log {{.LogDir}}/{{.Slug}}-error.log;
+
+    add_header X-Content-Type-Options "nosniff" always;
+
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+    location / {
+        proxy_pass http://{{.Proxy}};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+{{else if eq .Type "nextjs"}}
+    # A Next.js website before its first deployment: the placeholder page.
+    root {{.Root}};
+    index index.html;
+    server_tokens off;
+    access_log {{.LogDir}}/{{.Slug}}-access.log;
+    error_log {{.LogDir}}/{{.Slug}}-error.log;
+    location / {
+        try_files $uri $uri/ /index.html;
     }
 {{else}}
     root {{.Root}};
@@ -703,8 +785,14 @@ server {
 // RenderSite renders the HTTP site of an application.
 func RenderSite(p SiteParams) ([]byte, error) {
 	if !slugRe.MatchString(p.Slug) || !pathRe.MatchString(p.AppDir) || !pathRe.MatchString(p.Socket) ||
-		!versionRe.MatchString(p.PHPVersion) || (p.Type != "laravel" && p.Type != "php") || len(p.Hostnames) == 0 {
+		!versionRe.MatchString(p.PHPVersion) || !slices.Contains([]string{"laravel", "php", "static", "nextjs"}, p.Type) || len(p.Hostnames) == 0 {
 		return nil, errors.New("nginx: invalid site parameters")
+	}
+	if p.Proxy != "" && (p.Type != "nextjs" || !proxyRe.MatchString(p.Proxy)) {
+		return nil, errors.New("nginx: invalid proxy address")
+	}
+	if (p.Type == "laravel" || p.Type == "php") && p.DocumentRoot != "public" && p.DocumentRoot != "." {
+		return nil, errors.New("nginx: invalid document root")
 	}
 	for _, h := range p.Hostnames {
 		if !hostnameRe.MatchString(h) {
@@ -713,11 +801,14 @@ func RenderSite(p SiteParams) ([]byte, error) {
 	}
 	root := p.AppDir + "/current"
 	switch p.DocumentRoot {
-	case "public":
-		root += "/public"
+	case "public", "dist", "out", "build":
+		root += "/" + p.DocumentRoot
 	case ".":
 	default:
 		return nil, errors.New("nginx: invalid document root")
+	}
+	if p.Type == "nextjs" {
+		root = p.AppDir + "/current" // the placeholder page, until the runtime serves
 	}
 	logDir, certDir := or(p.LogDir, LogDir), or(p.CertDir, CertDir)
 	type tlsServer struct {

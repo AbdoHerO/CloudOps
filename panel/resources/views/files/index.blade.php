@@ -5,6 +5,10 @@
 
 @php
     [$areaLabel, , $areaHelp] = \App\Files\Areas::ALL[$area];
+    if ($area === 'live' && $application->isNextJs()) {
+        // A Next.js website runs what it built: a changed source file needs a new deployment.
+        $areaHelp = 'The running version, as built. Changing a file here has no effect until a restart, and source files need a new deployment (the build). Edit the repository and deploy instead.';
+    }
     $readOnly = $area === 'logs';
     $entries = $listing['entries'] ?? [];
     $exists = $listing === null || ($listing['exists'] ?? true);

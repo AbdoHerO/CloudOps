@@ -75,7 +75,11 @@
                         <label class="label" for="type">Run as</label>
                         <select class="select" id="type" name="type">
                             @if ($laravel)<option value="laravel" @selected(old('type', 'laravel') === 'laravel')>Laravel</option>@endif
-                            <option value="php" @selected(old('type', $laravel ? 'laravel' : 'php') === 'php')>{{ $found['type'] === 'static' ? 'Static website (HTML)' : 'PHP' }}</option>
+                            @if ($found['type'] === 'static')
+                                <option value="static" @selected(old('type', 'static') === 'static')>Static website (HTML, no PHP)</option>
+                            @else
+                                <option value="php" @selected(old('type', $laravel ? 'laravel' : 'php') === 'php')>PHP</option>
+                            @endif
                         </select>
                     </div>
                     <div class="field">

@@ -9,7 +9,7 @@
         'website' => ['Website', ['name', 'slug', 'type', 'php_version', 'account']],
         'source' => ['Source code', ['repository_url', 'branch']],
         'domain' => ['Domain', ['primary_domain', 'additional_domains']],
-        'options' => ['Options', ['database', 'migrate_on_deploy', 'workers', 'scheduler', 'document_root', 'health_path', 'environment']],
+        'options' => ['Options', ['database', 'migrate_on_deploy', 'workers', 'scheduler', 'document_root', 'spa_fallback', 'memory_mb', 'health_path', 'environment']],
         'review' => ['Review', []],
     ];
     $start = 0;
@@ -67,12 +67,23 @@
                         <span class="choice-icon"><x-icon name="file-code" :size="18" /></span>
                         <span><strong>Plain PHP</strong><span class="choice-text">Any PHP website: files served as they are, Composer if present.</span></span>
                     </label>
+                    <label class="choice">
+                        <input type="radio" name="type" value="static" @checked(old('type') === 'static') data-summary-source data-summary-label="Static site">
+                        <span class="choice-icon"><x-icon name="app-window" :size="18" /></span>
+                        <span><strong>Static site</strong><span class="choice-text">HTML, or a React, Vue, Vite or Next.js static export built from Git. No server code.</span></span>
+                    </label>
+                    <label class="choice">
+                        <input type="radio" name="type" value="nextjs" @checked(old('type') === 'nextjs') data-summary-source data-summary-label="Next.js">
+                        <span class="choice-icon"><x-icon name="hexagon" :size="18" /></span>
+                        <span><strong>Next.js</strong><span class="choice-text">Server rendering, API routes, middleware and images: its own Node.js process.</span></span>
+                    </label>
                 </div>
             </fieldset>
-            <div class="field max-w-[200px]">
+            <div class="field max-w-[200px]" data-show-for-type="laravel php">
                 <label class="label" for="php_version">PHP version</label>
                 <select class="select" id="php_version" name="php_version"><option value="8.3">PHP 8.3</option></select>
             </div>
+            <p class="flex gap-2 text-[13px] soft" data-show-for-type="nextjs"><x-icon name="info" :size="15" class="mt-0.5 flex-none" /> The server's Node.js runs <span class="mono">npm ci</span> and <span class="mono">next build</span>, then <span class="mono">next start</span> as the website's own user. The repository needs a <span class="mono">package-lock.json</span>.</p>
         </div>
         @include('applications._wizard-foot', ['first' => true])
     </section>
@@ -138,7 +149,34 @@
     <section class="card section" data-wizard-step>
         <div class="card-head"><div><h2>Options</h2><p class="mt-1 text-[13px] soft">The defaults suit most websites. Everything can be changed later.</p></div></div>
         <div class="card-pad grid gap-5">
-            <label class="check"><input type="checkbox" name="database" value="1" @checked(old('database', old('_token') === null)) data-summary-source data-summary-label="Yes"> <span><strong class="font-medium">Create a MySQL database</strong><br><span class="text-[13px] soft">Its own user and password, written into the website's settings automatically.</span></span></label>
+            <div data-show-for-type="laravel php nextjs">
+                <label class="check"><input type="checkbox" name="database" value="1" @checked(old('database', old('_token') === null)) data-summary-source data-summary-label="Yes"> <span><strong class="font-medium">Create a MySQL database</strong><br><span class="text-[13px] soft">Its own user and password, written into the website's settings (<span class="mono">.env</span>) automatically.</span></span></label>
+            </div>
+            <div class="grid gap-4 rounded-xl border border-line p-4" data-show-for-type="static">
+                <div class="field max-w-sm">
+                    <label class="label" for="static_root">Folder to publish</label>
+                    <select class="select" id="static_root" name="document_root" data-summary-source>
+                        <option value="." @selected(old('document_root', '.') === '.')>The repository root (plain HTML)</option>
+                        <option value="dist" @selected(old('document_root') === 'dist')>dist/ (Vite, Vue, React with Vite)</option>
+                        <option value="build" @selected(old('document_root') === 'build')>build/ (Create React App)</option>
+                        <option value="out" @selected(old('document_root') === 'out')>out/ (Next.js static export)</option>
+                        <option value="public" @selected(old('document_root') === 'public')>public/</option>
+                    </select>
+                    <span class="help">With a <span class="mono">build</span> script in <span class="mono">package.json</span>, each deployment runs <span class="mono">npm ci</span> and <span class="mono">npm run build</span> (a <span class="mono">package-lock.json</span> is required), then publishes this folder.</span>
+                </div>
+                <label class="check"><input type="checkbox" name="spa_fallback" value="1" @checked(old('spa_fallback')) data-summary-source data-summary-label="On"> <span><strong class="font-medium">Single-page app</strong><br><span class="text-[13px] soft">Addresses that are not files open <span class="mono">index.html</span>, so React Router or Vue Router pages work on reload and from links. Leave off for a multi-page site (missing pages answer 404).</span></span></label>
+            </div>
+            <div class="grid gap-4 rounded-xl border border-line p-4" data-show-for-type="nextjs">
+                <div class="field max-w-xs">
+                    <label class="label" for="memory_mb">Memory limit</label>
+                    <select class="select" id="memory_mb" name="memory_mb" data-summary-source>
+                        @foreach ([256, 512, 1024, 2048] as $mb)
+                            <option value="{{ $mb }}" @selected((int) old('memory_mb', 512) === $mb)>{{ $mb >= 1024 ? ($mb / 1024).' GB' : $mb.' MB' }}</option>
+                        @endforeach
+                    </select>
+                    <span class="help">The most memory the website's Node.js process may use; it restarts by itself if it ever crashes. Changeable later without downtime.</span>
+                </div>
+            </div>
             <div class="grid gap-4 rounded-xl border border-line p-4" data-show-for-type="laravel">
                 <div class="flex flex-wrap items-center gap-4">
                     <div class="field">
@@ -158,7 +196,7 @@
                 <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-3 font-medium">Advanced settings <x-icon name="chevron-down" :size="15" class="muted" /></summary>
                 <div class="grid gap-4 border-t border-line p-4">
                     <div class="form-grid">
-                        <div class="field">
+                        <div class="field" data-show-for-type="laravel php">
                             <label class="label" for="document_root">Public folder</label>
                             <select class="select" id="document_root" name="document_root">
                                 <option value="" @selected(old('document_root', '') === '')>Automatic (public/ for Laravel)</option>
@@ -168,13 +206,16 @@
                         </div>
                         <div class="field">
                             <label class="label" for="health_path">Health check page</label>
-                            <input class="input mono" id="health_path" name="health_path" value="{{ old('health_path') }}" maxlength="200" placeholder="/up for Laravel, / for PHP">
+                            <input class="input mono" id="health_path" name="health_path" value="{{ old('health_path') }}" maxlength="200" placeholder="/up for Laravel, / otherwise">
+                            <span class="help">Must answer before a new version takes the traffic.</span>
                         </div>
                     </div>
                     <div class="field">
                         <label class="label" for="environment">Extra settings (.env)</label>
                         <textarea class="textarea code min-h-[120px]" id="environment" name="environment" spellcheck="false" autocomplete="off" placeholder="MAIL_MAILER=smtp&#10;MAIL_HOST=smtp.example.com">{{ old('environment') }}</textarea>
-                        <span class="help">One <span class="mono">NAME=value</span> per line. CloudOps already sets the essentials (production mode, debug off, the website address and a secure application key).</span>
+                        <span class="help" data-show-for-type="laravel php">One <span class="mono">NAME=value</span> per line. CloudOps already sets the essentials (production mode, debug off, the website address and a secure application key).</span>
+                        <span class="help" data-show-for-type="nextjs">One <span class="mono">NAME=value</span> per line, read by <span class="mono">next build</span> and the running server. <span class="mono">NEXT_PUBLIC_</span> values are built into the pages visitors download: never put a secret there.</span>
+                        <span class="help" data-show-for-type="static">One <span class="mono">NAME=value</span> per line, read by the build only (for example <span class="mono">VITE_API_URL</span>). Whatever the build uses ends up in the published files: never put a secret here.</span>
                     </div>
                 </div>
             </details>
@@ -191,11 +232,14 @@
             <dt>Repository</dt><dd><span class="mono" data-summary="repository_url">—</span> <span class="muted">·</span> <span class="mono" data-summary="branch">—</span></dd>
             <dt>Main domain</dt><dd data-summary="primary_domain">—</dd>
             <dt>Other domains</dt><dd data-summary="additional_domains" data-summary-empty="None">—</dd>
-            <dt>Database</dt><dd data-summary="database" data-summary-empty="No">—</dd>
+            <dt data-show-for-type="laravel php nextjs">Database</dt><dd data-show-for-type="laravel php nextjs" data-summary="database" data-summary-empty="No">—</dd>
+            <dt data-show-for-type="static">Folder to publish</dt><dd data-show-for-type="static" data-summary="document_root">—</dd>
+            <dt data-show-for-type="static">Single-page app</dt><dd data-show-for-type="static" data-summary="spa_fallback" data-summary-empty="Off">—</dd>
+            <dt data-show-for-type="nextjs">Memory limit</dt><dd data-show-for-type="nextjs" data-summary="memory_mb">—</dd>
             <dt data-show-for-type="laravel">Workers</dt><dd data-show-for-type="laravel"><span data-summary="workers">0</span> <span class="muted">·</span> scheduler <span data-summary="scheduler" data-summary-empty="off">—</span></dd>
         </dl>
         <div class="card-pad pt-0">
-            <x-alert tone="info">Creating takes a few seconds: CloudOps creates the website's own Linux user, folders, PHP pool, web server site and HTTPS certificate, without touching the other websites.</x-alert>
+            <x-alert tone="info">Creating takes a few seconds: CloudOps creates the website's own Linux user, folders, web server site and HTTPS certificate (and its PHP pool, or for Next.js its process), without touching the other websites.</x-alert>
         </div>
         <div class="card-foot">
             <button type="button" class="btn btn-ghost wizard-only" data-wizard-back><x-icon name="arrow-left" :size="16" /> Back</button>

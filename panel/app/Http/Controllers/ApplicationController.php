@@ -58,15 +58,20 @@ final class ApplicationController
 
     public function store(Request $request, Provisioner $provisioner): RedirectResponse
     {
-        /** @var array{name?: ?string, slug: string, type: string, php_version: string, primary_domain: string, additional_domains?: ?string, document_root?: ?string, health_path?: ?string, repository_url: string, branch: string, database?: ?string, migrate_on_deploy?: ?string, workers?: ?string, scheduler?: ?string, environment?: ?string} $data */
+        /** @var array{name?: ?string, slug: string, type: string, php_version?: ?string, primary_domain: string, additional_domains?: ?string, document_root?: ?string, health_path?: ?string, repository_url: string, branch: string, database?: ?string, migrate_on_deploy?: ?string, workers?: ?string, scheduler?: ?string, environment?: ?string, memory_mb?: ?string} $data */
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:80'],
             'slug' => ['required', 'string', 'regex:/^[a-z][a-z0-9-]{1,24}[a-z0-9]$/', 'not_in:create,import'],
-            'type' => ['required', 'in:laravel,php'],
-            'php_version' => ['required', 'in:8.3'],
+            'type' => ['required', 'in:'.implode(',', array_keys(Application::TYPES))],
+            // A static or Next.js website runs no PHP; the agent's record still names the version.
+            'php_version' => ['nullable', 'required_if:type,laravel,php', 'in:8.3'],
             'primary_domain' => ['required', 'string', 'max:253', 'regex:'.self::HOSTNAME],
             'additional_domains' => ['nullable', 'string', 'max:2300'],
-            'document_root' => ['nullable', 'in:public,.'],
+            // PHP websites: public/ or the root; a static website: also a build output folder (a
+            // Next.js website has none: what the wizard sends is not used).
+            'document_root' => ['nullable', in_array($request->input('type'), ['static', 'nextjs'], true) ? 'in:'.implode(',', SettingsController::STATIC_ROOTS) : 'in:public,.'],
+            'spa_fallback' => ['nullable', 'boolean'],
+            'memory_mb' => ['nullable', 'integer', 'in:'.implode(',', SettingsController::MEMORY_CHOICES)],
             'health_path' => ['nullable', 'string', 'max:200', 'regex:'.self::HEALTH_PATH, 'not_regex:/\.\./'],
             'repository_url' => ['required', 'string', 'max:300', 'regex:'.self::GIT_URL, 'not_regex:/\.\./'],
             'branch' => ['required', 'string', 'max:100', 'regex:'.self::BRANCH, 'not_regex:/\.\./'],
@@ -104,15 +109,19 @@ final class ApplicationController
         }
         $laravel = $data['type'] === 'laravel';
         try {
-            $created = $provisioner->create($data['slug'], $data['type'], $data['php_version'], $hostnames, $data['repository_url'], $data['branch'], [
+            $created = $provisioner->create($data['slug'], $data['type'], $data['php_version'] ?? '8.3', $hostnames, $data['repository_url'], $data['branch'], [
                 'name' => $data['name'] ?? null,
-                'document_root' => $data['document_root'] ?? null,
+                // A Next.js website is served by its process: no public folder to choose.
+                'document_root' => $data['type'] === 'nextjs' ? null : ($data['document_root'] ?? null),
                 'health_path' => $data['health_path'] ?? null,
-                'migrate_on_deploy' => $request->boolean('migrate_on_deploy'),
-                'database' => $request->boolean('database'),
+                'migrate_on_deploy' => $laravel && $request->boolean('migrate_on_deploy'),
+                // A static website runs no code on the server: it has no database.
+                'database' => $data['type'] !== 'static' && $request->boolean('database'),
                 'environment' => $vars,
                 'workers' => $laravel ? (int) ($data['workers'] ?? 0) : 0,
                 'scheduler' => $laravel && $request->boolean('scheduler'),
+                'spa_fallback' => $data['type'] === 'static' && $request->boolean('spa_fallback'),
+                'memory_mb' => $data['type'] === 'nextjs' && ($data['memory_mb'] ?? null) !== null ? (int) $data['memory_mb'] : null,
                 'account' => $account->id,
                 'adopt_backups' => Access::user()->is_admin && $request->boolean('adopt_backups'),
             ]);
@@ -135,11 +144,13 @@ final class ApplicationController
         $releases = null;
         $deployKey = null;
         $record = null;
+        $runtime = null;
         $agentError = null;
         try {
             $record = $agent->application($application->slug);
             $releases = $agent->deployments($application->slug, 5);
             $deployKey = $agent->deployKey($application->slug);
+            $runtime = $application->isNextJs() ? $agent->runtimeStatus($application->slug) : null;
         } catch (AgentError $e) {
             $agentError = "{$e->errorCode}: {$e->getMessage()}";
         } catch (AgentException $e) {
@@ -158,6 +169,7 @@ final class ApplicationController
             'application' => $application,
             'tab' => 'overview',
             'record' => $record,
+            'runtime' => $runtime,
             'currentRelease' => $current ?? $application->current_release,
             'previousRelease' => $previous,
             'deployKey' => $deployKey,

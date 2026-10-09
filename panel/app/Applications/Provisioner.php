@@ -35,7 +35,9 @@ final class Provisioner
      *                                   $options['adopt_backups'] gives this website the backups kept from an earlier website of the
      *                                   same name (administrators only, decided by the caller); without it such backups, on the
      *                                   server or in R2, refuse the name: they would appear as this website's.
-     * @param  array{name?: ?string, document_root?: ?string, health_path?: ?string, migrate_on_deploy?: bool, database?: bool, environment?: array<string, string>, workers?: int, scheduler?: bool, source?: string, account?: ?int, adopt_backups?: bool}  $options
+     *                                   $options['spa_fallback'] (static websites) and $options['memory_mb'] (Next.js websites)
+     *                                   are passed to the agent as they are.
+     * @param  array{name?: ?string, document_root?: ?string, health_path?: ?string, migrate_on_deploy?: bool, database?: bool, environment?: array<string, string>, workers?: int, scheduler?: bool, source?: string, account?: ?int, adopt_backups?: bool, spa_fallback?: bool, memory_mb?: ?int}  $options
      * @return array{application: Application, linux_user: string, deploy_key: array{public_key: string, fingerprint: string}, warnings: list<string>}
      *
      * @throws AgentException
@@ -49,6 +51,12 @@ final class Provisioner
             if (($options[$key] ?? null) !== null && $options[$key] !== '') {
                 $params[$key] = $options[$key];
             }
+        }
+        if ($type === 'static' && ($options['spa_fallback'] ?? false)) {
+            $params['spa_fallback'] = true;
+        }
+        if ($type === 'nextjs' && ($options['memory_mb'] ?? null) !== null) {
+            $params['memory_mb'] = $options['memory_mb'];
         }
         $adopt = (bool) ($options['adopt_backups'] ?? false);
         if ($adopt) {

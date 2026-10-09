@@ -62,8 +62,18 @@ final class EnvironmentController
         $changed = self::changedKeys($current['content'], $content);
         Activity::log('env.file', $changed === '' ? 'Saved the settings file (no change)' : "Saved the settings file: {$changed}", $application);
 
-        return redirect()->route('environment.edit', $application)->with('status', 'Environment saved'
-            .($written['refreshed'] ? '; the live release\'s configuration cache was rebuilt.' : '; it applies from the next deployment.'));
+        return redirect()->route('environment.edit', $application)->with('status', 'Environment saved'.self::applied($application, $written['refreshed']));
+    }
+
+    /** When the saved values take effect, as the end of the confirmation. */
+    private static function applied(Application $application, bool $refreshed): string
+    {
+        return match (true) {
+            $refreshed && $application->isNextJs() => '. The website restarted on the new values without downtime (a NEXT_PUBLIC_ value needs a new deployment).',
+            $refreshed => '. The website uses it now.',
+            $application->isStatic() => '. The next deployment builds with it.',
+            default => '. It applies from the next deployment.',
+        };
     }
 
     /**
@@ -144,7 +154,6 @@ final class EnvironmentController
         }
         Activity::log($log[0], $log[1], $application);
 
-        return redirect()->route('environment.edit', $application)->with('status', $done
-            .($written['refreshed'] ? '. The website uses it now.' : '. It applies from the next deployment.'));
+        return redirect()->route('environment.edit', $application)->with('status', $done.self::applied($application, $written['refreshed']));
     }
 }

@@ -18,16 +18,27 @@ use Illuminate\Http\Request;
 final class LogController
 {
     public const SOURCES = [
-        'laravel' => 'Laravel', 'php-error' => 'PHP errors', 'nginx-access' => 'Nginx access',
+        'runtime' => 'Node.js', 'laravel' => 'Laravel', 'php-error' => 'PHP errors', 'nginx-access' => 'Nginx access',
         'nginx-error' => 'Nginx errors', 'php-slow' => 'PHP slow requests', 'worker' => 'Queue workers',
+    ];
+
+    /** The log sources each website type has; the first one opens by default. */
+    public const BY_TYPE = [
+        'laravel' => ['laravel', 'php-error', 'nginx-access', 'nginx-error', 'php-slow', 'worker'],
+        'php' => ['nginx-access', 'php-error', 'nginx-error', 'php-slow'],
+        'static' => ['nginx-access', 'nginx-error'],
+        'nextjs' => ['runtime', 'nginx-access', 'nginx-error'],
     ];
 
     public function show(Request $request, Application $application, Agent $agent): View
     {
-        $default = $application->type === 'laravel' ? 'laravel' : 'nginx-access';
-        $source = (string) $request->query('source', $default);
-        if (! array_key_exists($source, self::SOURCES)) {
-            $source = $default;
+        $sources = [];
+        foreach (self::BY_TYPE[$application->type] ?? self::BY_TYPE['php'] as $key) {
+            $sources[$key] = self::SOURCES[$key];
+        }
+        $source = (string) $request->query('source', (string) array_key_first($sources));
+        if (! array_key_exists($source, $sources)) {
+            $source = (string) array_key_first($sources);
         }
         $log = null;
         $agentError = null;
@@ -41,7 +52,7 @@ final class LogController
 
         return view('applications.logs', [
             'application' => $application, 'tab' => 'logs', 'source' => $source,
-            'sources' => $application->type === 'laravel' ? self::SOURCES : array_diff_key(self::SOURCES, ['laravel' => 1, 'worker' => 1]),
+            'sources' => $sources,
             'log' => $log, 'agentError' => $agentError,
         ]);
     }

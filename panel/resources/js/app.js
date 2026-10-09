@@ -145,19 +145,24 @@ $$('[data-wizard]').forEach((form) => {
 
     // The review lists what was entered; parts for one website type follow the chosen type.
     function refresh() {
+        // data-show-for-type="static nextjs": shown for these types only. The fields of a hidden
+        // part are disabled too, so a field another type also has (the public folder) is sent once.
+        const type = $('[name="type"]:checked', form)?.value;
+        $$('[data-show-for-type]', form).forEach((el) => {
+            el.hidden = type !== undefined && !el.dataset.showForType.split(' ').includes(type);
+            $$('input, select, textarea', el).forEach((f) => {
+                f.disabled = el.hidden;
+            });
+        });
         $$('[data-summary]', form).forEach((out) => {
             const name = out.dataset.summary;
             const fields = $$(`[name="${name}"]`, form);
             let text = '';
             for (const f of fields) {
-                if ((f.type === 'radio' || f.type === 'checkbox') && !f.checked) continue;
+                if (f.disabled || ((f.type === 'radio' || f.type === 'checkbox') && !f.checked)) continue;
                 text = f.dataset.summaryLabel || (f.tagName === 'SELECT' ? f.selectedOptions[0]?.textContent : f.value) || '';
             }
             out.textContent = text.trim() || out.dataset.summaryEmpty || '—';
-        });
-        const type = $('[name="type"]:checked', form)?.value;
-        $$('[data-show-for-type]', form).forEach((el) => {
-            el.hidden = type !== undefined && el.dataset.showForType !== type;
         });
         $$('[data-fill-preview]', form).forEach((el) => {
             el.textContent = $('#slug', form)?.value || 'my-site';

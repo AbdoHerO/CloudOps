@@ -5,6 +5,7 @@ import (
 
 	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/node"
 	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
 )
 
@@ -69,6 +70,13 @@ func (d *Deps) appSuspend(ctx context.Context, call Call) (any, *protocol.Error)
 		return nil, fail(protocol.CodeOperationFailed, "nginx refused the suspended site; the website still runs as before")
 	}
 	workersStopped, schedulerStopped := true, true
+	if a.Type == apps.TypeNextJS {
+		for _, s := range node.Slots {
+			if err := d.Node.Stop(ctx, a.Slug, s); err != nil && a.Runtime != nil && a.Runtime.ActiveSlot == s {
+				workersStopped = false
+			}
+		}
+	}
 	if a.Workers.Count > 0 {
 		if _, err := d.Workers.Apply(ctx, d.workerApp(a), 0, []string{"default"}); err != nil {
 			workersStopped = false
@@ -105,6 +113,14 @@ func (d *Deps) appResume(ctx context.Context, call Call) (any, *protocol.Error) 
 	}
 	next := a
 	next.Suspended = false
+	if running(next) {
+		// The process first, healthy, then the traffic: a failure leaves the website suspended.
+		if _, err := d.Node.Start(ctx, d.nodeApp(next), next.Runtime.ActiveSlot, d.startTimeout()); err != nil {
+			_ = d.Node.Stop(context.WithoutCancel(ctx), a.Slug, next.Runtime.ActiveSlot)
+			return nil, fail(protocol.CodeOperationFailed, "the Next.js process did not start healthy, so the website stays suspended: "+err.Error())
+		}
+		_ = d.Node.Enable(ctx, a.Slug, next.Runtime.ActiveSlot)
+	}
 	site, err := nginx.RenderSite(d.siteParams(next))
 	if err != nil {
 		return nil, fail(protocol.CodeOperationFailed, "the site could not be rendered")

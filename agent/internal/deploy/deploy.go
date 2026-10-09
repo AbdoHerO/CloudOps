@@ -110,6 +110,8 @@ type Engine struct {
 	// FilesHelper is the files helper (files.HelperBinary; tests replace it). An upload
 	// website's release is published from its source folder through it.
 	FilesHelper string
+	// Runtime switches a Next.js website's process slots (nil: Next.js websites cannot deploy).
+	Runtime Runtime
 
 	mu     sync.Mutex
 	active map[string]bool
@@ -284,6 +286,14 @@ func (r *run) skip(name, why string) {
 
 func (r *run) execute(ctx context.Context, opts Options) {
 	defer r.finish()
+	switch r.app.Type {
+	case apps.TypeNextJS:
+		r.executeNext(ctx)
+		return
+	case apps.TypeStatic:
+		r.executeStatic(ctx, opts)
+		return
+	}
 	laravel := r.app.Type == "laravel"
 	php := PHPPrefix + r.app.PHPVersion
 
@@ -541,13 +551,26 @@ func (r *run) permissions(ctx context.Context) (string, error) {
 }
 
 func (r *run) linkShared() (string, error) {
-	if err := r.e.FS.RemoveAll(r.release + "/storage"); err != nil {
-		return "", err
+	node := r.app.Type == apps.TypeNextJS || r.app.Type == apps.TypeStatic
+	if !node {
+		if err := r.e.FS.RemoveAll(r.release + "/storage"); err != nil {
+			return "", err
+		}
+		if err := r.e.FS.SymlinkAtomic("../../shared/storage", r.release+"/storage", int(r.cred.UID), r.gid); err != nil {
+			return "", err
+		}
 	}
-	if err := r.e.FS.SymlinkAtomic("../../shared/storage", r.release+"/storage", int(r.cred.UID), r.gid); err != nil {
-		return "", err
+	if node {
+		// Next.js reads .env at build and at start, a static build (Vite, a Next.js export) at
+		// build only: the shared one, managed in the panel. Nginx never serves dot files.
+		shared := r.appDir + "/shared/.env"
+		if _, err := os.Lstat(shared); errors.Is(err, os.ErrNotExist) {
+			if err := r.e.FS.WriteFileAtomic(shared, []byte("# Environment variables of this website (its Environment page).\n"), 0o600, int(r.cred.UID), r.gid); err != nil {
+				return "", err
+			}
+		}
 	}
-	if r.app.Type == "laravel" {
+	if r.app.Type == "laravel" || node {
 		if err := r.e.FS.Remove(r.release + "/.env"); err != nil {
 			return "", err
 		}
@@ -555,7 +578,15 @@ func (r *run) linkShared() (string, error) {
 			return "", err
 		}
 	}
-	return "storage and .env linked to shared/", nil
+	switch {
+	case r.app.Type == apps.TypeStatic:
+		return ".env linked to shared/ (read by the build only)", nil
+	case node:
+		return ".env linked to shared/", nil
+	case r.app.Type == "laravel":
+		return "storage and .env linked to shared/", nil
+	}
+	return "storage linked to shared/", nil
 }
 
 // NewAppKey is a Laravel APP_KEY: 32 random bytes, base64, as key:generate makes it.
@@ -851,6 +882,10 @@ func (e *Engine) Revert(ctx context.Context, slug, target string) (Record, error
 	defer r.finish()
 	if app.Repository != nil && !app.Uploaded() {
 		r.rec.Ref = app.Repository.Branch
+	}
+	if app.Type == apps.TypeNextJS {
+		r.revertNextTo(ctx, app, target, current)
+		return r.rec, nil
 	}
 	r.rec.Release = &target
 	ok := r.step("switch", func() (string, error) {

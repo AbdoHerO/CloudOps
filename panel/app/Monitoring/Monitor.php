@@ -13,7 +13,8 @@ use Illuminate\Support\Facades\Http;
 
 /**
  * Application health: the health path through Nginx (with the application's Host header, on
- * 127.0.0.1 until Phase 8 gives the hostnames HTTPS) and the state of its queue workers.
+ * 127.0.0.1 until Phase 8 gives the hostnames HTTPS), the state of its queue workers and, for a
+ * Next.js website, of its Node.js process.
  */
 final class Monitor
 {
@@ -52,6 +53,18 @@ final class Monitor
         } catch (AgentException) {
             $detail ??= 'worker state unknown (agent unreachable)';
         }
+        $processOk = true;
+        if ($app->isNextJs()) {
+            try {
+                $state = $this->agent->runtimeStatus($app->slug)['state'];
+                $processOk = $state === 'running';
+                if (! $processOk) {
+                    $detail = $state === 'not_deployed' ? 'not deployed yet' : "the Node.js process is {$state} (see Logs → Node.js)";
+                }
+            } catch (AgentException) {
+                $detail ??= 'process state unknown (agent unreachable)';
+            }
+        }
         if ($httpOk && $active < $expected) {
             $detail = "{$active} of {$expected} worker(s) active";
         } elseif (! $httpOk && $detail === null) {
@@ -59,7 +72,7 @@ final class Monitor
         }
 
         return $app->healthChecks()->create([
-            'healthy' => $httpOk && $active === $expected, 'http_status' => $status, 'response_ms' => $ms,
+            'healthy' => $httpOk && $active === $expected && $processOk, 'http_status' => $status, 'response_ms' => $ms,
             'workers_expected' => $expected, 'workers_active' => $active, 'detail' => $detail, 'checked_at' => now(),
         ]);
     }

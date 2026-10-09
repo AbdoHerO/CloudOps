@@ -14,7 +14,7 @@ use Illuminate\Console\Command;
  */
 final class AppDelete extends Command
 {
-    protected $signature = 'cloudops:app:delete {slug} {--confirm= : repeat the slug to confirm}';
+    protected $signature = 'cloudops:app:delete {slug} {--confirm= : repeat the slug to confirm} {--delete-backups : also delete its backups (default: they are kept)}';
 
     protected $description = 'Delete a CloudOps application and everything CloudOps created for it';
 
@@ -22,7 +22,7 @@ final class AppDelete extends Command
     {
         $slug = (string) $this->argument('slug');
         try {
-            $removed = $provisioner->delete($slug, (string) $this->option('confirm'));
+            $removed = $provisioner->delete($slug, (string) $this->option('confirm'), (bool) $this->option('delete-backups'));
         } catch (AgentError $e) {
             $this->error("The agent refused: {$e->errorCode}: {$e->getMessage()}");
 

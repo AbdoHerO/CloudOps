@@ -16,6 +16,7 @@ import (
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/manifest"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
+	"github.com/AbdoHerO/CloudOps/agent/internal/node"
 	"github.com/AbdoHerO/CloudOps/agent/internal/ownership"
 	"github.com/AbdoHerO/CloudOps/agent/internal/phpfpm"
 	"github.com/AbdoHerO/CloudOps/agent/internal/protocol"
@@ -53,6 +54,64 @@ echo "CloudOps: application %s has not been deployed yet.\n";
 echo 'PHP ' . PHP_VERSION . ' (' . PHP_SAPI . ") running as {$user}.\n";
 `
 
+// placeholderHTML is what a static or Next.js website shows until its first deployment.
+const placeholderHTML = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Not published yet</title></head>
+<body><p>CloudOps: website %s has not been published yet.</p></body></html>
+`
+
+// checkTypeOptions validates what each type of website accepts.
+func checkTypeOptions(p appCreateParams) *protocol.Error {
+	switch p.Type {
+	case apps.TypeLaravel, apps.TypePHP:
+		if p.DocumentRoot != "public" && p.DocumentRoot != "." {
+			return fail(protocol.CodeInvalidParams, "a "+p.Type+" website's public folder is public or the top folder")
+		}
+	case apps.TypeStatic:
+		if !slices.Contains(apps.DocumentRoots, p.DocumentRoot) {
+			return fail(protocol.CodeInvalidParams, "invalid public folder")
+		}
+	case apps.TypeNextJS:
+		if p.Source == apps.SourceUpload {
+			return fail(protocol.CodeInvalidParams, "a Next.js website deploys from Git")
+		}
+		if p.DocumentRoot != "." {
+			return fail(protocol.CodeInvalidParams, "a Next.js website has no public folder to choose")
+		}
+		if !slices.Contains(node.MemoryChoices, p.MemoryMB) {
+			return fail(protocol.CodeInvalidParams, "the memory limit is 256, 512, 1024 or 2048 MB")
+		}
+	default:
+		return fail(protocol.CodeInvalidParams, "unknown website type")
+	}
+	if p.SPAFallback && p.Type != apps.TypeStatic {
+		return fail(protocol.CodeInvalidParams, "the single-page fallback is for static websites")
+	}
+	if p.MemoryMB != 0 && p.Type != apps.TypeNextJS {
+		return fail(protocol.CodeInvalidParams, "a memory limit is for Next.js websites")
+	}
+	return nil
+}
+
+// allocatePort picks a free port pair for a new Next.js website.
+func (d *Deps) allocatePort() (int, error) {
+	list, err := d.Apps.List()
+	if err != nil {
+		return 0, err
+	}
+	var used []int
+	for _, a := range list {
+		if a.Runtime != nil {
+			used = append(used, a.Runtime.Port)
+		}
+	}
+	listening := d.PortInUse
+	if listening == nil {
+		listening = node.Listening
+	}
+	return node.AllocatePort(used, listening)
+}
+
 type appCreateParams struct {
 	Slug         string           `json:"slug"`
 	Type         string           `json:"type"`
@@ -65,6 +124,9 @@ type appCreateParams struct {
 	Repository   *apps.Repository `json:"repository"`
 	// AdoptBackups: backups kept from an earlier website of the same name become this website's.
 	AdoptBackups bool `json:"adopt_backups"`
+	// SPAFallback (static websites) and MemoryMB (Next.js websites, default 512).
+	SPAFallback bool `json:"spa_fallback"`
+	MemoryMB    int  `json:"memory_mb"`
 }
 
 type slugParams struct {
@@ -214,10 +276,16 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, fail(protocol.CodeInvalidParams, "PHP "+p.PHPVersion+" is not installed on this server")
 	}
 	if p.DocumentRoot == "" {
-		p.DocumentRoot = map[string]string{"laravel": "public", "php": "."}[p.Type]
+		p.DocumentRoot = map[string]string{"laravel": "public", "php": ".", "static": ".", "nextjs": "."}[p.Type]
 	}
 	if p.HealthPath == "" {
-		p.HealthPath = map[string]string{"laravel": "/up", "php": "/"}[p.Type]
+		p.HealthPath = map[string]string{"laravel": "/up", "php": "/", "static": "/", "nextjs": "/"}[p.Type]
+	}
+	if p.Type == apps.TypeNextJS && p.MemoryMB == 0 {
+		p.MemoryMB = node.DefaultMemoryMB
+	}
+	if perr := checkTypeOptions(p); perr != nil {
+		return nil, perr
 	}
 	if !d.appMu.TryLock() {
 		return nil, fail(protocol.CodeBusy, "another application change is in progress")
@@ -245,6 +313,14 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 	}
 	if perr := d.checkHostnames(ctx, p.Hostnames, ""); perr != nil {
 		return nil, perr
+	}
+	var runtime *apps.Runtime
+	if p.Type == apps.TypeNextJS {
+		port, err := d.allocatePort()
+		if err != nil {
+			return nil, fail(protocol.CodePreconditionFailed, "no free port pair is left for another Next.js website")
+		}
+		runtime = &apps.Runtime{Port: port, MemoryMB: p.MemoryMB}
 	}
 
 	var undo []func()
@@ -293,16 +369,28 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 		}
 	}
 
-	pool := phpfpm.Pool{Version: p.PHPVersion, Slug: p.Slug, User: name, AppDir: appDir}
-	if err := d.FPM.ApplyPool(ctx, pool); err != nil {
-		return nil, rollback("php_fpm_pool", err)
+	// Only Laravel and plain PHP websites have a PHP-FPM pool: nothing of a static or Next.js
+	// website is ever executed by PHP.
+	if (apps.Application{Type: p.Type}).RunsPHP() {
+		pool := phpfpm.Pool{Version: p.PHPVersion, Slug: p.Slug, User: name, AppDir: appDir}
+		if err := d.FPM.ApplyPool(ctx, pool); err != nil {
+			return nil, rollback("php_fpm_pool", err)
+		}
+		undo = append(undo, func() { _ = d.FPM.RemovePool(cleanCtx, p.PHPVersion, p.Slug) })
 	}
-	undo = append(undo, func() { _ = d.FPM.RemovePool(cleanCtx, p.PHPVersion, p.Slug) })
 
 	record := apps.Application{
 		Slug: p.Slug, Type: p.Type, PHPVersion: p.PHPVersion, NodeVersion: p.NodeVersion, Hostnames: p.Hostnames,
 		DocumentRoot: p.DocumentRoot, HealthPath: p.HealthPath, Source: p.Source, Repository: p.Repository, LinuxUser: name,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339), Workers: apps.Workers{Count: 0, Queues: []string{}},
+		SPAFallback: p.Type == apps.TypeStatic && p.SPAFallback, Runtime: runtime,
+	}
+	if runtime != nil {
+		// The two process units, stopped and disabled until the first deployment.
+		if _, err := d.Node.EnsureUnits(ctx, d.nodeApp(record)); err != nil {
+			return nil, rollback("runtime_units", err)
+		}
+		undo = append(undo, func() { _ = d.Node.Remove(cleanCtx, p.Slug) })
 	}
 	// Hostnames under a managed domain are HTTPS from the start: the certificate covering them
 	// is used, or issued first. One that cannot be issued stays on HTTP (the daily run retries).
@@ -355,14 +443,24 @@ func (d *Deps) createLayout(appDir string, uid, gid int, p appCreateParams) erro
 		}
 	}
 	webRoot := filepath.ToSlash(filepath.Join(appDir, "releases", PlaceholderRelease))
-	if p.DocumentRoot == "public" {
-		webRoot += "/public"
+	if p.DocumentRoot != "." && p.Type != apps.TypeNextJS {
+		webRoot += "/" + p.DocumentRoot
 		if err := d.FS.MkdirAll(webRoot, 0o750, uid, gid); err != nil {
 			return err
 		}
 	}
-	if err := d.FS.WriteFileAtomic(webRoot+"/index.php", []byte(fmt.Sprintf(placeholderPHP, p.Slug)), 0o644, uid, gid); err != nil {
+	if p.Type == apps.TypeStatic || p.Type == apps.TypeNextJS {
+		// Nginx serves it as a file: no PHP behind a static or Next.js website.
+		if err := d.FS.WriteFileAtomic(webRoot+"/index.html", []byte(fmt.Sprintf(placeholderHTML, p.Slug)), 0o644, uid, gid); err != nil {
+			return err
+		}
+	} else if err := d.FS.WriteFileAtomic(webRoot+"/index.php", []byte(fmt.Sprintf(placeholderPHP, p.Slug)), 0o644, uid, gid); err != nil {
 		return err
+	}
+	if p.Type == apps.TypeNextJS {
+		if err := d.FS.MkdirAll(appDir+"/slots", 0o750, uid, gid); err != nil {
+			return err
+		}
 	}
 	if err := d.FS.WriteFileAtomic(appDir+"/.ssh/known_hosts", []byte(GitHubKnownHosts), 0o644, uid, gid); err != nil {
 		return err
@@ -447,10 +545,18 @@ func (d *Deps) appDelete(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, step("nginx_site", err)
 	}
 	removed = append(removed, d.Nginx.SitePath(p.Slug))
-	if err := d.FPM.RemovePool(ctx, a.PHPVersion, p.Slug); err != nil {
+	if a.Type == apps.TypeNextJS {
+		if err := d.Node.Remove(ctx, p.Slug); err != nil {
+			return nil, step("runtime_units", err)
+		}
+		removed = append(removed, node.UnitName(p.Slug, "a"), node.UnitName(p.Slug, "b"))
+	}
+	if err := d.FPM.RemovePool(ctx, a.PHPVersion, p.Slug); err != nil { // nothing to do without one
 		return nil, step("php_fpm_pool", err)
 	}
-	removed = append(removed, d.FPM.PoolPath(a.PHPVersion, p.Slug))
+	if a.RunsPHP() {
+		removed = append(removed, d.FPM.PoolPath(a.PHPVersion, p.Slug))
+	}
 	if err := d.removeLogrotate(p.Slug); err != nil {
 		return nil, step("logrotate", err)
 	}

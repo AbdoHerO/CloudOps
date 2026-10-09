@@ -114,19 +114,22 @@ final class ImportController
         if ($found === null || $found['type'] === 'unknown') {
             return redirect()->route('import.create')->withErrors(['import' => 'This archive has no index.php or index.html: it cannot be published as a website.']);
         }
-        /** @var array{name?: ?string, slug: string, type: string, document_root: string, php_version: string, primary_domain: string, additional_domains?: ?string, environment?: ?string} $data */
+        /** @var array{name?: ?string, slug: string, type: string, document_root: string, php_version?: ?string, primary_domain: string, additional_domains?: ?string, environment?: ?string} $data */
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:80'],
             'slug' => ['required', 'string', 'regex:/^[a-z][a-z0-9-]{1,24}[a-z0-9]$/', 'not_in:create,import'],
-            'type' => ['required', 'in:laravel,php'],
+            'type' => ['required', 'in:laravel,php,static'],
             'document_root' => ['required', 'in:public,.'],
-            'php_version' => ['required', 'in:8.3'],
+            'php_version' => ['nullable', 'required_if:type,laravel,php', 'in:8.3'],
             'primary_domain' => ['required', 'string', 'max:253', 'regex:'.ApplicationController::HOSTNAME],
             'additional_domains' => ['nullable', 'string', 'max:2300'],
             'environment' => ['nullable', 'string', 'max:16000'],
         ], ['primary_domain.regex' => 'The domain must be a lower-case hostname such as shop.example.com.']);
         if ($data['type'] === 'laravel' && $found['type'] !== 'laravel') {
             return back()->withInput()->withErrors(['type' => 'The archive is not a Laravel application: choose PHP.']);
+        }
+        if ($data['type'] === 'static' && $found['type'] !== 'static') {
+            return back()->withInput()->withErrors(['type' => 'The archive has PHP files: a static website would not run them. Choose PHP.']);
         }
         if ($data['type'] === 'laravel' && $request->boolean('migrate') && ! $request->boolean('database')) {
             return back()->withInput()->withErrors(['database' => 'Creating the database tables needs a database: keep "Create a MySQL database" ticked, or untick the tables.']);
@@ -151,10 +154,10 @@ final class ImportController
         }
         $laravel = $data['type'] === 'laravel';
         try {
-            $created = $provisioner->create($data['slug'], $data['type'], $data['php_version'], $hostnames, '', '', [
+            $created = $provisioner->create($data['slug'], $data['type'], $data['php_version'] ?? '8.3', $hostnames, '', '', [
                 'account' => $account->id,
                 'source' => 'upload', 'name' => $data['name'] ?? null, 'document_root' => $data['document_root'],
-                'database' => $request->boolean('database'), 'environment' => $vars,
+                'database' => $data['type'] !== 'static' && $request->boolean('database'), 'environment' => $vars,
                 'migrate_on_deploy' => $laravel && $request->boolean('migrate'),
                 'workers' => $laravel ? (int) $request->input('workers', 0) : 0, 'scheduler' => $laravel && $request->boolean('scheduler'),
                 'adopt_backups' => Access::user()->is_admin && $request->boolean('adopt_backups'),
