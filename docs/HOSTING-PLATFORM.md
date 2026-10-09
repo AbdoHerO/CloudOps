@@ -163,18 +163,55 @@ says so.
   logs and deployment state (the agent's model since Phase 2). The panel's accounts add the
   people boundary on top.
 
-**Managing accounts.** Administrators use **Accounts** in the sidebar: create an account, add an
-existing person with a role or change it, remove a member, move a website to another account,
-delete an empty account. Every action goes to the audit log under "Accounts". People are
-created on the server, with a password and an authenticator, by
+**Managing accounts.** Administrators use **Accounts** in the sidebar:
+
+- create an account;
+- add an existing person with a role, or change their role;
+- remove a member;
+- move a website to another account;
+- delete an empty account.
+
+Every action goes to the audit log under "Accounts". There is no public sign-up.
+
+**Inviting people (M10).** On **Accounts → Invite someone**, an administrator gives:
+
+- an email;
+- the account;
+- a role (owner, developer or viewer);
+- how long the invitation lasts (1, 3 or 7 days);
+- optionally, platform administrator.
+
+The panel then shows the invitation link **once**, on a page the browser does not keep. The
+administrator sends it themselves; the panel sends no email. The person opens it, chooses a
+name and a password (16 characters or more), links an authenticator app, and gets recovery
+codes, as the owner did at setup.
+
+- **The token:** 32 random bytes. The database keeps only its SHA-256.
+- **Single use:** the account is created and the invitation marked used in one transaction, so
+  one person at most gets through.
+- **Expiry and revocation:** it stops working when it expires, when it is revoked (**Invitations**
+  list), or when a newer invitation for the same address replaces it.
+- **Never in a log:** the link puts the code after `#`. Browsers never send that part, so it
+  never reaches Nginx, Cloudflare or a log. A small script copies it into the form, which sends
+  it in a POST body.
+- **Bound to the address:** on the public panel, only someone Cloudflare Access signed in as the
+  invited address can accept it. A stranger holding the link is refused, and the attempt is in
+  the audit events.
+- **Cloudflare Access first:** the administrator adds the address to the Access policy
+  (Cloudflare Zero Trust → Access → Applications → CloudOps panel), as the invitation page says.
+
+People can still be created on the server, by
 `php artisan cloudops:user:create <email> --account=<name> --role=developer` (`--admin` for
-another administrator). There is still no public sign-up.
+another administrator).
 
 **Upgrade.** The migration puts every existing website into an account named **Main** and makes
 every existing user its owner and an administrator. Nothing changes for a single-owner server.
 
-**Prepared, not built yet:** an organization above hosting accounts (a group of accounts with
-shared billing and people) and inviting people by e-mail from the panel.
+**Prepared, not built yet:**
+
+- an organization above hosting accounts (a group of accounts with shared billing and people);
+- invitations sent by email (the link is shown to the administrator instead);
+- account owners managing their own members (administrators do it).
 
 **Tests.** `tests/Feature/IsolationTest.php` covers:
 
@@ -187,6 +224,40 @@ shared billing and people) and inviting people by e-mail from the panel.
 - account management and moving a website;
 - the audit log's visibility;
 - the upgrade migration.
+
+## Suspending a website
+
+**Settings → Suspend this website** (owners and administrators) takes a website offline without
+deleting anything:
+
+- every address answers **503** with a neutral "temporarily unavailable" page, over HTTPS (its
+  certificates are kept);
+- nothing reaches PHP;
+- its queue workers and scheduler stop.
+
+Files, database, backups, certificates and settings stay. While it is suspended:
+
+- deployments wait (the panel and the agent refuse them);
+- workers and the scheduler cannot be started;
+- monitoring skips it.
+
+The state is in the agent's record, so certificate renewals and address changes keep the site
+suspended. **Resume** puts back the site, the workers and the scheduler as they were.
+Operations: `app.suspend` (confirmation: the identifier) and `app.resume`.
+
+## DNS that follows a website's addresses
+
+When a website gets an address under a managed domain whose Cloudflare DNS is connected,
+CloudOps creates its record: A to this server, proxied by Cloudflare. That happens when the
+website is created, imported from a ZIP, or given the address on its Domains page or on the
+domain's page.
+
+When the address is taken away, or the website deleted, CloudOps deletes that record:
+
+- only a record CloudOps made (the agent never changes another);
+- never the domain's own name or `www`, which the parked "coming soon" page may serve.
+
+Moving an address between two websites leaves DNS as it is. A failure is reported, never fatal.
 
 ## Audit log (M9)
 
@@ -215,13 +286,33 @@ caller and outcome) is unchanged and separate; the panel's `audit_events` table 
 
 ## Backups (M11)
 
+- **What a backup holds:**
+  - the database;
+  - `shared/` (`.env`, `storage/`);
+  - for a website published from uploaded files (ZIP or File Manager), those files (`source/`,
+    the part `source.tar.gz`). That is their only copy: a Git website's code comes back from its
+    repository instead.
 - **Restore with a way back.** `backup.restore`:
   1. verifies every part;
   2. takes a **safety backup** of the current state (label `safety`, shown as "Before a restore");
-  3. replaces the database and `shared/`.
+  3. replaces the database, `shared/` and, for an upload website, `source/`;
+  4. keeps the live database settings of `.env`. The database user's password is not part of a
+     backup, so an older backup must not bring back a password that no longer works;
+  5. checks the restored website through Nginx, as after a deployment.
 
-  If the restore fails half way, the safety backup is put back at once and the error says so.
+  If the restore fails half way, or the health check fails, the safety backup is put back at once
+  and the error says so. For an upload website, the panel then publishes the restored files.
   Retention (the 7 newest) never removes the backup being restored while the restore runs.
+- **Deleting a website with its backups kept** takes a **final backup** first, copied to R2 too
+  when off-server copies are on. If that backup fails, nothing is deleted.
+- **Kept backups (Settings → Kept backups, administrators):** the backups of websites that no
+  longer exist, on the server (`backup.kept.list`, `backup.kept.delete`) and in R2.
+  - Each one can be checked (R2) and deleted, one or all, with the former website's identifier
+    typed.
+  - A new website **cannot take such a name silently**: its owner would see, and could restore,
+    the old website's data. Only an administrator can reuse them, by ticking "Reuse the kept
+    backups" (`adopt_backups`).
+  - Anyone else is told only that the name is in use.
 - **Delete.** `backup.delete` removes one backup. The slug is the confirmation, typed in the
   panel's dialog.
 - Unchanged: checksums on every part, `tar` running as the website user, and the atomic swap of

@@ -12,7 +12,7 @@ there. Local backups keep working as before; off-server copies are added on top.
 | **Access Key ID and Secret Access Key** (the R2 API token's S3 credentials) | Panel database | **Encrypted at rest** with Laravel's encrypter (AES-256-CBC + HMAC). The key, `APP_KEY`, is in the panel's private `.env` (`/srv/cloudops/panel/shared/.env`, cloudops 0600), not in the database |
 | **Recovery key** (the private half of the backup encryption key, age X25519) | Panel database, and **your own copy** | Encrypted at rest like the secret. Shown to you once to keep |
 | Public half of the backup key (`age1…`) | Panel database | Public: it can only encrypt |
-| Local backups | `/var/lib/cloudops/backups/<website>/<id>/` | root 0700, checksums |
+| Local backups: the database, `.env` and `storage/`, and for a website published from uploaded files, those files (`source.tar.gz`) | `/var/lib/cloudops/backups/<website>/<id>/` | root 0700, checksums |
 | Off-server copies | `<bucket>/<folder>backups/<website>/<id>.tar.age` and `<id>.json` | Encrypted **before** they leave the server; bucket private |
 
 **How the credentials are handled:**
@@ -131,8 +131,8 @@ lists the bucket again first. It refuses when:
 You can also keep a previous key indefinitely: it does no harm.
 
 Copies of a website deleted from CloudOps stay in R2: deleting a website never deletes its
-off-server copies. They count too. Today they can be deleted only in Cloudflare's dashboard
-(R2 → the bucket → `<folder>backups/<website>/`).
+off-server copies. They count too. **Settings → Kept backups** lists them by former website,
+checks them, and deletes them (one, or all with the website's name typed).
 
 **Showing the keys again.** *Show the recovery key* (with your password) shows the current key
 and every previous key kept. A new key waiting for confirmation is never shown again.
@@ -153,14 +153,23 @@ copies fail, and when usage passes a warning level.
 
 ## Restoring
 
-- **From a backup on the server**: as before. **Restore** takes a safety backup first, and puts
-  it back by itself if the restore fails.
+- **From a backup on the server**: **Restore** takes a safety backup first. It keeps the live
+  database settings of `.env`, then checks that the restored website answers. If the restore
+  fails, or that check does, it puts the safety backup back by itself. A website published from
+  uploaded files gets its files back too, and the panel publishes them.
 - **From R2**, on the website's **Backups** page:
   - **Check**: downloads the copy, decrypts it and compares every checksum, writing nothing.
     This is the safe test of a backup.
   - **Bring back**: downloads, decrypts and checks the copy, then keeps it as a local backup.
     It then appears in the list above: **Restore** it as usual, with the safety backup first.
     Nothing live changes until you restore.
+
+**Websites that were deleted.** Deleting a website with its backups kept takes a final backup
+first (copied to R2 too). Those backups, and any R2 copies of websites that no longer exist, are
+on **Settings → Kept backups**. To bring such a website back, an administrator creates it again
+with the same identifier and ticks *Reuse the kept backups*; they then appear on its Backups
+page. Without that tick the name is refused, so a new website never sees another website's
+backups by accident.
 
 ## Recovery procedure
 

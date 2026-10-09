@@ -7,15 +7,21 @@ like shared hosting, alongside the applications already running on the server.
 CloudOps is the hosting layer. The infrastructure layer (servers, firewalls, packages, Nginx
 installation, Docker, Jenkins, Cloudflare zones) is CloudForge, the owner's existing tool.
 
-> **Status: Phases 0–7, 9 and 10 done; 8, 11 and 13 partly; 12 blocked — verified on the CloudOps server (2026-10-08).**
+> **Status (2026-10-09):**
+> - Phases 0–11 are done; Phase 13 is partly done (two items need a spare server).
+> - Phase 12, the first real application, waits on the owner's choice.
+> - Everything is verified on the CloudOps server (agent 0.15.0).
 > **V1 acceptance: 26 of 26 items pass ([docs/V1-ACCEPTANCE.md](docs/V1-ACCEPTANCE.md)); `https://abdocloud.com` is served by CloudOps.**
 > **The panel is online at https://panel.abdocloud.com behind Cloudflare Access, owner account created in the browser ([docs/PANEL-ACCESS.md](docs/PANEL-ACCESS.md)).**
-> **Hosting workflow (create → domains → deploy → rollback → delete): H1–H25, 123/123 ([docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md)); certificates: [docs/CERTIFICATES.md](docs/CERTIFICATES.md).**
-> **Hosting platform (master plan M4–M12, 2026-10-09).** Installed on the server (agent 0.13.0), every server suite passing:
+> **Hosting workflow (create → domains → deploy → rollback → suspend → delete): H1–H27 ([docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md)); certificates: [docs/CERTIFICATES.md](docs/CERTIFICATES.md).**
+> **Hosting platform (master plan M4–M12, 2026-10-09).** Installed on the server (agent 0.15.0), every server suite passing:
 > - independent managed domains with zone-only Cloudflare DNS ([docs/MULTI-DOMAIN.md](docs/MULTI-DOMAIN.md));
 > - a browser File Manager ([docs/FILE-MANAGER.md](docs/FILE-MANAGER.md));
 > - websites from a ZIP, hosting jobs, the redesigned panel, a plain-language audit log, hosting
->   accounts with roles, and safe restores ([docs/HOSTING-PLATFORM.md](docs/HOSTING-PLATFORM.md));
+>   accounts with roles and browser invitations, suspension, and safe restores
+>   ([docs/HOSTING-PLATFORM.md](docs/HOSTING-PLATFORM.md));
+> - a live static integration-test website, https://test1.abdocloud.com
+>   ([docs/INTEGRATION-TEST-WEBSITE.md](docs/INTEGRATION-TEST-WEBSITE.md));
 > - the security model in [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
 > The agent (Go) and the panel (Laravel, sign-in with mandatory 2FA) provision applications,
 > deploy Laravel applications from Git with automatic rollback and signed webhooks, and manage
@@ -51,6 +57,7 @@ The documents below are the source of truth for the project.
 | [docs/FILE-MANAGER.md](docs/FILE-MANAGER.md) | The File Manager: areas, operations, the sandbox, limits, tests |
 | [docs/MULTI-DOMAIN.md](docs/MULTI-DOMAIN.md) | Independent managed domains: onboarding, states, Cloudflare DNS with one zone-only token per domain, addresses, isolation |
 | [docs/BACKUPS-OFF-SERVER.md](docs/BACKUPS-OFF-SERVER.md) | **Off-server backups** to Cloudflare R2: panel-managed credentials (encrypted), backups encrypted on the server, the recovery key, restoring, losing the server, usage |
+| [docs/INTEGRATION-TEST-WEBSITE.md](docs/INTEGRATION-TEST-WEBSITE.md) | **The live integration-test website** https://test1.abdocloud.com: how it was created and verified through the panel, with the evidence |
 | [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md) | **The security model**: root boundary, application, people and domain isolation, filesystem sandbox, archives, Cloudflare credentials, secrets |
 | [docs/HARDENING-CHECKLIST.md](docs/HARDENING-CHECKLIST.md) | Phase 13 checklist and the security properties, each with its evidence |
 | [docs/04-roadmap.md](docs/04-roadmap.md) | **The approved phase plan**: Phases 0–13, milestones M1–M3, exit criteria, what comes after V1, the CloudForge track |

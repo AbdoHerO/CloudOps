@@ -5,6 +5,16 @@ What happens, step by step, when an administrator hosts a Laravel application fo
 end to end on the CloudOps server by `agent/test/integration-hosting.sh` (H1–H25, 123/123) and
 `agent/test/acceptance-v1.sh` (24 pass, 2 blocked on owner actions).
 
+> **Since then (2026-10-09, agent 0.15.0):**
+> - Acceptance: 26/26.
+> - Hosting suite: H1–H27; H26 is suspension, H27 is backups kept after a website is deleted.
+> - Off-server backups (D-23): done, to Cloudflare R2 ([BACKUPS-OFF-SERVER.md](BACKUPS-OFF-SERVER.md)).
+> - Upload websites' files are in every backup. A restore keeps the live database settings,
+>   checks the website's health, and rolls back to the safety backup when that check fails.
+> - Websites can be suspended, and people invited from the panel ([HOSTING-PLATFORM.md](HOSTING-PLATFORM.md)).
+>
+> The sections below describe 0.8.0 where they were not updated.
+
 Contents: 1 Architecture · 2 Agent security boundary · 3 Application lifecycle · 4 Hosting
 workflow (example.com) · 5 Domains · 6 DNS · 7 PHP-FPM · 8 Nginx boundary · 9 MySQL ·
 10 Environment · 11 Deployment · 12 Rollback · 13 Workers · 14 Scheduler · 15 Logs · 16 Backups ·
@@ -258,11 +268,11 @@ application user.
   `manifest.json`, in `/var/lib/cloudops/backups/<slug>/<id>/` (root 0700). The 7 newest are kept.
 - `backup.restore` (slug typed again): every checksum is verified **before** anything changes;
   the database and `shared/` are replaced, the live release reloaded.
-- **Destination: local only.** The agent has a `Destination` abstraction (`local`; `s3` and
-  `sftp` are the planned kinds) and `backup.list` reports `off_server: false`. A backup on the
-  same server does not survive the loss of the server: **production readiness is blocked on the
-  owner's choice of an off-server destination and key custody (D-23).** No credentials are
-  invented.
+- **Off the server (D-23, done):** the panel copies every backup, encrypted on the server with
+  age, to the owner's private Cloudflare R2 bucket. The credentials are managed in the panel
+  (encrypted at rest), and the recovery key is the owner's. `backup.list` still reports the agent's
+  own destination as `local`: the copies are made by `backup.remote.upload`. See
+  [BACKUPS-OFF-SERVER.md](BACKUPS-OFF-SERVER.md).
 
 ## 17. Capacity
 
@@ -331,12 +341,12 @@ SSL/TLS mode Full (strict), then Cloudflare Access for the panel hostname with a
 
 | Item | State |
 |---|---|
-| Domain bought, on Cloudflare, proxied records | owner action |
-| CloudOps Cloudflare token; certificates; port 443 via CloudForge | owner / CloudForge action |
-| Cloudflare Access on the panel hostname | owner action |
-| Off-server backup destination and key custody (D-23) | owner decision; blocks production |
+| Domain bought, on Cloudflare, proxied records | done (`abdocloud.com`) |
+| CloudOps Cloudflare token; certificates; port 443 via CloudForge | done |
+| Cloudflare Access on the panel hostname | done (`panel.abdocloud.com`) |
+| Off-server backup destination and key custody (D-23) | done (Cloudflare R2, the owner's recovery key) |
 | First real application (Phase 12) | owner choice |
-| Owner account created on the server (`php artisan cloudops:owner:create <email>`, TOTP) | owner action |
+| Owner account (created in the browser, with TOTP) | done |
 | `CLOUDOPS_PUBLIC_IP` set | done (51.170.131.166) |
 | Capacity limits reviewed for the real workload | review with the first application |
 

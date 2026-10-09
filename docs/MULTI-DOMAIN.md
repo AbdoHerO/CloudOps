@@ -46,8 +46,11 @@ Domain registration stays outside CloudOps: the owner buys the domain at a regis
    the apex. For each address the page shows the record **expected** (`A <server IP>`, proxied),
    the record **found**, and the **status**: Correct, Correct (proxied), Missing or Points
    elsewhere. Then:
-   - with Cloudflare DNS connected, CloudOps creates the record ("Create record", and
-     automatically for a new address);
+   - with Cloudflare DNS connected, CloudOps creates the record automatically whenever a website
+     gets the address: at creation, on import, on the website's Domains page or here. "Create
+     record" remains for addresses that existed before DNS was connected. Taking an address away
+     deletes the record CloudOps made (never one it did not make, and never the domain's own name
+     or `www`, which the parked page may serve);
    - without, the owner creates the records shown, in Cloudflare.
 6. **Ready.** The domain is **Ready** when it is on Cloudflare, secured, and every address points
    at the server.

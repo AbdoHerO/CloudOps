@@ -2,9 +2,9 @@ package backup
 
 import "context"
 
-// Destination is where a finished backup is copied after it is taken on the server. V1 has only
-// Local: an off-server destination (S3-compatible object storage, SFTP) waits for the owner's
-// choice of provider and key custody (D-23), and CloudOps never invents its credentials.
+// Destination is where a finished backup is copied after it is taken on the server. The agent's
+// own destination is Local; off-server copies (D-23, Cloudflare R2) are made on the panel's
+// request by package remote (backup.remote.upload), with the credentials the panel holds.
 type Destination interface {
 	// Kind is "local" (and later "s3" or "sftp").
 	Kind() string

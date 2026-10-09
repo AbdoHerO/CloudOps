@@ -21,6 +21,15 @@ Part A creates a brand-new application, `v1-accept`, through the panel from the 
 fixture that fails after the switch. Part C checks the security boundary. An item that needs the
 owner is **BLOCKED**, never passed.
 
+Re-run on **2026-10-09 at 17:08 UTC** with agent 0.15.0 and panel release `20261009T170645Z`:
+**26 PASS** (52 checks).
+
+- The address's DNS record is now made automatically when the website is created, and deleted
+  with it; the zone kept its three records only.
+- A live static website, https://test1.abdocloud.com, passed its own acceptance through the
+  panel: 53/53 on the server and 11/11 from the Internet
+  ([INTEGRATION-TEST-WEBSITE.md](INTEGRATION-TEST-WEBSITE.md)).
+
 **Result (latest run): 26 PASS, 0 BLOCKED, 0 FAIL.** Every V1 acceptance item passes. Not part of
 these 26 items: off-server backups are done and verified live (D-23, `docs/BACKUPS-OFF-SERVER.md`),
 and the panel is public at `panel.abdocloud.com` behind Cloudflare Access (`docs/PANEL-ACCESS.md`).

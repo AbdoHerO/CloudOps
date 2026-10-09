@@ -974,3 +974,82 @@ The agent was installed before the panel: the older panel ignores the new `recip
   ignored by the older code.
 - A new key the owner puts in use stays usable with the older code only as the current key: the
   older panel does not read `backup_keys`.
+
+## V1 completion · agent 0.15.0, panel release 20261009T170645Z (2026-10-09)
+
+The owner asked to finish the V1 requirements and verify real hosting through
+`https://test1.abdocloud.com`.
+
+| Change | Where |
+|---|---|
+| Agent 0.14.3 → 0.15.0 (SHA-256 `a5231bc590e3bb9a4ae993c5a0eaa66630fefbf51f9105cf5864860183b4c27b`) | `/usr/local/sbin/cloudops-agent` (install-agent.sh, verified) |
+| Panel release `20261009T164621Z` (commit `319765e`), then `20261009T170645Z` (commit `25c8415`, tarball SHA-256 `98b2c0cfdf28d2984a8697b91f060e8666e31acca754cd97117b50c2a82d51be`) | `/srv/cloudops/panel` (install-panel.sh, verified) |
+| Migrations: `invitations` table; `applications.suspended_at` | panel database (only added) |
+| The suspended page | `/etc/cloudops/suspended/index.html` (root 0644, written by app.suspend) |
+
+What 0.15.0 adds to the agent:
+
+- `source.tar.gz` (an upload website's files) in every backup;
+- restores that keep the live database settings, check health, and put the safety backup back
+  when that check fails;
+- `app.suspend` and `app.resume`;
+- `backup.kept.list` and `backup.kept.delete`;
+- `app.create` refusing a name whose kept backups exist (unless `adopt_backups`).
+
+The panel adds:
+
+- invitations;
+- Settings → Kept backups;
+- suspension;
+- DNS that follows a website's addresses;
+- a final backup before a delete that keeps backups;
+- the republish after an upload website's restore.
+
+**The owner's key and storage were not touched:** before, after the install and after every run,
+public half `…qsgxmpp9`, the same private half (compared by hash, never printed), storage
+*operational*.
+
+**Every suite on 0.15.0** (16:47–16:58 UTC):
+
+| Suite | Result |
+|---|---|
+| m1 / m2 / panel / m3 | 40, 60, 13, 72 |
+| webhook / db / workers / backup | 29, 46, 40, 56 |
+| remote (live R2, with the new-key drill) / auth | 32, 57 |
+| tls / dns / files / import | 59, 25, 45, 25 |
+| acceptance / hosting (now with H26 suspend and H27 kept backups) | 52 checks (26 PASS), 134 |
+
+All passed, 0 failed.
+
+**Found and fixed: a DNS record left behind.**
+
+- The acceptance suite's website got its DNS record automatically (new behaviour). The suite
+  deletes the website with `cloudops:app:delete`, and that path did not delete records.
+- So `v1-accept-test.abdocloud.com` was left at Cloudflare (a record CloudOps made). It was
+  deleted by its exact id.
+- The clean-up is now in every delete path (`25c8415`). The suite was re-run: 26 PASS, and the
+  zone keeps its three original records.
+
+**The integration-test website `test1`** ([INTEGRATION-TEST-WEBSITE.md](INTEGRATION-TEST-WEBSITE.md)):
+
+- created through the panel at 17:10 UTC, from a ZIP;
+- its record `test1.abdocloud.com` (A, proxied, CloudOps-managed) was made by CloudOps;
+- `acceptance-static.sh`: 53/53 on the second run. The first run's checks through Cloudflare
+  asked the nameserver before the new record reached it; the script now waits;
+- 11/11 from the Internet;
+- two backups of it are in R2;
+- **it stays online.**
+
+**State afterwards:**
+
+- zone: `abdocloud.com`, `panel`, `www` (unchanged) and `test1` (CloudOps');
+- one website, `test1`;
+- the owner is the only user (the test people were removed);
+- the R2 folder holds only `test1`'s copies.
+
+**Undo:**
+
+- Reinstall agent 0.14.3 and panel release `20261009T144438Z`. The new table and column are
+  ignored by the older code; a suspended website must be resumed first.
+- To remove `test1` (when the testing is finished): its Settings page → Delete, with "also delete
+  its backups" ticked. That removes its record too.

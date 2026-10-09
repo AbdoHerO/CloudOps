@@ -195,6 +195,24 @@ website's processes cannot read another's files, socket or database. Deployments
 - **Deletes are exact.** Remote deletes name one backup's two objects. Nothing outside the
   configured folder is written or deleted. Disabling or disconnecting deletes nothing.
 
+## Invitations, kept backups and suspension
+
+- **Invitations:**
+  - Only administrators make them.
+  - The token is 32 random bytes; only its SHA-256 is stored.
+  - It works once, expires within 1 to 7 days, and can be revoked.
+  - Its code sits after `#` in the link, so it never reaches a server log.
+  - On the public panel, only the address Cloudflare Access verified can accept it.
+  - Accepting needs a 16-character password and a confirmed authenticator.
+- **Kept backups are never adopted silently.** A new website cannot take the name of a deleted
+  website whose backups are kept, on the server or in R2: they would appear as its own, and
+  could hand over another account's data and `.env`. Only an administrator can reuse them,
+  explicitly. Anyone else learns only that the name is in use.
+- **Suspension** keeps every file and certificate. A suspended site answers 503 without reaching
+  PHP, and deployments and workers are refused until it is resumed.
+- **Restores keep working credentials.** The live database settings of `.env` survive a restore,
+  and a restored website that fails its health check is rolled back to the safety backup.
+
 ## Recovery
 
 - **Deployments** switch atomically and roll back automatically when the new release fails its

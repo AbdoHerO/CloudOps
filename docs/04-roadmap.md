@@ -215,7 +215,7 @@ secrets are masked in every log view.
   a delete cascade that leaves nothing behind. Verified end to end with two disposable
   applications on the server.
 
-## Phase 12 — First real Laravel application · *blocked* (the owner chooses the application; needs Phase 8)
+## Phase 12 — First real Laravel application · *waiting on the owner* (the owner chooses the application; Phase 8 is done, and the static integration website https://test1.abdocloud.com proves the hosting path live: [INTEGRATION-TEST-WEBSITE.md](INTEGRATION-TEST-WEBSITE.md))
 
 - The application chosen by the owner: repository, database and environment; deploy; hostname and
   certificate; workers and cron; a backup immediately after.
@@ -223,7 +223,7 @@ secrets are masked in every log view.
 **Exit:** a production application runs on CloudOps and redeploys from a push with the CloudForge
 desktop app closed. **From here on the server is no longer disposable.**
 
-## Phase 13 — Production hardening · *partial* (`HARDENING-CHECKLIST.md`; V1 acceptance 24 pass, 2 blocked: `V1-ACCEPTANCE.md`)
+## Phase 13 — Production hardening · *partial* (`HARDENING-CHECKLIST.md`: 9 of 11 items done; the full uninstall and a restore drill on a fresh server need a disposable second server; V1 acceptance 26/26: `V1-ACCEPTANCE.md`)
 
 - Cloudflare Access policy reviewed; webhook signature, replay and rate-limit tests;
   `open_basedir` per pool; resource limits on every CloudOps unit; periodic conflict scan
@@ -267,8 +267,8 @@ allowlisted, schema-validated operations; per-application isolation; CloudForge 
 | M8 Hosting UX | Redesigned panel (design system), simplified dashboard, human error messages | **done** for the redesign (2026-10-09): Tailwind design system on every page, sidebar, dashboard, website wizard, light/dark, CSP-strict, UI snapshot checks; new screens follow it |
 | M9 Audit | Activity log in the panel | **done** (2026-10-09): plain-language audit log (who, what, which website, from where; names never values), filters, website overview card, one-year retention ([HOSTING-PLATFORM.md](HOSTING-PLATFORM.md)) |
 | M10 Isolation | Hosting-account ownership of domains and applications; cross-app/domain tests | **done** for websites (2026-10-09): hosting accounts, owner/developer/viewer roles, platform administrators, one fail-closed boundary on every website route (404 outside the account), scoped lists, hostname conflicts that name nothing outside the account, Accounts page, `cloudops:user:create`; managed domains join accounts in M4 ([HOSTING-PLATFORM.md](HOSTING-PLATFORM.md)) |
-| M11 Backup Integration | Delete backups, safety backup before restore | **done** (2026-10-09): safety backup before every restore with automatic recovery, retention guard, `backup.delete`; backup suite 56/56 (off-server destination still D-23) |
-| M12 Full Hosting Acceptance | The non-technical user test of the master plan, section 52, end to end | **done** (2026-10-09): `HostingAcceptanceTest` walks all 21 steps through the panel against a contract-checked simulated server (CI); on the server after installing M4–M12: every suite passes (hosting 123/123, import 25/25, files 45/45, backup 56/56, tls 59/59, auth 56/56, dns 14/14, acceptance **26 PASS, 0 BLOCKED** with items 12–13 live: CloudOps created and deleted the test address's DNS record at Cloudflare); [SECURITY-MODEL.md](SECURITY-MODEL.md) |
+| M11 Backup Integration | Delete backups, safety backup before restore | **done** (2026-10-09): safety backup before every restore with automatic recovery, retention guard, `backup.delete`; backup suite 56/56; off-server copies (D-23) done, see Phase 11. Later (2026-10-09, agent 0.15.0): upload websites' files in every backup; restores keep the live database settings, check health and roll back; a final backup before a website is deleted; kept backups of deleted websites managed in Settings and never adopted silently |
+| M12 Full Hosting Acceptance | The non-technical user test of the master plan, section 52, end to end | **done** (2026-10-09): `HostingAcceptanceTest` walks all 21 steps through the panel against a contract-checked simulated server (CI); on the server after installing M4–M12: every suite passes (hosting 123/123, import 25/25, files 45/45, backup 56/56, tls 59/59, auth 56/56, dns 25/25, acceptance **26 PASS, 0 BLOCKED** with items 12–13 live: CloudOps created and deleted the test address's DNS record at Cloudflare); [SECURITY-MODEL.md](SECURITY-MODEL.md) |
 
 Each milestone ships with its contracts, tests (unit, contract, security, server end-to-end),
 documentation and an entry in `CLOUDOPS-SERVER-STATE.md` for any server change.
@@ -285,14 +285,14 @@ and importing applications).
 | Multiple PHP versions | Version-aware from Phase 3; adding a version is additive |
 | Debian and RHEL-family servers, SELinux labelling | D-20: V1 is Ubuntu 24.04 only |
 | Server overview | Read-only view of every hostname on the server and who owns it; a "requests for CloudForge" checklist |
-| File manager | Confined to the application directory, running as the application user |
+| ~~File manager~~ | Done in M5 ([FILE-MANAGER.md](FILE-MANAGER.md)) |
 | Browser database client | phpMyAdmin or Adminer behind panel authentication |
 | Horizon, Reverb and other long-running Laravel processes | |
 | Rollback to any retained release from the UI; staging copies | Automatic rollback is in Phase 7 |
-| DNS records for CloudOps hostnames | Marked `Managed by CloudOps`; DNS Edit added to the token only then |
+| ~~DNS records for CloudOps hostnames~~ | Done in M4, automatic since 2026-10-09: a website's addresses under a connected domain get their record ([HOSTING-PLATFORM.md](HOSTING-PLATFORM.md)) |
 | Server metrics (CPU, memory, load) and alert notifications | |
 | Multiple servers | Agent over mutual TLS, enrolment tokens (F5) |
-| Team members, more application types, importing existing applications | Importing is always an explicit owner action |
+| More application types (a Node.js runtime for Next.js server rendering and similar), organizations above accounts, invitations sent by email, account owners managing their own members | Team members and importing are done (M10 invitations, M6 imports) |
 
 ## CloudForge track (optional, separate approvals)
 

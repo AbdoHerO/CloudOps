@@ -71,9 +71,14 @@ production server keeps no test fixture (suites run through `agent/test/run-serv
 
 Master plan, end of 2026-10-09:
 
-- **Done and installed:** M4–M12, off-server backups and the new-recovery-key workflow. Agent
-  0.14.3 and panel release `20261009T144438Z` run on the server, and every server suite passes
+- **Done and installed:** M4–M12, off-server backups, the new-recovery-key workflow, browser
+  invitations, website suspension, kept backups of deleted websites, website files in backups,
+  checked restores, and DNS that follows addresses. Agent 0.15.0 and panel release
+  `20261009T170645Z` run on the server, and every server suite passes
   (`docs/CLOUDOPS-SERVER-STATE.md`, last section).
+- **Integration-test website:** https://test1.abdocloud.com (static, kept online):
+  `agent/test/acceptance-static.sh` 53/53 and 11/11 from the Internet
+  (`docs/INTEGRATION-TEST-WEBSITE.md`).
 - **Cloudflare DNS:** connected for `abdocloud.com`, with the owner's zone-only token. Verified
   live: `dns` 25/25, acceptance 26/26.
 - **Off-server backups (D-23):** to Cloudflare R2 (`docs/BACKUPS-OFF-SERVER.md`), connected by
@@ -84,7 +89,9 @@ Master plan, end of 2026-10-09:
   - The owner can make a new recovery key. Previous keys are kept (`backup_keys`, encrypted)
     until no copy names them, and each copy names its key (`recipient`).
   - Never print, log or commit those credentials or the recovery key.
-- **Open:** inviting people from the browser (`cloudops:user:create` on the server today).
+- **Open:** Phase 12 (the owner's first real application), and the Phase 13 items that need a
+  spare server. Not built: organizations, emailed invitations, owners managing members, a
+  Node.js runtime, per-domain Origin CA tokens, DNS editing beyond A records, quotas.
 - **Security model:** `docs/SECURITY-MODEL.md`. **Domains:** `docs/MULTI-DOMAIN.md`.
   **Hosting features:** `docs/HOSTING-PLATFORM.md`, `docs/FILE-MANAGER.md`.
 - Every route about one website or domain goes through `AuthorizeWebsite`; a new route must be

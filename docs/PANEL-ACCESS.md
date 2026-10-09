@@ -78,6 +78,7 @@ bcrypt; `/setup` now answers 404.
 
 | Item | Who | Note |
 |---|---|---|
+| Each invited person (Accounts → Invite someone): their email added to the policy's included emails | owner (Cloudflare) | before they open the invitation; the panel accepts an invitation only from the address Access verified |
 | Webhook bypass: a second Access application for `panel.abdocloud.com/hooks` with a **Bypass** policy (Everyone), so GitHub/GitLab push webhooks reach the panel (they are signed) | owner (Cloudflare) | only needed for automatic deploys on push; deploying from the panel works without it |
 | Revoke the GitHub token that leaked locally on 2026-10-08 (never pushed) | owner (GitHub settings) | |
 | Stage 2: off-server backups (D-23) | owner chooses the storage, then built | next task |

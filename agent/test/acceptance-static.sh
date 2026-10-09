@@ -127,7 +127,9 @@ echo "== S2. DNS, through the Cloudflare integration =="
 records=$(call dns.records.list "{\"zone\":\"$ZONE\"}")
 check "S2 its record exists: A to this server, proxied, made by CloudOps" test "$(jget "[f\"{r['type']} {r['content']} {r['proxied']} {r['managed']}\" for r in d['result']['records'] if r['name'] == '$HOST']" <<<"$records")" = "[\"A $(sed -n 's/^CLOUDOPS_PUBLIC_IP=//p' /srv/cloudops/panel/shared/.env | tr -d '"' | head -n1) True True\"]"
 NS=$(call dns.zone.status "{\"zones\":[\"$ZONE\"]}" | jget '(d["result"]["zones"][0]["name_servers"] or [""])[0]')
-EDGE=$(dig +short +time=3 +tries=2 @"$NS" "$HOST" A | grep -E '^[0-9.]+$' | head -n1)
+edge() { dig +short +time=3 +tries=2 @"$NS" "$HOST" A | grep -E '^[0-9.]+$' | head -n1; }
+wait_for 180 bash -c "[[ -n \$(dig +short +time=3 +tries=1 @'$NS' '$HOST' A | grep -E '^[0-9.]+\$') ]]" # a new record reaches Cloudflare's nameservers within seconds
+EDGE=$(edge)
 check "S2 Cloudflare's nameserver ($NS) answers with a Cloudflare address ($EDGE), not the server's (proxied)" bash -c "[[ -n '$EDGE' && '$EDGE' != '$(sed -n 's/^CLOUDOPS_PUBLIC_IP=//p' /srv/cloudops/panel/shared/.env | tr -d '"' | head -n1)' ]]"
 
 echo "== S3. HTTPS =="
@@ -171,7 +173,11 @@ get "/applications/$SLUG/settings" >/dev/null
 post "/applications/$SLUG/suspend" "confirm_suspend=$SLUG" >/dev/null
 check "S6 suspended: the agent records it, the panel shows it" bash -c "[[ \$(setpriv --reuid=cloudops --regid=cloudops --init-groups $AGENT call app.read '{\"slug\":\"$SLUG\"}' 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"result\"][\"application\"].get(\"suspended\"))') == True ]] && curl -s -b '$JAR' $PANEL/applications/$SLUG | grep -q 'This website is suspended.'"
 check "S6 visitors get 503 with the neutral page, over HTTPS through Cloudflare" bash -c "[[ \$(curl -s -o '$WORK/susp' -w '%{http_code}' --max-time 20 --resolve '$HOST:443:$EDGE' 'https://$HOST/?s=1') == 503 ]] && grep -q 'temporarily unavailable' '$WORK/susp'"
-check "S6 a deployment waits while it is suspended" bash -c "get() { curl -s -b '$JAR' -c '$JAR' -o '$WORK/b2' $PANEL\$1; }; true"
+before=$(deploys)
+get "/applications/$SLUG/files?area=source" >/dev/null
+post "/applications/$SLUG/deployments" >/dev/null
+get "/applications/$SLUG/deployments" >/dev/null
+check "S6 a deployment waits while it is suspended (refused, none recorded)" bash -c "grep -q 'The website is suspended' '$WORK/body' && [[ \$(mysql --protocol=socket -uroot -N -B cloudops_panel -e 'SELECT COUNT(*) FROM deployments WHERE application_id=$(app_id)') == $before ]]"
 get "/applications/$SLUG/settings" >/dev/null
 post "/applications/$SLUG/resume" >/dev/null
 check "S6 resumed: the page answers again (Version 2)" wait_for 20 bash -c "curl -s --max-time 20 --resolve '$HOST:443:$EDGE' 'https://$HOST/?s=2' | grep -q 'Version 2'"
