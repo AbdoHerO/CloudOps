@@ -766,25 +766,49 @@ database when it creates tables.
 Tests on the server: `import` 25/25, `files` 45/45, `m2` 60/60, `m3` 72/72, `db` 46/46,
 `backup` 56/56; the suites' websites and the fixture were removed afterwards (nothing left).
 
-## Built, not installed yet: M9, M10, M4 · agent 0.13.0, panel at `5557db9` or later (2026-10-09)
+## Hosting platform M9, M10, M4 · agent 0.13.0, panel release 20261009T082906Z (2026-10-09)
 
-The code is pushed and green in CI. The installs were not made: a production install needs the
-owner's go-ahead in this session. What installing changes, when it is done:
+Installed with the owner's authorisation of 2026-10-09 (code at `72cc743`), after checking the
+server identity (`always-free-arm`, machine-id `806b55f5d924`).
 
 | Change | Where |
 |---|---|
-| Agent 0.12.0 → 0.13.0: `dns.zone.connect`, `dns.zone.disconnect`, `dns.zone.status`, `dns.records.list`, `dns.record.set`, `dns.record.delete`, `tls.zone.remove` | `/usr/local/sbin/cloudops-agent` (`install-agent.sh --apply --binary --sha256`) |
-| Nothing new on disk until the owner connects a domain's DNS. Then the token goes to `/etc/cloudops/dns/<domain>.token` (root 0600, folder 0700) | `/etc/cloudops/dns` (CloudOps-owned) |
-| Panel migrations: `activity_log` (M9); `hosting_accounts`, `hosting_account_user`, `users.is_admin`, `applications.hosting_account_id`, `activity_log.hosting_account_id` (M10); `domains` (M4) | panel database (`install-panel.sh --apply --tarball --sha256`) |
-| Data: existing websites go to a hosting account named **Main**; the existing owner becomes its owner and an administrator; domains already secured appear under Domains & SSL, in Main | panel database |
+| Agent 0.12.0 → 0.13.0 (SHA-256 `d491ec7f1fff56a92b94212317990ab3f8f028ed4ef063f3ab427a390659d74a`): `dns.zone.connect`, `dns.zone.disconnect`, `dns.zone.status`, `dns.records.list`, `dns.record.set`, `dns.record.delete`, `tls.zone.remove` | `/usr/local/sbin/cloudops-agent` (install-agent.sh, verified) |
+| Panel release `20261009T082906Z` (SHA-256 `50d6de5f0ff2923b83f43ba0e8ff75982aa4c26ed17e6407b7c66db70e667703`); release `20261009T031749Z` removed (the installer keeps the last ones) | `/srv/cloudops/panel` (install-panel.sh, verified) |
+| Migrations: `activity_log` (M9); `hosting_accounts`, `hosting_account_user`, `users.is_admin`, `applications.hosting_account_id`, `activity_log.hosting_account_id` (M10); `domains` (M4) | panel database `cloudops_panel` |
+| Data: hosting account **Main** created; the owner account is its owner and an administrator; `abdocloud.com` adopted as a verified managed domain of Main (`cloudops:domains:adopt`, run by the installer) | panel database |
 
-No firewall, no Nginx outside CloudOps' own sites, no CloudForge resource is touched.
+Nothing else changed:
 
-**Undo:** reinstall the previous panel release and agent 0.12.0. The new tables and columns are
-ignored by the older code. `/etc/cloudops/dns` can be removed.
+- `/etc/cloudops/dns` does not exist yet; it is created when the owner connects a domain's DNS.
+- The firewall, `/etc/nginx` and the two panel sites are unchanged (installer checks).
+- No new listener: only Nginx on 80/443, SSH, and the OS's rpcbind.
 
-**After installing, run:**
+**Verified on the server after installing:**
 
-- the server suites, including the new DNS operations against Cloudflare, once a domain's token
-  is connected;
-- the domain steps of the acceptance test (add, verify, DNS, HTTPS) on a real domain.
+| Suite | Result |
+|---|---|
+| m1 / m2 / panel / m3 | 40/40, 60/60, 13/13, 72/72 |
+| webhook / db / workers / backup | 29/29, 46/46, 40/40, 56/56 |
+| auth (now also the Domains & SSL, domain, audit log and Accounts pages) | 56/56 |
+| tls / files / import | 59/59, 45/45, 25/25 |
+| dns (new: live Cloudflare API, no real token) | 14/14 |
+| acceptance | 48/48 checks; items 12–13 blocked (a public DNS record is needed) |
+| hosting | 123/123 |
+
+The suites' fixture and deploy keys were removed afterwards: nothing left. The first auth run
+failed 21 checks because the server still had the previous copy of the suite, whose temporary
+account was not an administrator under M10. The suite was updated (`f668ea6`) and passed 56/56.
+
+**Waiting on the owner:**
+
+- A Cloudflare token for `abdocloud.com` only ("Edit zone DNS" template, Specific zone →
+  abdocloud.com), pasted on Domains & SSL → abdocloud.com → Cloudflare DNS.
+- With it, CloudOps creates the DNS records of new addresses. This also unblocks acceptance items
+  12–13 and the live record test (create, then delete, a CloudOps record).
+
+**Undo:**
+
+- Reinstall the previous panel release and agent 0.12.0. The new tables and columns are ignored
+  by the older code.
+- `/etc/cloudops/dns` can be removed once a token was connected.

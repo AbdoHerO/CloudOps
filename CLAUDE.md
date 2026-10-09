@@ -71,10 +71,10 @@ production server keeps no test fixture (suites run through `agent/test/run-serv
 
 Master plan, end of 2026-10-09:
 
-- **Done in code, tested in CI:** M4–M12.
-- **Running on the server:** agent 0.12.0 and the panel up to M8/M11. Agent 0.13 and the panel
-  migrations for M9 (audit log), M10 (hosting accounts) and M4 (managed domains) are built but
-  not installed: production installs wait for the owner's go-ahead.
+- **Done and installed:** M4–M12. Agent 0.13.0 and panel release `20261009T082906Z` run on the
+  server, and every server suite passes (`docs/CLOUDOPS-SERVER-STATE.md`, last section).
+- **Waiting on the owner:** a Cloudflare token for one domain only, pasted in the panel, so that
+  CloudOps creates DNS records.
 - **Security model:** `docs/SECURITY-MODEL.md`. **Domains:** `docs/MULTI-DOMAIN.md`.
   **Hosting features:** `docs/HOSTING-PLATFORM.md`, `docs/FILE-MANAGER.md`.
 - Every route about one website or domain goes through `AuthorizeWebsite`; a new route must be

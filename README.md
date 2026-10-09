@@ -11,7 +11,7 @@ installation, Docker, Jenkins, Cloudflare zones) is CloudForge, the owner's exis
 > **V1 acceptance: 26 of 26 items pass ([docs/V1-ACCEPTANCE.md](docs/V1-ACCEPTANCE.md)); `https://abdocloud.com` is served by CloudOps.**
 > **The panel is online at https://panel.abdocloud.com behind Cloudflare Access, owner account created in the browser ([docs/PANEL-ACCESS.md](docs/PANEL-ACCESS.md)).**
 > **Hosting workflow (create → domains → deploy → rollback → delete): H1–H25, 123/123 ([docs/HOSTING-WORKFLOW.md](docs/HOSTING-WORKFLOW.md)); certificates: [docs/CERTIFICATES.md](docs/CERTIFICATES.md).**
-> **Hosting platform (master plan M4–M12, 2026-10-09).** In code and tested in CI:
+> **Hosting platform (master plan M4–M12, 2026-10-09).** Installed on the server (agent 0.13.0), every server suite passing:
 > - independent managed domains with zone-only Cloudflare DNS ([docs/MULTI-DOMAIN.md](docs/MULTI-DOMAIN.md));
 > - a browser File Manager ([docs/FILE-MANAGER.md](docs/FILE-MANAGER.md));
 > - websites from a ZIP, hosting jobs, the redesigned panel, a plain-language audit log, hosting
