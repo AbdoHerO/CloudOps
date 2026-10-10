@@ -19,5 +19,5 @@ const server = http.createServer((req, res) => {
   if (req.url === '/') return send(200, 'CloudOps Node.js app public\n', 'text/plain; charset=utf-8');
   return send(404, { error: 'not found' });
 });
-server.listen(port, process.env.HOST || '127.0.0.1');
+server.listen(port)  // every interface: CloudOps must refuse this release;
 process.on('SIGTERM', () => server.close(() => process.exit(0)));
