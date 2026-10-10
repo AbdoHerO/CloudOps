@@ -52,6 +52,28 @@ func TestANextJSSiteProxiesToItsActiveSlot(t *testing.T) {
 	}
 }
 
+func TestANodeAppSiteProxiesToItsSlot(t *testing.T) {
+	p := SiteParams{Slug: "books", Type: "node", Hostnames: []string{"books.example.com"}, AppDir: "/srv/cloudops/apps/books", PHPVersion: "8.3",
+		DocumentRoot: ".", Proxy: "127.0.0.1:42002", Socket: "/run/x.sock"}
+	b, err := RenderSite(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := string(b)
+	for _, want := range []string{"proxy_pass http://127.0.0.1:42002;", "client_max_body_size 64m;", "proxy_set_header X-Forwarded-Proto $scheme;"} {
+		if !strings.Contains(site, want) {
+			t.Fatalf("missing %q in:\n%s", want, site)
+		}
+	}
+	if strings.Contains(site, "fastcgi") {
+		t.Fatal("a Node.js app never reaches PHP")
+	}
+	p.Proxy = ""
+	if b, err = RenderSite(p); err != nil || !strings.Contains(string(b), "root /srv/cloudops/apps/books/current;") {
+		t.Fatalf("placeholder before the first deployment: %v\n%s", err, b)
+	}
+}
+
 func TestSiteParametersAreCheckedPerType(t *testing.T) {
 	base := SiteParams{Slug: "shop", Hostnames: []string{"shop.example.com"}, AppDir: "/srv/cloudops/apps/shop", PHPVersion: "8.3", Socket: "/run/x.sock"}
 	for name, p := range map[string]SiteParams{
@@ -59,7 +81,7 @@ func TestSiteParametersAreCheckedPerType(t *testing.T) {
 		"a proxy on a PHP site":                 {Type: "laravel", DocumentRoot: "public", Proxy: "127.0.0.1:42000"},
 		"a proxy elsewhere than 127.0.0.1":      {Type: "nextjs", DocumentRoot: ".", Proxy: "10.0.0.5:42000"},
 		"a proxy with something after the port": {Type: "nextjs", DocumentRoot: ".", Proxy: "127.0.0.1:42000; deny all"},
-		"an unknown type":                       {Type: "node", DocumentRoot: "."},
+		"an unknown type":                       {Type: "django", DocumentRoot: "."},
 		"an unknown folder":                     {Type: "static", DocumentRoot: "../etc"},
 	} {
 		q := base

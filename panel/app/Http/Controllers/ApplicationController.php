@@ -68,8 +68,8 @@ final class ApplicationController
             'primary_domain' => ['required', 'string', 'max:253', 'regex:'.self::HOSTNAME],
             'additional_domains' => ['nullable', 'string', 'max:2300'],
             // PHP websites: public/ or the root; a static website: also a build output folder (a
-            // Next.js website has none: what the wizard sends is not used).
-            'document_root' => ['nullable', in_array($request->input('type'), ['static', 'nextjs'], true) ? 'in:'.implode(',', SettingsController::STATIC_ROOTS) : 'in:public,.'],
+            // Next.js website or a Node.js app has none: what the wizard sends is not used).
+            'document_root' => ['nullable', in_array($request->input('type'), ['static', 'nextjs', 'node'], true) ? 'in:'.implode(',', SettingsController::STATIC_ROOTS) : 'in:public,.'],
             'spa_fallback' => ['nullable', 'boolean'],
             'memory_mb' => ['nullable', 'integer', 'in:'.implode(',', SettingsController::MEMORY_CHOICES)],
             'health_path' => ['nullable', 'string', 'max:200', 'regex:'.self::HEALTH_PATH, 'not_regex:/\.\./'],
@@ -111,8 +111,8 @@ final class ApplicationController
         try {
             $created = $provisioner->create($data['slug'], $data['type'], $data['php_version'] ?? '8.3', $hostnames, $data['repository_url'], $data['branch'], [
                 'name' => $data['name'] ?? null,
-                // A Next.js website is served by its process: no public folder to choose.
-                'document_root' => $data['type'] === 'nextjs' ? null : ($data['document_root'] ?? null),
+                // A Next.js website or a Node.js app is served by its process: no public folder to choose.
+                'document_root' => in_array($data['type'], ['nextjs', 'node'], true) ? null : ($data['document_root'] ?? null),
                 'health_path' => $data['health_path'] ?? null,
                 'migrate_on_deploy' => $laravel && $request->boolean('migrate_on_deploy'),
                 // A static website runs no code on the server: it has no database.
@@ -121,7 +121,7 @@ final class ApplicationController
                 'workers' => $laravel ? (int) ($data['workers'] ?? 0) : 0,
                 'scheduler' => $laravel && $request->boolean('scheduler'),
                 'spa_fallback' => $data['type'] === 'static' && $request->boolean('spa_fallback'),
-                'memory_mb' => $data['type'] === 'nextjs' && ($data['memory_mb'] ?? null) !== null ? (int) $data['memory_mb'] : null,
+                'memory_mb' => in_array($data['type'], ['nextjs', 'node'], true) && ($data['memory_mb'] ?? null) !== null ? (int) $data['memory_mb'] : null,
                 'account' => $account->id,
                 'adopt_backups' => Access::user()->is_admin && $request->boolean('adopt_backups'),
             ]);
@@ -150,7 +150,7 @@ final class ApplicationController
             $record = $agent->application($application->slug);
             $releases = $agent->deployments($application->slug, 5);
             $deployKey = $agent->deployKey($application->slug);
-            $runtime = $application->isNextJs() ? $agent->runtimeStatus($application->slug) : null;
+            $runtime = $application->hasRuntime() ? $agent->runtimeStatus($application->slug) : null;
         } catch (AgentError $e) {
             $agentError = "{$e->errorCode}: {$e->getMessage()}";
         } catch (AgentException $e) {

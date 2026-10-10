@@ -653,10 +653,10 @@ var siteTemplate = template.Must(template.New("site").Funcs(template.FuncMap{"jo
     }
     error_page 404 /404.html;
 {{- end}}
-{{else if and (eq .Type "nextjs") .Proxy}}
-    # A Next.js website: its own Node.js process, as the website user, on 127.0.0.1.
+{{else if and (or (eq .Type "nextjs") (eq .Type "node")) .Proxy}}
+    # A Next.js website or a Node.js app: its own Node.js process, as the website user, on 127.0.0.1.
     charset utf-8;
-    client_max_body_size 16m;
+    client_max_body_size 64m;
     server_tokens off;
 
     access_log {{.LogDir}}/{{.Slug}}-access.log;
@@ -680,8 +680,8 @@ var siteTemplate = template.Must(template.New("site").Funcs(template.FuncMap{"jo
         proxy_read_timeout 60s;
         proxy_send_timeout 60s;
     }
-{{else if eq .Type "nextjs"}}
-    # A Next.js website before its first deployment: the placeholder page.
+{{else if or (eq .Type "nextjs") (eq .Type "node")}}
+    # A Next.js website or a Node.js app before its first deployment: the placeholder page.
     root {{.Root}};
     index index.html;
     server_tokens off;
@@ -785,10 +785,10 @@ server {
 // RenderSite renders the HTTP site of an application.
 func RenderSite(p SiteParams) ([]byte, error) {
 	if !slugRe.MatchString(p.Slug) || !pathRe.MatchString(p.AppDir) || !pathRe.MatchString(p.Socket) ||
-		!versionRe.MatchString(p.PHPVersion) || !slices.Contains([]string{"laravel", "php", "static", "nextjs"}, p.Type) || len(p.Hostnames) == 0 {
+		!versionRe.MatchString(p.PHPVersion) || !slices.Contains([]string{"laravel", "php", "static", "nextjs", "node"}, p.Type) || len(p.Hostnames) == 0 {
 		return nil, errors.New("nginx: invalid site parameters")
 	}
-	if p.Proxy != "" && (p.Type != "nextjs" || !proxyRe.MatchString(p.Proxy)) {
+	if p.Proxy != "" && ((p.Type != "nextjs" && p.Type != "node") || !proxyRe.MatchString(p.Proxy)) {
 		return nil, errors.New("nginx: invalid proxy address")
 	}
 	if (p.Type == "laravel" || p.Type == "php") && p.DocumentRoot != "public" && p.DocumentRoot != "." {
@@ -807,7 +807,7 @@ func RenderSite(p SiteParams) ([]byte, error) {
 	default:
 		return nil, errors.New("nginx: invalid document root")
 	}
-	if p.Type == "nextjs" {
+	if p.Type == "nextjs" || p.Type == "node" {
 		root = p.AppDir + "/current" // the placeholder page, until the runtime serves
 	}
 	logDir, certDir := or(p.LogDir, LogDir), or(p.CertDir, CertDir)

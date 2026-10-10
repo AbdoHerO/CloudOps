@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Http;
 /**
  * Application health: the health path through Nginx (with the application's Host header, on
  * 127.0.0.1 until Phase 8 gives the hostnames HTTPS), the state of its queue workers and, for a
- * Next.js website, of its Node.js process.
+ * Next.js website or a Node.js app, of its Node.js process.
  */
 final class Monitor
 {
@@ -54,7 +54,7 @@ final class Monitor
             $detail ??= 'worker state unknown (agent unreachable)';
         }
         $processOk = true;
-        if ($app->isNextJs()) {
+        if ($app->hasRuntime()) {
             try {
                 $state = $this->agent->runtimeStatus($app->slug)['state'];
                 $processOk = $state === 'running';

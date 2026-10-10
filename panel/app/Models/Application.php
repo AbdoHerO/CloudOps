@@ -17,7 +17,7 @@ use Illuminate\Support\Carbon;
  *
  * @property string $slug
  * @property ?string $name
- * @property string $type laravel, php, static (files served by Nginx) or nextjs (a Node.js process)
+ * @property string $type laravel, php, static (files served by Nginx), nextjs or node (each its own Node.js process)
  * @property string $source git or upload (deployed from the files uploaded to its source folder)
  * @property string $repository_url empty for an upload website
  * @property string $repository_branch
@@ -52,7 +52,7 @@ class Application extends Model
     }
 
     /** The website types and their names in the panel. */
-    public const TYPES = ['laravel' => 'Laravel', 'php' => 'Plain PHP', 'static' => 'Static site', 'nextjs' => 'Next.js'];
+    public const TYPES = ['laravel' => 'Laravel', 'php' => 'Plain PHP', 'static' => 'Static site', 'nextjs' => 'Next.js', 'node' => 'Node.js app'];
 
     public function typeLabel(): string
     {
@@ -65,10 +65,16 @@ class Application extends Model
         return $this->type === 'laravel' || $this->type === 'php';
     }
 
-    /** Served by its own Node.js process (next start) behind Nginx. */
+    /** A Next.js website: `next start` behind Nginx. */
     public function isNextJs(): bool
     {
         return $this->type === 'nextjs';
+    }
+
+    /** Served by its own Node.js process behind Nginx: a Next.js website or a Node.js app (npm start). */
+    public function hasRuntime(): bool
+    {
+        return $this->type === 'nextjs' || $this->type === 'node';
     }
 
     public function isStatic(): bool

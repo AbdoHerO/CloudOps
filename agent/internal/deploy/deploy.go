@@ -287,7 +287,7 @@ func (r *run) skip(name, why string) {
 func (r *run) execute(ctx context.Context, opts Options) {
 	defer r.finish()
 	switch r.app.Type {
-	case apps.TypeNextJS:
+	case apps.TypeNextJS, apps.TypeNode:
 		r.executeNext(ctx)
 		return
 	case apps.TypeStatic:
@@ -551,7 +551,7 @@ func (r *run) permissions(ctx context.Context) (string, error) {
 }
 
 func (r *run) linkShared() (string, error) {
-	node := r.app.Type == apps.TypeNextJS || r.app.Type == apps.TypeStatic
+	node := r.app.HasRuntime() || r.app.Type == apps.TypeStatic
 	if !node {
 		if err := r.e.FS.RemoveAll(r.release + "/storage"); err != nil {
 			return "", err
@@ -883,7 +883,7 @@ func (e *Engine) Revert(ctx context.Context, slug, target string) (Record, error
 	if app.Repository != nil && !app.Uploaded() {
 		r.rec.Ref = app.Repository.Branch
 	}
-	if app.Type == apps.TypeNextJS {
+	if app.HasRuntime() {
 		r.revertNextTo(ctx, app, target, current)
 		return r.rec, nil
 	}

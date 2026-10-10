@@ -153,10 +153,29 @@ func (r *run) validateNext() (string, error) {
 	return "Next.js " + version + ", build script: " + pkg.Scripts["build"], nil
 }
 
-// executeNext deploys a Next.js website: built from Git, then started in the inactive process
-// slot and health-checked there, then given the traffic; the previous slot stops last. A failure
-// before the switch leaves the live slot serving; after it, traffic goes back to the previous
-// slot, still running.
+// validateNodeApp: a Node.js app with a start script (npm start) and a lockfile.
+func (r *run) validateNodeApp() (string, error) {
+	pkg, ok := readPackageJSON(r.release + "/package.json")
+	if !ok {
+		return "", errors.New("package.json is missing or not valid JSON")
+	}
+	if pkg.Scripts["start"] == "" {
+		return "", errors.New(`package.json has no "start" script (CloudOps runs npm start)`)
+	}
+	if !fileExists(r.release + "/package-lock.json") {
+		return "", errors.New("a package-lock.json is required (npm ci installs exactly what it lists)")
+	}
+	detail := "Node.js app, start script: " + pkg.Scripts["start"]
+	if pkg.Scripts["build"] != "" {
+		detail += "; build script: " + pkg.Scripts["build"]
+	}
+	return detail, nil
+}
+
+// executeNext deploys a Next.js website or a Node.js app: built from Git, then started in the
+// inactive process slot and health-checked there, then given the traffic; the previous slot
+// stops last. A failure before the switch leaves the live slot serving; after it, traffic goes
+// back to the previous slot, still running.
 func (r *run) executeNext(ctx context.Context) {
 	rt := r.e.Runtime
 	if rt == nil || r.app.Runtime == nil {
@@ -169,7 +188,12 @@ func (r *run) executeNext(ctx context.Context) {
 		r.failBeforeSwitch()
 		return
 	}
-	if !r.step("validate", r.validateNext) {
+	nodeApp := r.app.Type == apps.TypeNode
+	validate := r.validateNext
+	if nodeApp {
+		validate = r.validateNodeApp
+	}
+	if !r.step("validate", validate) {
 		r.failBeforeSwitch()
 		return
 	}
@@ -183,13 +207,15 @@ func (r *run) executeNext(ctx context.Context) {
 		r.failBeforeSwitch()
 		return
 	}
-	if !r.step("npm_build", func() (string, error) { return r.cmd(ctx, 20*time.Minute, Node, NPMCli, "run", "build") }) {
+	if pkg, _ := readPackageJSON(r.release + "/package.json"); nodeApp && pkg.Scripts["build"] == "" {
+		r.skip("npm_build", "no build script in package.json")
+	} else if !r.step("npm_build", func() (string, error) { return r.cmd(ctx, 20*time.Minute, Node, NPMCli, "run", "build") }) {
 		r.failBeforeSwitch()
 		return
 	}
 	if !r.step("permissions", func() (string, error) {
-		// Nginx never reads a Next.js release (it proxies): the release stays private to the
-		// website user (builds run with umask 0077).
+		// Nginx never reads the release of a Node.js process (it proxies): the release stays
+		// private to the website user (builds run with umask 0077).
 		if _, err := r.cmd(ctx, time.Minute, Chmod, "u=rwx,g=,o=", "--", r.release); err != nil {
 			return "", err
 		}

@@ -35,7 +35,7 @@
                         <x-icon :name="$secure ? 'lock' : 'globe'" :size="13" />{{ $primary }}<x-icon name="arrow-up-right" :size="13" />
                     </a>
                 @endif
-                <span>{{ $application->runsPhp() ? ($application->type === 'laravel' ? 'Laravel · ' : '').'PHP '.$application->php_version : ($application->isNextJs() ? 'Next.js · Node.js' : 'Static site') }}</span>
+                <span>{{ $application->runsPhp() ? ($application->type === 'laravel' ? 'Laravel · ' : '').'PHP '.$application->php_version : ($application->isNextJs() ? 'Next.js · Node.js' : ($application->hasRuntime() ? 'Node.js app' : 'Static site')) }}</span>
                 @if ($application->name)<span class="mono text-xs muted">{{ $application->slug }}</span>@endif
             </div>
         </div>

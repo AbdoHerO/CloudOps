@@ -124,7 +124,7 @@
         "repository": { "$ref": "common.schema.json#/$defs/repository" },
         "adopt_backups": { "description": "Backups kept from an earlier website of the same name become this website's; without it, such backups refuse the slug.", "type": "boolean" },
         "spa_fallback": { "description": "static websites: serve index.html for paths that are not files.", "type": "boolean" },
-        "memory_mb": { "description": "nextjs websites: the process memory limit (default 512).", "type": "integer", "enum": [256, 512, 1024, 2048] }
+        "memory_mb": { "description": "nextjs and node websites: the process memory limit (default 512).", "type": "integer", "enum": [256, 512, 1024, 2048] }
       }
     },
     "app.create.result": {
@@ -612,7 +612,7 @@
         "health_path": { "$ref": "common.schema.json#/$defs/healthPath" },
         "document_root": { "description": "static websites only.", "$ref": "common.schema.json#/$defs/documentRoot" },
         "spa_fallback": { "description": "static websites only.", "type": "boolean" },
-        "memory_mb": { "description": "nextjs websites only; restarts the process without downtime.", "type": "integer", "enum": [256, 512, 1024, 2048] }
+        "memory_mb": { "description": "nextjs and node websites only; restarts the process without downtime.", "type": "integer", "enum": [256, 512, 1024, 2048] }
       }
     },
     "app.update.result": { "$ref": "#/$defs/app.read.result" },

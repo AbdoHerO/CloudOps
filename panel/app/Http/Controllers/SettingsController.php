@@ -18,14 +18,15 @@ use Illuminate\Http\Request;
  * Settings of an application: name, repository, branch, health path, migrations on webhook
  * deployments, and deletion. The source settings are the agent's (app.update); the next
  * deployment uses them. A static website also has its public folder and single-page fallback
- * (applied at once), a Next.js website its memory limit and a restart (docs/NODE-RUNTIME.md).
+ * (applied at once), a Next.js website or a Node.js app its memory limit and a restart
+ * (docs/NODE-RUNTIME.md).
  */
 final class SettingsController
 {
     /** The public folders of a static website (contracts: documentRoot). */
     public const STATIC_ROOTS = ['.', 'public', 'dist', 'out', 'build'];
 
-    /** The memory limits of a Next.js website, in MB (contracts: memory_mb). */
+    /** The memory limits of a Next.js website or a Node.js app, in MB (contracts: memory_mb). */
     public const MEMORY_CHOICES = [256, 512, 1024, 2048];
 
     public function edit(Application $application, Agent $agent): View
@@ -35,7 +36,7 @@ final class SettingsController
         $agentError = null;
         try {
             $record = $agent->application($application->slug);
-            $runtime = $application->isNextJs() ? $agent->runtimeStatus($application->slug) : null;
+            $runtime = $application->hasRuntime() ? $agent->runtimeStatus($application->slug) : null;
         } catch (AgentError $e) {
             $agentError = "{$e->errorCode}: {$e->getMessage()}";
         } catch (AgentException $e) {
@@ -49,11 +50,12 @@ final class SettingsController
 
     /**
      * How the website is served: a static website's public folder and single-page fallback (the
-     * site changes at once), a Next.js website's memory limit (it restarts without downtime).
+     * site changes at once), the memory limit of a Next.js website or a Node.js app (it restarts
+     * without downtime).
      */
     public function hosting(Request $request, Application $application, Agent $agent): RedirectResponse
     {
-        abort_unless($application->isStatic() || $application->isNextJs(), 404);
+        abort_unless($application->isStatic() || $application->hasRuntime(), 404);
         if ($application->isStatic()) {
             /** @var array{document_root: string} $data */
             $data = $request->validate(['document_root' => ['required', 'in:'.implode(',', self::STATIC_ROOTS)], 'spa_fallback' => ['nullable', 'boolean']]);
@@ -91,16 +93,16 @@ final class SettingsController
         Activity::log('website.hosting', 'Changed how the website is served: '.implode(', ', $what), $application);
 
         return redirect()->route('settings.edit', $application)->with('status', 'Saved: '.implode(', ', $what)
-            .($application->isNextJs() ? ' (a running website restarted without downtime).' : ', live now.'));
+            .($application->hasRuntime() ? ' (a running website restarted without downtime).' : ', live now.'));
     }
 
     /**
-     * Restart a Next.js website without downtime: the other process slot starts the live
+     * Restart a Next.js website or a Node.js app without downtime: the other process slot starts the live
      * release, passes its health check, then takes the traffic before the old one stops.
      */
     public function restart(Application $application, Agent $agent): RedirectResponse
     {
-        abort_unless($application->isNextJs(), 404);
+        abort_unless($application->hasRuntime(), 404);
         try {
             $r = $agent->runtimeRestart($application->slug);
         } catch (AgentError $e) {

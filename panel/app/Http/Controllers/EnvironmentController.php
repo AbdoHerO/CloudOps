@@ -70,6 +70,7 @@ final class EnvironmentController
     {
         return match (true) {
             $refreshed && $application->isNextJs() => '. The website restarted on the new values without downtime (a NEXT_PUBLIC_ value needs a new deployment).',
+            $refreshed && $application->hasRuntime() => '. The app restarted on the new values without downtime.',
             $refreshed => '. The website uses it now.',
             $application->isStatic() => '. The next deployment builds with it.',
             default => '. It applies from the next deployment.',

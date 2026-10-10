@@ -77,6 +77,11 @@
                         <span class="choice-icon"><x-icon name="hexagon" :size="18" /></span>
                         <span><strong>Next.js</strong><span class="choice-text">Server rendering, API routes, middleware and images: its own Node.js process.</span></span>
                     </label>
+                    <label class="choice">
+                        <input type="radio" name="type" value="node" @checked(old('type') === 'node') data-summary-source data-summary-label="Node.js app">
+                        <span class="choice-icon"><x-icon name="server" :size="18" /></span>
+                        <span><strong>Node.js app</strong><span class="choice-text">Any Node.js server (Express, Fastify, plain http…) started with <span class="mono">npm start</span>.</span></span>
+                    </label>
                 </div>
             </fieldset>
             <div class="field max-w-[200px]" data-show-for-type="laravel php">
@@ -84,6 +89,7 @@
                 <select class="select" id="php_version" name="php_version"><option value="8.3">PHP 8.3</option></select>
             </div>
             <p class="flex gap-2 text-[13px] soft" data-show-for-type="nextjs"><x-icon name="info" :size="15" class="mt-0.5 flex-none" /> The server's Node.js runs <span class="mono">npm ci</span> and <span class="mono">next build</span>, then <span class="mono">next start</span> as the website's own user. The repository needs a <span class="mono">package-lock.json</span>.</p>
+            <p class="flex gap-2 text-[13px] soft" data-show-for-type="node"><x-icon name="info" :size="15" class="mt-0.5 flex-none" /> The server's Node.js runs <span class="mono">npm ci</span> (and <span class="mono">npm run build</span> if there is one), then <span class="mono">npm start</span> as the website's own user. The app must listen on the port in <span class="mono">PORT</span> and on <span class="mono">127.0.0.1</span> (given in <span class="mono">HOST</span>); the repository needs a <span class="mono">package-lock.json</span>.</p>
         </div>
         @include('applications._wizard-foot', ['first' => true])
     </section>
@@ -149,7 +155,7 @@
     <section class="card section" data-wizard-step>
         <div class="card-head"><div><h2>Options</h2><p class="mt-1 text-[13px] soft">The defaults suit most websites. Everything can be changed later.</p></div></div>
         <div class="card-pad grid gap-5">
-            <div data-show-for-type="laravel php nextjs">
+            <div data-show-for-type="laravel php nextjs node">
                 <label class="check"><input type="checkbox" name="database" value="1" @checked(old('database', old('_token') === null)) data-summary-source data-summary-label="Yes"> <span><strong class="font-medium">Create a MySQL database</strong><br><span class="text-[13px] soft">Its own user and password, written into the website's settings (<span class="mono">.env</span>) automatically.</span></span></label>
             </div>
             <div class="grid gap-4 rounded-xl border border-line p-4" data-show-for-type="static">
@@ -166,7 +172,7 @@
                 </div>
                 <label class="check"><input type="checkbox" name="spa_fallback" value="1" @checked(old('spa_fallback')) data-summary-source data-summary-label="On"> <span><strong class="font-medium">Single-page app</strong><br><span class="text-[13px] soft">Addresses that are not files open <span class="mono">index.html</span>, so React Router or Vue Router pages work on reload and from links. Leave off for a multi-page site (missing pages answer 404).</span></span></label>
             </div>
-            <div class="grid gap-4 rounded-xl border border-line p-4" data-show-for-type="nextjs">
+            <div class="grid gap-4 rounded-xl border border-line p-4" data-show-for-type="nextjs node">
                 <div class="field max-w-xs">
                     <label class="label" for="memory_mb">Memory limit</label>
                     <select class="select" id="memory_mb" name="memory_mb" data-summary-source>
@@ -214,6 +220,7 @@
                         <label class="label" for="environment">Extra settings (.env)</label>
                         <textarea class="textarea code min-h-[120px]" id="environment" name="environment" spellcheck="false" autocomplete="off" placeholder="MAIL_MAILER=smtp&#10;MAIL_HOST=smtp.example.com">{{ old('environment') }}</textarea>
                         <span class="help" data-show-for-type="laravel php">One <span class="mono">NAME=value</span> per line. CloudOps already sets the essentials (production mode, debug off, the website address and a secure application key).</span>
+                        <span class="help" data-show-for-type="node">One <span class="mono">NAME=value</span> per line, in the app's <span class="mono">.env</span> (database settings are added for you when you create a database).</span>
                         <span class="help" data-show-for-type="nextjs">One <span class="mono">NAME=value</span> per line, read by <span class="mono">next build</span> and the running server. <span class="mono">NEXT_PUBLIC_</span> values are built into the pages visitors download: never put a secret there.</span>
                         <span class="help" data-show-for-type="static">One <span class="mono">NAME=value</span> per line, read by the build only (for example <span class="mono">VITE_API_URL</span>). Whatever the build uses ends up in the published files: never put a secret here.</span>
                     </div>
@@ -232,10 +239,10 @@
             <dt>Repository</dt><dd><span class="mono" data-summary="repository_url">—</span> <span class="muted">·</span> <span class="mono" data-summary="branch">—</span></dd>
             <dt>Main domain</dt><dd data-summary="primary_domain">—</dd>
             <dt>Other domains</dt><dd data-summary="additional_domains" data-summary-empty="None">—</dd>
-            <dt data-show-for-type="laravel php nextjs">Database</dt><dd data-show-for-type="laravel php nextjs" data-summary="database" data-summary-empty="No">—</dd>
+            <dt data-show-for-type="laravel php nextjs node">Database</dt><dd data-show-for-type="laravel php nextjs node" data-summary="database" data-summary-empty="No">—</dd>
             <dt data-show-for-type="static">Folder to publish</dt><dd data-show-for-type="static" data-summary="document_root">—</dd>
             <dt data-show-for-type="static">Single-page app</dt><dd data-show-for-type="static" data-summary="spa_fallback" data-summary-empty="Off">—</dd>
-            <dt data-show-for-type="nextjs">Memory limit</dt><dd data-show-for-type="nextjs" data-summary="memory_mb">—</dd>
+            <dt data-show-for-type="nextjs node">Memory limit</dt><dd data-show-for-type="nextjs node" data-summary="memory_mb">—</dd>
             <dt data-show-for-type="laravel">Workers</dt><dd data-show-for-type="laravel"><span data-summary="workers">0</span> <span class="muted">·</span> scheduler <span data-summary="scheduler" data-summary-empty="off">—</span></dd>
         </dl>
         <div class="card-pad pt-0">

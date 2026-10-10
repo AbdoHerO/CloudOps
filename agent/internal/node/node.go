@@ -1,6 +1,6 @@
-// Package node runs Next.js websites. Each website has two systemd units, the blue-green slots
-// a and b, each running `next start` of the release its slot points to, as the website user,
-// on 127.0.0.1 (ports Port and Port+1). One slot serves; the other starts the next release (or
+// Package node runs Next.js websites and Node.js apps. Each website has two systemd units, the
+// blue-green slots a and b, each running the release its slot points to (`next start`, or the
+// app's own `npm start`), as the website user, on 127.0.0.1 (ports Port and Port+1). One slot serves; the other starts the next release (or
 // the same one, for a restart) and is health-checked on its own port before Nginx switches to it.
 //
 //	/etc/systemd/system/cloudops-<slug>-web-a.service   slot a (port P)
@@ -32,6 +32,7 @@ import (
 // Programs and limits.
 const (
 	Node      = "/usr/bin/node"
+	NPMCli    = "/usr/lib/node_modules/npm/bin/npm-cli.js"
 	Systemctl = "/usr/bin/systemctl"
 	PortMin   = 42000
 	PortMax   = 43998 // the last pair is 43998-43999
@@ -51,8 +52,15 @@ var (
 	relRe  = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$`)
 )
 
+// Kinds of process.
+const (
+	KindNextJS = "nextjs" // next start
+	KindNode   = "node"   // npm start (the app's own start script)
+)
+
 // App is what the runtime needs of a website.
 type App struct {
+	Kind       string // KindNextJS (the default) or KindNode
 	Slug       string
 	Dir        string // /srv/cloudops/apps/<slug>
 	Port       int    // slot a; slot b is Port+1
@@ -70,7 +78,8 @@ func (a App) SlotPort(slot string) int {
 }
 
 func (a App) valid() error {
-	if !slugRe.MatchString(a.Slug) || !pathRe.MatchString(a.Dir) || a.Port < PortMin || a.Port > PortMax || a.Port%2 != 0 {
+	if !slugRe.MatchString(a.Slug) || !pathRe.MatchString(a.Dir) || a.Port < PortMin || a.Port > PortMax || a.Port%2 != 0 ||
+		(a.Kind != "" && a.Kind != KindNextJS && a.Kind != KindNode) {
 		return errors.New("node: invalid application")
 	}
 	ok := false
@@ -99,6 +108,9 @@ type Manager struct {
 	Probe func(ctx context.Context, port int, host, path string) (int, error)
 	// Wait between health probes (tests shorten it).
 	Interval time.Duration
+	// Listeners returns the addresses a port is listened on (tests replace it; default: the
+	// kernel's socket tables).
+	Listeners func(port int) ([]net.IP, error)
 }
 
 func (m Manager) unitPath(slug, slot string) string {
@@ -118,7 +130,7 @@ func (m Manager) owner() (int, int) {
 
 var unitTemplate = template.Must(template.New("unit").Parse(`# Managed by the CloudOps agent - do not edit. Application: {{.Slug}}
 [Unit]
-Description=CloudOps Next.js runtime of {{.Slug}}, slot {{.Slot}} (runs as co-{{.Slug}})
+Description=CloudOps {{.Label}} runtime of {{.Slug}}, slot {{.Slot}} (runs as co-{{.Slug}})
 After=network.target
 StartLimitIntervalSec=120
 StartLimitBurst=5
@@ -129,11 +141,12 @@ User=co-{{.Slug}}
 Group=co-{{.Slug}}
 UMask=0027
 WorkingDirectory={{.Dir}}/slots/{{.Slot}}
-Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME={{.Dir}} PORT={{.Port}} HOSTNAME=127.0.0.1
-ExecStart=/usr/bin/node {{.Dir}}/slots/{{.Slot}}/node_modules/next/dist/bin/next start --port {{.Port}} --hostname 127.0.0.1
+Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME={{.Dir}} PORT={{.Port}} HOSTNAME=127.0.0.1 HOST=127.0.0.1{{if .Npm}} npm_config_update_notifier=false npm_config_fund=false npm_config_cache={{.Dir}}/.cache/npm{{end}}
+ExecStart={{.Exec}}
 Restart=always
 RestartSec=2s
-# Next.js finishes the requests in progress on SIGTERM, then exits with status 143: a clean stop.
+# On SIGTERM the process finishes the requests in progress; Next.js and npm then exit with
+# status 143: a clean stop.
 KillSignal=SIGTERM
 SuccessExitStatus=143
 TimeoutStopSec=20
@@ -170,9 +183,14 @@ func RenderUnit(a App, slot string) ([]byte, error) {
 	if !validSlot(slot) {
 		return nil, errors.New("node: invalid slot")
 	}
+	label, exec, npm := "Next.js", Node+" "+a.Dir+"/slots/"+slot+"/node_modules/next/dist/bin/next start --port "+strconv.Itoa(a.SlotPort(slot))+" --hostname 127.0.0.1", false
+	if a.Kind == KindNode {
+		// The app's own start script; it must listen on PORT, on 127.0.0.1 (HOST, HOSTNAME).
+		label, exec, npm = "Node.js", Node+" "+NPMCli+" start", true
+	}
 	var b bytes.Buffer
 	err := unitTemplate.Execute(&b, map[string]any{"Slug": a.Slug, "Slot": slot, "Dir": a.Dir, "Port": a.SlotPort(slot),
-		"MemoryMB": a.MemoryMB, "MemoryHigh": a.MemoryMB * 9 / 10})
+		"MemoryMB": a.MemoryMB, "MemoryHigh": a.MemoryMB * 9 / 10, "Label": label, "Exec": exec, "Npm": npm})
 	return b.Bytes(), err
 }
 
@@ -263,7 +281,10 @@ func (m Manager) WaitHealthy(ctx context.Context, a App, slot string, timeout ti
 	for attempt := 1; ; attempt++ {
 		code, err := probe(ctx, port, a.Host, a.HealthPath)
 		if err == nil && code >= 200 && code < 400 {
-			return fmt.Sprintf("slot %s (port %d): %s -> %d (attempt %d)", slot, port, a.HealthPath, code, attempt), nil
+			if perr := m.loopbackOnly(port); perr != nil {
+				return "", perr
+			}
+			return fmt.Sprintf("slot %s (port %d): %s -> %d (attempt %d), listening on 127.0.0.1 only", slot, port, a.HealthPath, code, attempt), nil
 		}
 		last := fmt.Sprintf("status %d", code)
 		if err != nil {
@@ -404,6 +425,75 @@ func Listening(port int) bool {
 	}
 	_ = l.Close()
 	return false
+}
+
+// loopbackOnly refuses a process that listens on another address than the loopback one: Nginx
+// is the only way in, so the port must not be reachable from the network.
+func (m Manager) loopbackOnly(port int) error {
+	list := m.Listeners
+	if list == nil {
+		list = ProcListeners
+	}
+	addrs, err := list(port)
+	if err != nil {
+		return fmt.Errorf("the listening address of port %d could not be checked: %w", port, err)
+	}
+	for _, ip := range addrs {
+		if !ip.IsLoopback() {
+			return fmt.Errorf("the process listens on %s port %d, reachable from the network: it must listen on 127.0.0.1 only (use the HOST or HOSTNAME environment variable, set to 127.0.0.1)", ip, port)
+		}
+	}
+	return nil
+}
+
+// ProcListeners reads the kernel's TCP socket tables (/proc/net/tcp and tcp6) for the addresses
+// a port is listened on.
+func ProcListeners(port int) ([]net.IP, error) {
+	var out []net.IP
+	for _, f := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return nil, err
+		}
+		out = append(out, parseListeners(string(data), port)...)
+	}
+	return out, nil
+}
+
+// parseListeners returns the local addresses of the LISTEN (state 0A) sockets on port in a
+// /proc/net/tcp or tcp6 table, whose addresses are hexadecimal 32-bit words in host order.
+func parseListeners(table string, port int) []net.IP {
+	var out []net.IP
+	for _, line := range strings.Split(table, "\n")[1:] {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || fields[3] != "0A" {
+			continue
+		}
+		hostHex, portHex, ok := strings.Cut(fields[1], ":")
+		if !ok {
+			continue
+		}
+		p, err := strconv.ParseUint(portHex, 16, 32)
+		if err != nil || int(p) != port || (len(hostHex) != 8 && len(hostHex) != 32) {
+			continue
+		}
+		raw := make([]byte, 0, len(hostHex)/2)
+		for w := 0; w < len(hostHex); w += 8 {
+			v, err := strconv.ParseUint(hostHex[w:w+8], 16, 32)
+			if err != nil {
+				raw = nil
+				break
+			}
+			raw = append(raw, byte(v), byte(v>>8), byte(v>>16), byte(v>>24)) // little-endian words
+		}
+		if raw != nil {
+			out = append(out, net.IP(raw))
+		}
+	}
+	return out
 }
 
 // HTTPStatus is the status of GET http://127.0.0.1:port<path> with the Host header, not

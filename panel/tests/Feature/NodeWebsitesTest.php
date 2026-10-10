@@ -147,6 +147,28 @@ it('refuses options of another website type and keeps PHP websites as they were'
     $this->get('/applications/shop/logs')->assertOk()->assertSee('Laravel')->assertSee('PHP errors');
 });
 
+it('creates a Node.js app with a database, deploys it with npm start and restarts it without downtime', function () {
+    $this->get('/applications/create')->assertOk()->assertSee('Node.js app')->assertSee('value="node"', false)->assertSee('npm start');
+
+    newWebsite(['slug' => 'booklet', 'type' => 'node', 'primary_domain' => 'booklet.example.com', 'memory_mb' => '1024', 'database' => '1',
+        'health_path' => '/api/health', 'spa_fallback' => '1', 'document_root' => 'dist', 'environment' => 'DB_SYNC=off'])->assertRedirect('/applications/booklet');
+
+    expect(callsOf($this->server, 'app.create')[0])->toMatchArray(['type' => 'node', 'memory_mb' => 1024, 'health_path' => '/api/health'])
+        ->not->toHaveKey('spa_fallback')->not->toHaveKey('document_root')
+        ->and($this->server->ops())->toContain('db.create')
+        ->and($this->server->env['booklet'])->toContain('DB_SYNC=off')->not->toContain('APP_KEY');
+
+    $this->get('/applications/booklet')->assertOk()->assertSee('Node.js app')->assertSee('Node.js process')->assertSee('npm start')->assertSee('Not deployed yet');
+    $this->post('/applications/booklet/deployments')->assertRedirect();
+    $this->get('/applications/booklet')->assertOk()->assertSee('Running');
+    $this->get('/applications/booklet/settings')->assertOk()->assertSee('npm start, behind Nginx')->assertSee('Restart the website');
+    $this->post('/applications/booklet/restart')->assertSessionHas('status', 'booklet restarted without downtime.');
+    $this->put('/applications/booklet/settings/hosting', ['memory_mb' => '512'])->assertSessionHas('status');
+    expect(callsOf($this->server, 'app.update'))->toBe([['slug' => 'booklet', 'memory_mb' => 512]]);
+    $this->get('/applications/booklet/logs')->assertOk()->assertSee('Node.js')->assertDontSee('PHP errors');
+    $this->get('/applications/booklet/environment')->assertOk()->assertSee('Read by the running app');
+});
+
 it('marks a Next.js website unhealthy when its process is not running', function () {
     newWebsite(['slug' => 'store', 'type' => 'nextjs', 'primary_domain' => 'store.example.com'])->assertRedirect();
     Http::fake(['*' => Http::response('ok', 200)]);

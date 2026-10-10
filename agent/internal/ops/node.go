@@ -34,7 +34,11 @@ func (d *Deps) nodeApp(a apps.Application) node.App {
 	if a.Runtime != nil {
 		rt = *a.Runtime
 	}
-	return node.App{Slug: a.Slug, Dir: d.appDir(a.Slug), Port: rt.Port, MemoryMB: rt.MemoryMB, Host: host, HealthPath: a.HealthPath}
+	kind := node.KindNextJS
+	if a.Type == apps.TypeNode {
+		kind = node.KindNode
+	}
+	return node.App{Kind: kind, Slug: a.Slug, Dir: d.appDir(a.Slug), Port: rt.Port, MemoryMB: rt.MemoryMB, Host: host, HealthPath: a.HealthPath}
 }
 
 // NodeRuntime implements deploy.Runtime.
@@ -99,7 +103,7 @@ func (n NodeRuntime) Stop(ctx context.Context, a apps.Application, slot string) 
 
 // running reports whether a Next.js website has a live process to restart.
 func running(a apps.Application) bool {
-	return a.Type == apps.TypeNextJS && a.Runtime != nil && a.Runtime.ActiveSlot != "" && !a.Suspended &&
+	return a.HasRuntime() && a.Runtime != nil && a.Runtime.ActiveSlot != "" && !a.Suspended &&
 		a.CurrentRelease != nil && *a.CurrentRelease != PlaceholderRelease
 }
 
@@ -132,8 +136,8 @@ func (d *Deps) nextApp(slug string) (apps.Application, *protocol.Error) {
 	if perr != nil {
 		return a, perr
 	}
-	if a.Type != apps.TypeNextJS || a.Runtime == nil {
-		return a, fail(protocol.CodePreconditionFailed, "this website has no Node.js runtime (it is not a Next.js website)")
+	if !a.HasRuntime() || a.Runtime == nil {
+		return a, fail(protocol.CodePreconditionFailed, "this website has no Node.js process (it is neither a Next.js website nor a Node.js app)")
 	}
 	return a, nil
 }

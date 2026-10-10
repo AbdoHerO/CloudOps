@@ -30,14 +30,18 @@ const (
 )
 
 // Types of website: Laravel and plain PHP run on PHP-FPM; a static website is files served by
-// Nginx only (built from package.json when it has a build script); a Next.js website runs its own
-// Node.js process (Runtime).
+// Nginx only (built from package.json when it has a build script); a Next.js website and a
+// Node.js app run their own Node.js process (Runtime): `next start`, or the app's `npm start`.
 const (
 	TypeLaravel = "laravel"
 	TypePHP     = "php"
 	TypeStatic  = "static"
 	TypeNextJS  = "nextjs"
+	TypeNode    = "node"
 )
+
+// HasRuntime reports whether websites of type t run their own Node.js process.
+func HasRuntime(t string) bool { return t == TypeNextJS || t == TypeNode }
 
 // DocumentRoots are the public folders a website may have (the build output of a front end:
 // dist, out, build).
@@ -130,6 +134,9 @@ func (a Application) Uploaded() bool { return a.Source == SourceUpload }
 
 // RunsPHP reports whether requests of this website reach PHP-FPM (Laravel and plain PHP).
 func (a Application) RunsPHP() bool { return a.Type == TypeLaravel || a.Type == TypePHP }
+
+// HasRuntime reports whether the website runs its own Node.js process (Next.js, Node.js app).
+func (a Application) HasRuntime() bool { return HasRuntime(a.Type) }
 
 // LinuxUserFor is the Linux user (and group) of an application.
 func LinuxUserFor(slug string) string { return "co-" + slug }

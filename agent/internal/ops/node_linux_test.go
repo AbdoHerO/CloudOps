@@ -120,7 +120,7 @@ func TestEachWebsiteTypeAcceptsOnlyItsOwnOptions(t *testing.T) {
 	ok := []appCreateParams{
 		{Type: "laravel", DocumentRoot: "public"}, {Type: "php", DocumentRoot: "."},
 		{Type: "static", DocumentRoot: "dist", SPAFallback: true}, {Type: "static", DocumentRoot: "."},
-		{Type: "nextjs", DocumentRoot: ".", MemoryMB: 1024},
+		{Type: "nextjs", DocumentRoot: ".", MemoryMB: 1024}, {Type: "node", DocumentRoot: ".", MemoryMB: 512},
 	}
 	for _, p := range ok {
 		if perr := checkTypeOptions(p); perr != nil {
@@ -132,6 +132,8 @@ func TestEachWebsiteTypeAcceptsOnlyItsOwnOptions(t *testing.T) {
 		{Type: "static", DocumentRoot: "../etc"}, {Type: "static", DocumentRoot: ".", MemoryMB: 512},
 		{Type: "nextjs", DocumentRoot: ".", MemoryMB: 300}, {Type: "nextjs", DocumentRoot: "out", MemoryMB: 512},
 		{Type: "nextjs", DocumentRoot: ".", MemoryMB: 512, Source: apps.SourceUpload}, {Type: "docker", DocumentRoot: "."},
+		{Type: "node", DocumentRoot: ".", MemoryMB: 512, Source: apps.SourceUpload}, {Type: "node", DocumentRoot: "dist", MemoryMB: 512},
+		{Type: "node", DocumentRoot: ".", MemoryMB: 512, SPAFallback: true},
 	}
 	for _, p := range bad {
 		if perr := checkTypeOptions(p); perr == nil || perr.Code != protocol.CodeInvalidParams {

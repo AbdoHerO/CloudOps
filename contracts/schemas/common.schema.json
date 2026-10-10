@@ -35,13 +35,14 @@
       ]
     },
     "appType": {
-      "description": "laravel and php run on PHP-FPM; static is files served by Nginx (optionally built); nextjs runs its own Node.js process.",
+      "description": "laravel and php run on PHP-FPM; static is files served by Nginx (optionally built); nextjs (next start) and node (the app's npm start) run their own Node.js process.",
       "type": "string",
       "enum": [
         "laravel",
         "php",
         "static",
-        "nextjs"
+        "nextjs",
+        "node"
       ]
     },
     "appSource": {

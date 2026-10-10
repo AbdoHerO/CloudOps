@@ -313,13 +313,13 @@
     },
     {
       "name": "app.runtime.status",
-      "summary": "The Node.js process of a Next.js website: state (running, stopped, suspended, not_deployed), the active slot, and each slot unit's state, PID, memory, restarts and port.",
+      "summary": "The Node.js process of a Next.js website or a Node.js app: state (running, stopped, suspended, not_deployed), the active slot, and each slot unit's state, PID, memory, restarts and port.",
       "phase": 23, "status": "implemented", "mutating": false, "roles": ["panel", "root"],
       "timeout_seconds": 20, "secret_params": [], "idempotency": "read-only"
     },
     {
       "name": "app.runtime.restart",
-      "summary": "Restart a Next.js website without downtime: the other slot starts the live release and must answer its health path on its own port, then Nginx switches to it (nginx -t gated) and the old slot stops. A failure leaves the running process serving.",
+      "summary": "Restart a Next.js website or a Node.js app without downtime: the other slot starts the live release and must answer its health path on its own port, then Nginx switches to it (nginx -t gated) and the old slot stops. A failure leaves the running process serving.",
       "phase": 23, "status": "implemented", "mutating": true, "roles": ["panel", "root"],
       "timeout_seconds": 180, "secret_params": [], "idempotency": "Each call swaps the slots; the result is the same release running."
     },

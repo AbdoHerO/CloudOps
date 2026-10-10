@@ -35,7 +35,7 @@ func (d *Deps) siteParams(a apps.Application) nginx.SiteParams {
 
 // proxyOf is where Nginx sends a Next.js website's requests: its active slot, once deployed.
 func proxyOf(a apps.Application) string {
-	if a.Type != apps.TypeNextJS || a.Runtime == nil || a.Runtime.ActiveSlot == "" {
+	if !a.HasRuntime() || a.Runtime == nil || a.Runtime.ActiveSlot == "" {
 		return ""
 	}
 	return fmt.Sprintf("127.0.0.1:%d", a.Runtime.SlotPort(a.Runtime.ActiveSlot))
@@ -140,7 +140,7 @@ func (d *Deps) RefreshApplications(ctx context.Context) []string {
 		if err := d.writeLogrotate(a); err != nil {
 			report = append(report, outcome(a.Slug+": logrotate", err))
 		}
-		if a.Type == apps.TypeNextJS && a.Runtime != nil {
+		if a.HasRuntime() && a.Runtime != nil {
 			if changed, err := d.Node.EnsureUnits(ctx, d.nodeApp(a)); err != nil || changed {
 				report = append(report, outcome(a.Slug+": runtime units", err))
 			}

@@ -64,7 +64,7 @@
                 <dt>Served</dt><dd class="soft">files only, by Nginx (no PHP, no process)</dd>
                 <dt>Public folder</dt><dd class="mono">{{ $application->document_root === '.' ? 'repository root' : $application->document_root.'/' }}</dd>
             @else
-                <dt>Process</dt><dd class="soft">next start, behind Nginx</dd>
+                <dt>Process</dt><dd class="soft">{{ $application->isNextJs() ? 'next start' : 'npm start' }}, behind Nginx</dd>
                 <dt>State</dt><dd>@include('applications._runtime-state')</dd>
                 <dt>Memory limit</dt><dd>{{ $runtime['memory_mb'] ?? ($record['runtime']['memory_mb'] ?? '—') }} MB</dd>
             @endif
@@ -103,7 +103,7 @@
 </form>
 @endif
 
-@if ($application->isNextJs())
+@if ($application->hasRuntime())
 <div class="section grid gap-5 lg:grid-cols-2">
     <form method="POST" action="{{ route('settings.hosting', $application) }}" class="card">
         @csrf
@@ -154,7 +154,7 @@
     <div class="card-head">
         <div>
             <h2>Suspended</h2>
-            <p class="mt-1 text-[13px] soft">Since {{ $application->suspended_at->diffForHumans() }}: every address shows "temporarily unavailable" (HTTP 503), and {{ $application->isNextJs() ? 'its Node.js process is stopped' : 'queue workers and the scheduler are stopped' }}. Nothing was deleted.</p>
+            <p class="mt-1 text-[13px] soft">Since {{ $application->suspended_at->diffForHumans() }}: every address shows "temporarily unavailable" (HTTP 503), and {{ $application->hasRuntime() ? 'its Node.js process is stopped' : 'queue workers and the scheduler are stopped' }}. Nothing was deleted.</p>
         </div>
         <x-badge tone="warn">Suspended</x-badge>
     </div>
@@ -168,7 +168,7 @@
     <div class="card-head">
         <div>
             <h2>Suspend this website</h2>
-            <p class="mt-1 text-[13px] soft">Takes it offline without deleting anything: every address shows "temporarily unavailable" (HTTP 503, over HTTPS); {{ $application->isNextJs() ? 'its Node.js process stops' : 'queue workers and the scheduler stop' }}; deployments wait. Files, database, backups, certificates and settings stay. Resume it here at any time.</p>
+            <p class="mt-1 text-[13px] soft">Takes it offline without deleting anything: every address shows "temporarily unavailable" (HTTP 503, over HTTPS); {{ $application->hasRuntime() ? 'its Node.js process stops' : 'queue workers and the scheduler stop' }}; deployments wait. Files, database, backups, certificates and settings stay. Resume it here at any time.</p>
         </div>
     </div>
     <form method="POST" action="{{ route('applications.suspend', $application) }}" class="card-pad flex flex-wrap items-end gap-3" data-confirm="{{ $application->label() }} goes offline until you resume it. Nothing is deleted." data-confirm-title="Suspend {{ $application->label() }}?" data-confirm-label="Suspend">

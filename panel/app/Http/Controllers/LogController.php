@@ -28,6 +28,7 @@ final class LogController
         'php' => ['nginx-access', 'php-error', 'nginx-error', 'php-slow'],
         'static' => ['nginx-access', 'nginx-error'],
         'nextjs' => ['runtime', 'nginx-access', 'nginx-error'],
+        'node' => ['runtime', 'nginx-access', 'nginx-error'],
     ];
 
     public function show(Request $request, Application $application, Agent $agent): View

@@ -70,7 +70,7 @@ func (d *Deps) appSuspend(ctx context.Context, call Call) (any, *protocol.Error)
 		return nil, fail(protocol.CodeOperationFailed, "nginx refused the suspended site; the website still runs as before")
 	}
 	workersStopped, schedulerStopped := true, true
-	if a.Type == apps.TypeNextJS {
+	if a.HasRuntime() {
 		for _, s := range node.Slots {
 			if err := d.Node.Stop(ctx, a.Slug, s); err != nil && a.Runtime != nil && a.Runtime.ActiveSlot == s {
 				workersStopped = false

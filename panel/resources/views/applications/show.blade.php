@@ -11,7 +11,7 @@
 @endphp
 
 @if ($application->suspended_at)
-    <x-alert tone="warn" class="mb-5" title="This website is suspended.">Since {{ $application->suspended_at->diffForHumans() }}, its addresses show "temporarily unavailable"; {{ $application->isNextJs() ? 'its Node.js process is stopped' : 'queue workers and the scheduler are stopped' }}. Nothing was deleted. @can('delete', $application)<a href="{{ route('settings.edit', $application) }}">Resume it in Settings</a>.@endcan</x-alert>
+    <x-alert tone="warn" class="mb-5" title="This website is suspended.">Since {{ $application->suspended_at->diffForHumans() }}, its addresses show "temporarily unavailable"; {{ $application->hasRuntime() ? 'its Node.js process is stopped' : 'queue workers and the scheduler are stopped' }}. Nothing was deleted. @can('delete', $application)<a href="{{ route('settings.edit', $application) }}">Resume it in Settings</a>.@endcan</x-alert>
 @endif
 
 <div class="stats">
@@ -42,7 +42,7 @@
         <div class="mt-2 text-[15px] font-semibold">{{ $currentRelease ? (\App\Support\Release::time($currentRelease)?->diffForHumans() ?? $currentRelease) : 'Not published yet' }}</div>
         <div class="stat-note mono">{{ $currentRelease ?? '—' }}</div>
     </div>
-    @if ($application->isNextJs())
+    @if ($application->hasRuntime())
     <div class="stat">
         <div class="stat-label"><x-icon name="hexagon" :size="15" /> Node.js process</div>
         <div class="mt-2">
@@ -140,6 +140,8 @@
             </div>
             @elseif ($application->isNextJs())
             <p class="text-[13px] soft">Runs <span class="mono">npm ci</span> and <span class="mono">next build</span>, starts the new version beside the live one and moves the traffic only once it answers its health check.</p>
+            @elseif ($application->hasRuntime())
+            <p class="text-[13px] soft">Runs <span class="mono">npm ci</span> (and <span class="mono">npm run build</span> when the project has one), starts the new version with <span class="mono">npm start</span> beside the live one and moves the traffic only once it answers its health check.</p>
             @endif
             <div class="flex flex-wrap items-center gap-2">
                 <button type="submit" class="btn btn-primary" data-loading="Starting…"><x-icon name="rocket" :size="16" /> Deploy now</button>
@@ -149,7 +151,7 @@
                 @if ($application->type === 'laravel' && $workerCount > 0)
                     <button type="submit" form="restart-workers-form" class="btn btn-ghost"><x-icon name="refresh-cw" :size="16" /> Restart workers</button>
                 @endif
-                @if ($application->isNextJs() && ($runtime['state'] ?? '') === 'running')
+                @if ($application->hasRuntime() && ($runtime['state'] ?? '') === 'running')
                     <button type="submit" form="restart-runtime-form" class="btn btn-ghost" data-loading="Restarting…"><x-icon name="refresh-cw" :size="16" /> Restart</button>
                 @endif
             </div>
@@ -170,7 +172,7 @@
             <form id="restart-workers-form" method="POST" action="{{ route('workers.restart', $application) }}">@csrf</form>
             @endcan
         @endif
-        @if ($application->isNextJs() && ($runtime['state'] ?? '') === 'running')
+        @if ($application->hasRuntime() && ($runtime['state'] ?? '') === 'running')
             @can('operate', $application)
             <form id="restart-runtime-form" method="POST" action="{{ route('settings.restart', $application) }}">@csrf</form>
             @endcan

@@ -10,6 +10,8 @@
     @endif
     @if ($application->isNextJs())
         <x-alert tone="info" class="mb-5">Read by <span class="mono">next build</span> and by the running website. Saving restarts it without downtime. <span class="mono">NEXT_PUBLIC_</span> values are built into the pages visitors download: deploy again after changing one, and never put a secret in one.</x-alert>
+    @elseif ($application->hasRuntime())
+        <x-alert tone="info" class="mb-5">Read by the running app (<span class="mono">process.env</span>, or the project's own <span class="mono">.env</span> loader) and by its build. Saving restarts it without downtime.</x-alert>
     @elseif ($application->isStatic())
         <x-alert tone="info" class="mb-5">Read by the build only (for example <span class="mono">VITE_API_URL</span>), at the next deployment. What the build uses ends up in the published files: never put a secret here.</x-alert>
     @endif

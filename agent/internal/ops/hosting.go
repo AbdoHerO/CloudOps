@@ -162,8 +162,8 @@ func (d *Deps) appUpdate(ctx context.Context, call Call) (any, *protocol.Error) 
 	if p.DocumentRoot != nil && !slices.Contains(apps.DocumentRoots, *p.DocumentRoot) {
 		return nil, fail(protocol.CodeInvalidParams, "invalid public folder")
 	}
-	if p.MemoryMB != nil && (a.Type != apps.TypeNextJS || a.Runtime == nil || !slices.Contains(node.MemoryChoices, *p.MemoryMB)) {
-		return nil, fail(protocol.CodeInvalidParams, "the memory limit (256, 512, 1024 or 2048 MB) is for Next.js websites")
+	if p.MemoryMB != nil && (!a.HasRuntime() || a.Runtime == nil || !slices.Contains(node.MemoryChoices, *p.MemoryMB)) {
+		return nil, fail(protocol.CodeInvalidParams, "the memory limit (256, 512, 1024 or 2048 MB) is for Next.js websites and Node.js apps")
 	}
 	unlock, perr := d.lockApp(p.Slug)
 	if perr != nil {
@@ -388,7 +388,7 @@ func (d *Deps) systemCapacity(_ context.Context, call Call) (any, *protocol.Erro
 		if a.RunsPHP() {
 			pools++
 		}
-		if a.Type == apps.TypeNextJS && a.Runtime != nil {
+		if a.HasRuntime() && a.Runtime != nil {
 			nodeMiB += a.Runtime.MemoryMB
 		}
 	}

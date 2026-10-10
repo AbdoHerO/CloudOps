@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AbdoHerO/CloudOps/agent/internal/apps"
 	"github.com/AbdoHerO/CloudOps/agent/internal/deploy"
 	"github.com/AbdoHerO/CloudOps/agent/internal/fsx"
 	"github.com/AbdoHerO/CloudOps/agent/internal/nginx"
@@ -88,7 +87,7 @@ func (d *Deps) logsRead(ctx context.Context, call Call) (any, *protocol.Error) {
 				units = append(units, workers.UnitName(a.Slug, i))
 			}
 		} else {
-			if a.Type != apps.TypeNextJS {
+			if !a.HasRuntime() {
 				return nil, fail(protocol.CodePreconditionFailed, "this website has no Node.js runtime")
 			}
 			for _, s := range node.Slots {

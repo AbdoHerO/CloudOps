@@ -71,12 +71,13 @@ func checkTypeOptions(p appCreateParams) *protocol.Error {
 		if !slices.Contains(apps.DocumentRoots, p.DocumentRoot) {
 			return fail(protocol.CodeInvalidParams, "invalid public folder")
 		}
-	case apps.TypeNextJS:
+	case apps.TypeNextJS, apps.TypeNode:
+		what := map[string]string{apps.TypeNextJS: "a Next.js website", apps.TypeNode: "a Node.js app"}[p.Type]
 		if p.Source == apps.SourceUpload {
-			return fail(protocol.CodeInvalidParams, "a Next.js website deploys from Git")
+			return fail(protocol.CodeInvalidParams, what+" deploys from Git")
 		}
 		if p.DocumentRoot != "." {
-			return fail(protocol.CodeInvalidParams, "a Next.js website has no public folder to choose")
+			return fail(protocol.CodeInvalidParams, what+" has no public folder to choose")
 		}
 		if !slices.Contains(node.MemoryChoices, p.MemoryMB) {
 			return fail(protocol.CodeInvalidParams, "the memory limit is 256, 512, 1024 or 2048 MB")
@@ -87,8 +88,8 @@ func checkTypeOptions(p appCreateParams) *protocol.Error {
 	if p.SPAFallback && p.Type != apps.TypeStatic {
 		return fail(protocol.CodeInvalidParams, "the single-page fallback is for static websites")
 	}
-	if p.MemoryMB != 0 && p.Type != apps.TypeNextJS {
-		return fail(protocol.CodeInvalidParams, "a memory limit is for Next.js websites")
+	if p.MemoryMB != 0 && !apps.HasRuntime(p.Type) {
+		return fail(protocol.CodeInvalidParams, "a memory limit is for Next.js websites and Node.js apps")
 	}
 	return nil
 }
@@ -276,12 +277,12 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, fail(protocol.CodeInvalidParams, "PHP "+p.PHPVersion+" is not installed on this server")
 	}
 	if p.DocumentRoot == "" {
-		p.DocumentRoot = map[string]string{"laravel": "public", "php": ".", "static": ".", "nextjs": "."}[p.Type]
+		p.DocumentRoot = map[string]string{"laravel": "public", "php": ".", "static": ".", "nextjs": ".", "node": "."}[p.Type]
 	}
 	if p.HealthPath == "" {
-		p.HealthPath = map[string]string{"laravel": "/up", "php": "/", "static": "/", "nextjs": "/"}[p.Type]
+		p.HealthPath = map[string]string{"laravel": "/up", "php": "/", "static": "/", "nextjs": "/", "node": "/"}[p.Type]
 	}
-	if p.Type == apps.TypeNextJS && p.MemoryMB == 0 {
+	if apps.HasRuntime(p.Type) && p.MemoryMB == 0 {
 		p.MemoryMB = node.DefaultMemoryMB
 	}
 	if perr := checkTypeOptions(p); perr != nil {
@@ -315,10 +316,10 @@ func (d *Deps) appCreate(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, perr
 	}
 	var runtime *apps.Runtime
-	if p.Type == apps.TypeNextJS {
+	if apps.HasRuntime(p.Type) {
 		port, err := d.allocatePort()
 		if err != nil {
-			return nil, fail(protocol.CodePreconditionFailed, "no free port pair is left for another Next.js website")
+			return nil, fail(protocol.CodePreconditionFailed, "no free port pair is left for another Node.js process")
 		}
 		runtime = &apps.Runtime{Port: port, MemoryMB: p.MemoryMB}
 	}
@@ -443,21 +444,21 @@ func (d *Deps) createLayout(appDir string, uid, gid int, p appCreateParams) erro
 		}
 	}
 	webRoot := filepath.ToSlash(filepath.Join(appDir, "releases", PlaceholderRelease))
-	if p.DocumentRoot != "." && p.Type != apps.TypeNextJS {
+	if p.DocumentRoot != "." && !apps.HasRuntime(p.Type) {
 		webRoot += "/" + p.DocumentRoot
 		if err := d.FS.MkdirAll(webRoot, 0o750, uid, gid); err != nil {
 			return err
 		}
 	}
-	if p.Type == apps.TypeStatic || p.Type == apps.TypeNextJS {
-		// Nginx serves it as a file: no PHP behind a static or Next.js website.
+	if p.Type == apps.TypeStatic || apps.HasRuntime(p.Type) {
+		// Nginx serves it as a file: no PHP behind a static or Node.js website.
 		if err := d.FS.WriteFileAtomic(webRoot+"/index.html", []byte(fmt.Sprintf(placeholderHTML, p.Slug)), 0o644, uid, gid); err != nil {
 			return err
 		}
 	} else if err := d.FS.WriteFileAtomic(webRoot+"/index.php", []byte(fmt.Sprintf(placeholderPHP, p.Slug)), 0o644, uid, gid); err != nil {
 		return err
 	}
-	if p.Type == apps.TypeNextJS {
+	if apps.HasRuntime(p.Type) {
 		if err := d.FS.MkdirAll(appDir+"/slots", 0o750, uid, gid); err != nil {
 			return err
 		}
@@ -545,7 +546,7 @@ func (d *Deps) appDelete(ctx context.Context, call Call) (any, *protocol.Error) 
 		return nil, step("nginx_site", err)
 	}
 	removed = append(removed, d.Nginx.SitePath(p.Slug))
-	if a.Type == apps.TypeNextJS {
+	if a.HasRuntime() {
 		if err := d.Node.Remove(ctx, p.Slug); err != nil {
 			return nil, step("runtime_units", err)
 		}

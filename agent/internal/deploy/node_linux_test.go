@@ -132,10 +132,48 @@ func stepsOf(rec Record) string {
 func gitApp(slug, typ, docroot string) apps.Application {
 	a := apps.Application{Slug: slug, Type: typ, PHPVersion: "8.3", Hostnames: []string{slug + ".example.com"}, DocumentRoot: docroot,
 		HealthPath: "/", LinuxUser: "co-" + slug, Repository: &apps.Repository{URL: "git@github.com:example/" + slug + ".git", Branch: "main"}}
-	if typ == apps.TypeNextJS {
+	if apps.HasRuntime(typ) {
 		a.Runtime = &apps.Runtime{Port: 42000, MemoryMB: 512}
 	}
 	return a
+}
+
+func TestANodeAppRunsItsStartScriptInTheOtherSlotFirst(t *testing.T) {
+	files := map[string]string{"package.json": `{"scripts":{"start":"node server.js"},"dependencies":{"mysql2":"^3.11.0"}}`,
+		"package-lock.json": "{}", "server.js": "require('http').createServer().listen(process.env.PORT, process.env.HOST)"}
+	r := &buildRunner{files: files}
+	rt := &fakeRuntime{}
+	e := nodeEngine(t, gitApp("books", apps.TypeNode, "."), r, rt, 200)
+
+	first, err := e.Deploy(context.Background(), "books", Options{BuildAssets: true})
+	if err != nil || first.Status != StatusSuccessful {
+		t.Fatalf("first deployment: %v %s %+v", err, stepsOf(first), first.Error)
+	}
+	if !strings.Contains(stepsOf(first), "validate:ok link_shared:ok npm_ci:ok npm_build:skipped permissions:ok pre_switch_health:ok switch:ok post_switch_health:ok") {
+		t.Fatalf("steps (no build script: the build is skipped): %s", stepsOf(first))
+	}
+	if strings.Join(rt.calls, ",") != "start a "+first.ID+",route a" {
+		t.Fatalf("slots: %v", rt.calls)
+	}
+	if l, _ := os.Readlink(e.AppsRoot + "/books/releases/" + first.ID + "/.env"); l != "../../shared/.env" {
+		t.Fatalf(".env is not linked to shared: %q", l)
+	}
+
+	// with a build script, it runs before the start
+	files["package.json"] = `{"scripts":{"build":"tsc","start":"node dist/server.js"}}`
+	rt.calls = nil
+	second, _ := e.Deploy(context.Background(), "books", Options{BuildAssets: true})
+	if second.Status != StatusSuccessful || !strings.Contains(stepsOf(second), "npm_build:ok") || strings.Join(rt.calls, ",") != "start b "+second.ID+",route b,stop a" {
+		t.Fatalf("second deployment: %s %v", stepsOf(second), rt.calls)
+	}
+
+	// without a start script there is nothing to run: refused before anything starts
+	files["package.json"] = `{"scripts":{"build":"tsc"}}`
+	rt.calls = nil
+	bad, _ := e.Deploy(context.Background(), "books", Options{BuildAssets: true})
+	if bad.Status != StatusFailed || bad.Error == nil || bad.Error.Step != "validate" || !strings.Contains(bad.Error.Message, `"start" script`) || len(rt.calls) != 0 {
+		t.Fatalf("no start script: %s %+v %v", stepsOf(bad), bad.Error, rt.calls)
+	}
 }
 
 func TestAStaticWebsiteIsBuiltFromGitIntoItsPublicFolder(t *testing.T) {

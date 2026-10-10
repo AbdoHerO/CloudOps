@@ -104,6 +104,7 @@ it('accepts the options of each website type', function () {
         ->and(Contracts::params('app.create', $base + ['type' => 'static', 'document_root' => 'out']))->toBeTrue()
         ->and(Contracts::params('app.create', $base + ['type' => 'nextjs', 'memory_mb' => 1024]))->toBeTrue()
         ->and(Contracts::params('app.create', $base + ['type' => 'nextjs', 'memory_mb' => 300]))->toBeFalse()
+        ->and(Contracts::params('app.create', $base + ['type' => 'node', 'memory_mb' => 512, 'health_path' => '/api/health']))->toBeTrue()
         ->and(Contracts::params('app.create', $base + ['type' => 'static', 'document_root' => '../etc']))->toBeFalse()
         ->and(Contracts::params('app.create', $base + ['type' => 'django']))->toBeFalse()
         ->and(Contracts::params('app.update', ['slug' => 'site', 'document_root' => 'build', 'spa_fallback' => false]))->toBeTrue()

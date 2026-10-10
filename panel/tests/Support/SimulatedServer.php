@@ -200,8 +200,8 @@ final class SimulatedServer extends Agent
         if (($p['spa_fallback'] ?? false) && $p['type'] !== 'static') {
             throw new AgentError('invalid_params', 'spa_fallback is for static websites');
         }
-        if (isset($p['memory_mb']) && $p['type'] !== 'nextjs') {
-            throw new AgentError('invalid_params', 'memory_mb is for Next.js websites');
+        if (isset($p['memory_mb']) && ! in_array($p['type'], ['nextjs', 'node'], true)) {
+            throw new AgentError('invalid_params', 'memory_mb is for Next.js websites and Node.js apps');
         }
         $this->apps[$slug] = [
             'slug' => $slug, 'type' => $p['type'], 'php_version' => $p['php_version'], 'node_version' => null, 'hostnames' => $p['hostnames'],
@@ -213,8 +213,8 @@ final class SimulatedServer extends Agent
         if ($p['type'] === 'static') {
             $this->apps[$slug]['spa_fallback'] = (bool) ($p['spa_fallback'] ?? false);
         }
-        if ($p['type'] === 'nextjs') {
-            $this->apps[$slug]['runtime'] = ['port' => 42000 + 2 * (count(array_filter($this->apps, fn (array $a): bool => $a['type'] === 'nextjs')) - 1),
+        if (in_array($p['type'], ['nextjs', 'node'], true)) {
+            $this->apps[$slug]['runtime'] = ['port' => 42000 + 2 * (count(array_filter($this->apps, fn (array $a): bool => isset($a['runtime']) || in_array($a['type'], ['nextjs', 'node'], true))) - 1),
                 'memory_mb' => $p['memory_mb'] ?? 512, 'active_slot' => ''];
         }
         $this->files[$slug] = ['source' => [], 'live' => [], 'storage' => [], 'logs' => []];
@@ -246,8 +246,8 @@ final class SimulatedServer extends Agent
         if ((isset($p['document_root']) || isset($p['spa_fallback'])) && $app['type'] !== 'static') {
             throw new AgentError('invalid_params', 'the public folder and the single-page fallback can be changed for static websites');
         }
-        if (isset($p['memory_mb']) && $app['type'] !== 'nextjs') {
-            throw new AgentError('invalid_params', 'the memory limit (256, 512, 1024 or 2048 MB) is for Next.js websites');
+        if (isset($p['memory_mb']) && ! in_array($app['type'], ['nextjs', 'node'], true)) {
+            throw new AgentError('invalid_params', 'the memory limit (256, 512, 1024 or 2048 MB) is for Next.js websites and Node.js apps');
         }
         foreach (['health_path', 'document_root', 'spa_fallback', 'repository'] as $key) {
             if (array_key_exists($key, $p)) {

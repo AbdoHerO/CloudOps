@@ -18,13 +18,13 @@ final class AppCreate extends Command
     protected $signature = 'cloudops:app:create
         {slug : lower-case identifier, e.g. shop}
         {hostnames* : one or more hostnames; the first is the primary}
-        {--type=laravel : laravel, php, static or nextjs}
+        {--type=laravel : laravel, php, static, nextjs or node}
         {--php=8.3 : PHP version}
         {--repo= : https:// URL without credentials, or git@host:path}
         {--branch=main : branch to deploy}
         {--docroot= : public folder: public or . (PHP), also dist, out or build (static)}
         {--spa : static websites: serve index.html for paths that are not files}
-        {--memory= : Next.js websites: memory limit in MB (256, 512, 1024 or 2048)}
+        {--memory= : Next.js websites and Node.js apps: memory limit in MB (256, 512, 1024 or 2048)}
         {--health= : health check path, e.g. /api/health}';
 
     protected $description = 'Create a CloudOps application (Linux user, directories, deploy key, PHP-FPM pool or Node.js units, HTTP site)';

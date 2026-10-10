@@ -12,6 +12,7 @@
 #                                              (fixture/test-vite-react), also nx-spa.<zone>
 #                                   nx-vue     static, build/, single-page fallback (fixture/test-vue)
 #                                   nx-export  static, out/, no fallback (fixture/test-nextjs-export)
+#                                   nx-node    Node.js app, npm start (fixture/test-node)
 #                                 and prints each PUBLIC deploy key as "DEPLOY_KEY <slug> <key>"
 #   (add the keys to the fixture repository as read-only deploy keys)
 #   integration-node.sh run       N1-N30: deployments (from the console and from signed Git
@@ -19,8 +20,8 @@
 #                                 environment variables, restarts, crash recovery, memory
 #                                 limits, failed builds, rollbacks, revert, logs, suspension,
 #                                 backup and restore, isolation, single-page and export routing,
-#                                 the public addresses through Cloudflare, then the removal of
-#                                 all four websites
+#                                 a Node.js app (npm start, loopback only), the public addresses
+#                                 through Cloudflare, then the removal of all five websites
 #   (remove the keys)
 #
 #   integration-node.sh cleanup   removes leftovers of an interrupted run
@@ -48,7 +49,9 @@ VU=nx-vue
 VUH=nx-vue.cloudops.internal
 EX=nx-export
 EXH=nx-export.cloudops.internal
-SITES=("$NX" "$SP" "$VU" "$EX")
+ND=nx-node
+NDH=nx-node.cloudops.internal
+SITES=("$NX" "$SP" "$VU" "$EX" "$ND")
 KEEP=test1 # the live integration-test website: untouched from start to end
 KEEPH=test1.$ZONE
 WORK=/root/.cloudops-node-test
@@ -166,7 +169,8 @@ phase_create() {
   check "N1 create $SP (static, dist/, single-page fallback)" artisan cloudops:app:create "$SP" "$SPH" "$SPP" --type=static --docroot=dist --spa --repo="$REPO" --branch=fixture/test-vite-react
   check "N1 create $VU (static, build/, single-page fallback)" artisan cloudops:app:create "$VU" "$VUH" --type=static --docroot=build --spa --repo="$REPO" --branch=fixture/test-vue
   check "N1 create $EX (static, out/, no fallback)" artisan cloudops:app:create "$EX" "$EXH" --type=static --docroot=out --repo="$REPO" --branch=fixture/test-nextjs-export
-  check "N1 the panel records the four websites with their types" test "$(sql "SELECT GROUP_CONCAT(CONCAT(slug,':',type,':',document_root) ORDER BY slug) FROM applications WHERE slug LIKE 'nx-%'")" = "nx-export:static:out,nx-next:nextjs:.,nx-spa:static:dist,nx-vue:static:build"
+  check "N1 create $ND (Node.js app, 256 MB, health /health)" artisan cloudops:app:create "$ND" "$NDH" --type=node --memory=256 --health=/health --repo="$REPO" --branch=fixture/test-node
+  check "N1 the panel records the five websites with their types" test "$(sql "SELECT GROUP_CONCAT(CONCAT(slug,':',type,':',document_root) ORDER BY slug) FROM applications WHERE slug LIKE 'nx-%'")" = "nx-export:static:out,nx-next:nextjs:.,nx-node:node:.,nx-spa:static:dist,nx-vue:static:build"
   local P; P=$(port_of "$NX")
   check "N1 $NX has a port pair in 42000-43998 ($P)" bash -c "[[ $P -ge 42000 && $P -le 43998 && \$(( $P % 2 )) == 0 ]]"
   check "N1 $NX: two process units, stopped and disabled until the first deployment" bash -c "for s in a b; do [[ -f /etc/systemd/system/cloudops-$NX-web-\$s.service ]] && [[ \$(systemctl is-enabled cloudops-$NX-web-\$s.service) == disabled ]] && ! systemctl is-active --quiet cloudops-$NX-web-\$s.service || exit 1; done"
@@ -176,7 +180,8 @@ phase_create() {
     check "N1 $s: its own Linux user co-$s" bash -c "getent passwd co-$s >/dev/null"
   done
   check "N1 $SP and $VU and $EX have no process units" bash -c "! compgen -G '/etc/systemd/system/cloudops-nx-[sve]*-web-*' >/dev/null"
-  for pair in "$NX:$NXH" "$SP:$SPH" "$VU:$VUH" "$EX:$EXH"; do
+  check "N1 $ND: two units running npm start as co-$ND, stopped until the first deployment" bash -c "grep -q 'ExecStart=/usr/bin/node /usr/lib/node_modules/npm/bin/npm-cli.js start' /etc/systemd/system/cloudops-$ND-web-a.service && grep -qx 'User=co-$ND' /etc/systemd/system/cloudops-$ND-web-b.service && ! systemctl is-active --quiet cloudops-$ND-web-a.service"
+  for pair in "$NX:$NXH" "$SP:$SPH" "$VU:$VUH" "$EX:$EXH" "$ND:$NDH"; do
     check "N1 ${pair%%:*}: the placeholder page is served before the first deployment" has "$(get "${pair#*:}" /)" "has not been published yet"
   done
   check "N1 nginx -t passes" nginx -t -q
@@ -408,6 +413,30 @@ phase_run() {
   check "N27 the panel worker ran it: successful" test "$(wait_deployment "${DID:-0}")" = successful
   check "N27 the pushed branch (v1) is live" has "$(get "$NXH" /)" "CloudOps Next.js test v1"
 
+  echo "== N32. A Node.js app: npm start, on 127.0.0.1 only =="
+  env_write "$ND" "CLOUDOPS_TEST_MESSAGE=hello-node" >/dev/null
+  R=$(deploy "$ND" fixture/test-node)
+  check "N32 deployed (no build script: the build is skipped)" test "$(dstatus "$R") $(step_status "$R" npm_build)" = "successful skipped"
+  check "N32 its health was checked on its own port, listening on 127.0.0.1 only" bash -c "grep -q 'listening on 127.0.0.1 only' <<<\"\$1\"" _ "$(jget "[s.get('detail','') for s in d['result']['deployment']['steps'] if s['name']=='pre_switch_health'][0]" <<<"$R")"
+  S=$(slot_of "$ND")
+  P=$(port_of "$ND")
+  check "N32 npm start runs as co-$ND" test "$(ps -o user= -p "$(prop "$ND" "$S" MainPID)" | tr -d ' ')" = "co-$ND"
+  check "N32 nothing listens on its ports except 127.0.0.1" bash -c "ss -Hltn 'sport = :$P or sport = :$((P + 1))' | grep -q '127.0.0.1:' && ! ss -Hltn 'sport = :$P or sport = :$((P + 1))' | grep -Eq '(0\.0\.0\.0|\*|\[::\]):'"
+  check "N32 / through Nginx" test "$(get "$NDH" /)" = "CloudOps Node.js app v1"
+  check "N32 it reads its .env (CLOUDOPS_TEST_MESSAGE)" test "$(get "$NDH" /env | jget 'd["message"]')" = hello-node
+  check "N32 POST through Nginx" test "$(curl -s --max-time 15 -H "Host: $NDH" -H 'Content-Type: application/json' -d '{"a":1}' http://127.0.0.1/echo | jget 'd["body"]["a"]')" = 1
+  check "N32 the Node.js log shows npm start" bash -c "grep -q 'node --env-file=.env server.js' <<<\"\$1\"" _ "$(call logs.read "{\"slug\":\"$ND\",\"source\":\"runtime\",\"lines\":50}" | jget '"\n".join(d["result"]["lines"])')"
+  watch_start "$NDH" /health
+  R=$(call app.runtime.restart "{\"slug\":\"$ND\"}")
+  watch_stop
+  check "N32 restart without downtime ($(watch_summary))" bash -c "[[ \$1 == $(other "$S") ]] && [[ \$(wc -l <$WORK/watch) -ge 3 ]] && ! grep -qv '^200$' $WORK/watch" _ "$(jget 'd["result"]["active_slot"]' <<<"$R")"
+  S=$(slot_of "$ND")
+  R=$(deploy "$ND" fixture/test-node-public)
+  check "N32 a release listening on every interface is refused before the switch" test "$(dstatus "$R") $(derror "$R")" = "failed pre_switch_health"
+  check "N32 ... and the refusal says why (127.0.0.1 only)" bash -c "grep -q '127.0.0.1 only' <<<\"\$1\"" _ "$(jget 'd["result"]["deployment"]["error"]["message"]' <<<"$R")"
+  check "N32 the refused process is stopped; v1 still serves from slot $S" bash -c "! systemctl is-active --quiet $(unit "$ND" "$(other "$S")") && [[ \$1 == $S ]] && [[ \$(curl -s -H 'Host: $NDH' http://127.0.0.1/) == 'CloudOps Node.js app v1' ]]" _ "$(slot_of "$ND")"
+  check "N32 nothing listens on its ports from the network afterwards" bash -c "! ss -Hltn 'sport = :$P or sport = :$((P + 1))' | grep -Eq '(0\.0\.0\.0|\*|\[::\]):'"
+
   echo "== N28. The public addresses, through Cloudflare =="
   local NS EDGE1 EDGE2
   NS=$(call dns.zone.status "{\"zones\":[\"$ZONE\"]}" | jget '(d["result"]["zones"][0]["name_servers"] or [""])[0]')
@@ -427,10 +456,12 @@ phase_run() {
 
   echo "== N30. Removing the websites removes everything they owned =="
   P=$(port_of "$NX")
+  local PN; PN=$(port_of "$ND")
   for s in "${SITES[@]}"; do
     check "N30 delete $s through the panel (backups too)" artisan cloudops:app:delete "$s" --confirm="$s" --delete-backups
   done
   check "N30 $NX: no process units, none loaded, its port free" bash -c "! compgen -G '/etc/systemd/system/cloudops-$NX-web-*' >/dev/null && [[ -z \$(systemctl list-units --all --no-legend 'cloudops-$NX-web-*' 2>/dev/null) ]] && ! ss -Hltn 'sport = :$P' | grep -q ."
+  check "N30 $ND: no process units, none loaded, its ports free" bash -c "! compgen -G '/etc/systemd/system/cloudops-$ND-web-*' >/dev/null && [[ -z \$(systemctl list-units --all --no-legend 'cloudops-$ND-web-*' 2>/dev/null) ]] && ! ss -Hltn 'sport = :$PN or sport = :$((PN + 1))' | grep -q ."
   for s in "${SITES[@]}"; do
     check "N30 $s: no user, folder, site, registry record or backups" bash -c "! getent passwd co-$s >/dev/null && [[ ! -e $APPS/$s && ! -e /etc/cloudops/nginx/sites/$s.conf && ! -e $STATE/apps/$s.json && ! -e $STATE/backups/$s ]]"
   done
