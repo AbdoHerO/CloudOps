@@ -1130,3 +1130,35 @@ All passed, 0 failed.
 
 **Undo:** reinstall agent 0.15.0 and panel release `20261009T170645Z`. Delete every static and
 Next.js website first: the older agent does not know their types.
+
+## The owner's portfolio at https://me.abdocloud.com (2026-10-10)
+
+The owner asked to publish their portfolio, a Next.js static export in a ZIP (`me.zip`, 2.3 MB,
+108 files, SHA-256 `997f766d78689922d28023e84426b5aac6c960e878cbc52d5395505e499c5194`).
+
+- **Checked before publishing:** built files only (no source, no `.env` or other hidden file, no
+  PHP), no base path. One unused file (`scene.worker…ts`, the source of a web worker the page
+  loads from its compiled chunk) and one source map are public, as in any Next.js export.
+- **Published through the panel's own import pages:** upload in chunks, review ("Static website
+  (HTML, no PHP)", top folder), create, import job, first deployment. This was driven over HTTP on
+  the loopback site by a temporary administrator, removed afterwards.
+- **The website:** identifier `portfolio` (an identifier has 3 to 26 characters, so `me` was not
+  possible), name "Portfolio", type `static`, source `upload`, no PHP pool, its own user
+  `co-portfolio`.
+- **DNS and HTTPS:** CloudOps made the record `me.abdocloud.com` (A, proxied); HTTPS with the
+  domain's managed certificate.
+- **Checks:** 40 publish checks.
+  - Every file served byte for byte from the server.
+  - Pages `/`, `/cv/`, the six `/work/…/` pages (with and without the trailing slash), the CV
+    PDF, fonts, images and the 404 page; HTTP redirected to HTTPS.
+  - From the owner's PC: 24 links and pages, 200 with a trusted certificate.
+  - In headless Edge: desktop and phone emulation render the 3D scene, the layout fits 360 and
+    390 px screens, and the email address is shown.
+- **Cloudflare's Email Address Obfuscation** (a zone setting, not CloudOps') rewrites the
+  `mailto:` link in the HTML. Its decoder restores it in the browser but logs a harmless error
+  for each SVG link on the page. Turning it off for this hostname is the owner's choice
+  (a Cloudflare configuration rule).
+- **State afterwards:** two websites, `test1` and `portfolio`; zone records `abdocloud.com`,
+  `panel`, `www`, `test1`, `me`.
+- **Undo:** the website's Settings → Delete (with "also delete its backups" if wanted). That
+  removes its record too.
