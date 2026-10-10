@@ -128,9 +128,10 @@ publish, Composer as the website user, migrations, `/up` 200, an edit, a republi
 | Plain PHP | PHP-FPM (its own pool); Composer when present | Git or ZIP |
 | Static site | Nginx only: HTML, or React, Vue, Vite and Next.js static exports built with `npm ci` + `npm run build`; public folder `.`, `public`, `dist`, `out` or `build`; optional single-page fallback | Git or ZIP |
 | Next.js | its own Node.js process (`next start`) as the website user, behind Nginx: server rendering, API routes, middleware, image optimisation; restarts, rollbacks and memory changes without downtime | Git |
+| Node.js app | its own Node.js process (the project's `npm start`), listening on 127.0.0.1 behind Nginx, with the same supervision as Next.js; optional MySQL database | Git |
 
 The wizard's first step chooses the type; each type shows only its own options. How static and
-Next.js websites are built, served, supervised and isolated: [NODE-RUNTIME.md](NODE-RUNTIME.md).
+Next.js websites and Node.js apps are built, served, supervised and isolated: [NODE-RUNTIME.md](NODE-RUNTIME.md).
 
 ## Managed domains (M4)
 

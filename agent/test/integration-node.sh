@@ -87,6 +87,8 @@ record() { call app.read "{\"slug\":\"$1\"}"; }
 slot_of() { record "$1" | jget 'd["result"]["application"]["runtime"]["active_slot"]'; }
 other() { [[ $1 == a ]] && echo b || echo a; }
 port_of() { record "$1" | jget 'd["result"]["application"]["runtime"]["port"]'; }
+# local_listeners PORT: the local address column of the listeners on PORT and PORT+1, one per line
+local_listeners() { ss -Hltn | awk -v a=":$1" -v b=":$(($1 + 1))" '{ n = split($4, p, ":"); port = ":" p[n]; if (port == a || port == b) print $4 }'; }
 step_status() { jget "[s['status'] for s in d['result']['deployment']['steps'] if s['name']=='$2'][0]" <<<"$1"; }
 dstatus() { jget 'd["result"]["deployment"]["status"]' <<<"$1"; }
 derror() { jget 'd["result"]["deployment"]["error"]["step"]' <<<"$1"; }
@@ -421,7 +423,7 @@ phase_run() {
   S=$(slot_of "$ND")
   P=$(port_of "$ND")
   check "N32 npm start runs as co-$ND" test "$(ps -o user= -p "$(prop "$ND" "$S" MainPID)" | tr -d ' ')" = "co-$ND"
-  check "N32 nothing listens on its ports except 127.0.0.1" bash -c "ss -Hltn 'sport = :$P or sport = :$((P + 1))' | grep -q '127.0.0.1:' && ! ss -Hltn 'sport = :$P or sport = :$((P + 1))' | grep -Eq '(0\.0\.0\.0|\*|\[::\]):'"
+  check "N32 nothing listens on its ports except 127.0.0.1" bash -c "[[ -n \$1 && -z \$(grep -v '^127\.0\.0\.1:' <<<\"\$1\") ]]" _ "$(local_listeners "$P")"
   check "N32 / through Nginx" test "$(get "$NDH" /)" = "CloudOps Node.js app v1"
   check "N32 it reads its .env (CLOUDOPS_TEST_MESSAGE)" test "$(get "$NDH" /env | jget 'd["message"]')" = hello-node
   check "N32 POST through Nginx" test "$(curl -s --max-time 15 -H "Host: $NDH" -H 'Content-Type: application/json' -d '{"a":1}' http://127.0.0.1/echo | jget 'd["body"]["a"]')" = 1
@@ -435,7 +437,7 @@ phase_run() {
   check "N32 a release listening on every interface is refused before the switch" test "$(dstatus "$R") $(derror "$R")" = "failed pre_switch_health"
   check "N32 ... and the refusal says why (127.0.0.1 only)" bash -c "grep -q '127.0.0.1 only' <<<\"\$1\"" _ "$(jget 'd["result"]["deployment"]["error"]["message"]' <<<"$R")"
   check "N32 the refused process is stopped; v1 still serves from slot $S" bash -c "! systemctl is-active --quiet $(unit "$ND" "$(other "$S")") && [[ \$1 == $S ]] && [[ \$(curl -s -H 'Host: $NDH' http://127.0.0.1/) == 'CloudOps Node.js app v1' ]]" _ "$(slot_of "$ND")"
-  check "N32 nothing listens on its ports from the network afterwards" bash -c "! ss -Hltn 'sport = :$P or sport = :$((P + 1))' | grep -Eq '(0\.0\.0\.0|\*|\[::\]):'"
+  check "N32 nothing listens on its ports from the network afterwards" bash -c "[[ -z \$(grep -v '^127\.0\.0\.1:' <<<\"\$1\" | grep .) ]]" _ "$(local_listeners "$P")"
 
   echo "== N28. The public addresses, through Cloudflare =="
   local NS EDGE1 EDGE2

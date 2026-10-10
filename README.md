@@ -10,7 +10,9 @@ installation, Docker, Jenkins, Cloudflare zones) is CloudForge, the owner's exis
 > **Status (2026-10-10):**
 > - Phases 0–11 are done; Phase 13 is partly done (two items need a spare server).
 > - Phase 12, the first real application, waits on the owner's choice.
-> - Everything is verified on the CloudOps server (agent 0.16.1).
+> - Everything is verified on the CloudOps server (agent 0.17.0).
+> - **Node.js apps** (any Node.js server, `npm start`) since agent 0.17.0: suite `node` 188/188;
+>   the owner's booklet application runs at https://wiam.abdocloud.com.
 > - **Static websites built from Git (React, Vue, Vite, Next.js exports) and Next.js websites
 >   with their own Node.js process** ([docs/NODE-RUNTIME.md](docs/NODE-RUNTIME.md)): server suite
 >   `node` 166/166.

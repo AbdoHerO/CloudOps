@@ -1162,3 +1162,74 @@ The owner asked to publish their portfolio, a Next.js static export in a ZIP (`m
   `panel`, `www`, `test1`, `me`.
 - **Undo:** the website's Settings → Delete (with "also delete its backups" if wanted). That
   removes its record too.
+
+## Node.js apps, and the owner's "Livret d'algorithmique" at https://wiam.abdocloud.com · agent 0.17.0, panel release 20261010T224559Z (2026-10-10/11)
+
+The owner asked to deploy their Node.js + MySQL application (`AbdoHerO/AlgoExercicesWiameOuhna`)
+at `wiam.abdocloud.com` with all its current exercises. They chose the full application with
+logins over a read-only static copy. CloudOps had no type for a generic Node.js server, so one
+was added first (D-29, [NODE-RUNTIME.md](NODE-RUNTIME.md) section 2b).
+
+| Change | Where |
+|---|---|
+| Agent 0.16.1 → 0.17.0 (SHA-256 `dadfdd1bceb94473c24b767dcea9f7f0fb02940e6cbd30ee2faf17f1d5834e77`, commit `444211c`) | `/usr/local/sbin/cloudops-agent` (install-agent.sh, verified) |
+| Panel release `20261010T224559Z` (commit `444211c`, tarball SHA-256 `c05004da77e4b7c8baa161204c2e8d340b03dec7e9a950e93c53739d8ce4bd00`) | `/srv/cloudops/panel` (install-panel.sh, verified) |
+| The website `wiam` (type `node`, 512 MB, health `/api/health`), its user `co-wiam`, database `co_wiam`, units `cloudops-wiam-web-a/b`, record `wiam.abdocloud.com` (A, proxied, CloudOps-managed) | created through the panel's New website wizard |
+| A read-only deploy key "CloudOps wiam.abdocloud.com (read-only)" on the owner's repository `AbdoHerO/AlgoExercicesWiameOuhna` | GitHub (needed by every deployment) |
+| One commit in the owner's repository, `0be114e`: the server listens on `HOST` when it is given (CloudOps gives 127.0.0.1); without it, as before | `server.js` |
+
+**What 0.17.0 adds:** the type `node` (the project's `npm start` under the Next.js supervision,
+with `PORT` and `HOST=127.0.0.1`; `npm run build` only when the project has one); a check, at
+every start of a Next.js or Node.js process, that it listens on the loopback address only (a
+release listening anywhere else is refused before it takes traffic); 64 MB request bodies for
+proxied Node.js websites. Panel: "Node.js app" in the wizard, with memory and database.
+
+**Tests on 0.17.0:**
+
+| Suite | Result |
+|---|---|
+| hosting | 134 |
+| node (now with N32: a Node.js app, its restart, and a release listening on every interface refused) | 188 |
+
+All passed, 0 failed. The first `node` run had 5 failures, all from the test side:
+- `fixture/test-node-public` was generated listening on 127.0.0.1 (a wrong argument in the
+  generator), so CloudOps rightly accepted it;
+- two listener checks matched `ss`'s peer column.
+
+A throwaway website (`zz-nodecheck`, deleted with its temporary deploy key) showed the
+deployment details, the fixture and the checks were fixed, and the re-run passed.
+
+**The deployment of `wiam`:**
+
+- **Created** through the panel's wizard by a temporary panel administrator (removed): Node.js
+  app, MySQL database, and the environment its code reads (`DB_HOST=127.0.0.1`, `DB_USER` and
+  `DB_NAME` = `co_wiam`, `UPLOADS_DIR=<app>/shared/storage/uploads`, `DB_SYNC=on` for the first
+  start only).
+- **Images:** the repository's `data/uploads` (64 files) uploaded and extracted into Storage
+  through the File Manager.
+- **Deploy now:** `npm ci` (mysql2), no build script, `npm start`, health on its own port and
+  through Nginx, loopback only.
+- **Data:** at the first start, the application imported its own `data/database.json`:
+  - 2 accounts (Administrateur, Wiame Ouhna) with their existing password hashes;
+  - Wiame's 30 exercises (01–30) and the admin's 32, with all settings (accents and emoji
+    intact);
+  - every referenced image present.
+- **`DB_SYNC=off`** was then set (the app restarted without downtime): the server keeps its own
+  data from now on and never imports the repository's file again.
+- **Checks:**
+  - through Cloudflare: `/api/health` (MySQL), the login page, an exercise image served from
+    Storage, HTTP → HTTPS;
+  - with a temporary admin account inserted in the app's database (removed afterwards, with its
+    images): sign-in over HTTPS, the accounts listed with 30 and 32 exercises;
+  - the project's own `tests/api.test.js` against the live site: 47/47;
+  - in headless Edge: the sign-in form, the dashboard and 30 exercise cards, and a 64-page
+    booklet preview, with no console error.
+
+**State afterwards:** three websites (`test1`, `portfolio`, `wiam`); zone records
+`abdocloud.com`, `panel`, `www`, `test1`, `me`, `wiam`; the owner's backup key unchanged.
+
+**Undo:**
+- Delete `wiam` in its Settings (its database and backups with it if wanted; that removes its
+  record too).
+- Remove the deploy key in the repository's settings.
+- Reinstall agent 0.16.1 and panel `20261009T230623Z` only after deleting every `node` website.

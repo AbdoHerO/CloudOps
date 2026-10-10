@@ -1,15 +1,17 @@
-# Static front ends from Git, and the Next.js runtime
+# Static front ends, the Next.js runtime and Node.js apps
 
-Two website types join Laravel and plain PHP:
+Three website types join Laravel and plain PHP:
 
 - **Static:** files served by Nginx only, optionally built from Git first. Covers HTML/CSS/JS,
   React, Vue, Vite and Next.js static exports.
 - **Next.js:** a Node.js process per website. Covers server rendering, API routes, middleware
   ("proxy" since Next.js 16) and image optimisation.
+- **Node.js app:** any Node.js server (Express, Fastify, plain `http`…), started with the
+  project's own `npm start`, with the same process supervision as Next.js (section 2b).
 
 No Docker, nothing in CloudForge-owned files, and no new privileged path: the agent keeps its
 allowlisted operations, and every program a website runs runs as that website's Linux user.
-Neither type has a PHP-FPM pool: nothing of a static or Next.js website is ever run by PHP.
+None of these types has a PHP-FPM pool: nothing of them is ever run by PHP.
 
 ## 1. Static websites (`type: static`)
 
@@ -117,10 +119,33 @@ deployment (the Environment page says so).
 | Capacity | each Next.js website holds its memory limit permanently (twice during a switch); the capacity report warns when the limits add up to more than half the server's memory. Releases keep their `node_modules` (needed by `next start`): several hundred MB per retained release |
 | Authorization and audit | the panel's existing rules: operate (deploy, restart, settings), delete (suspend, delete); every action in the activity log and the agent audit log |
 
+## 2b. Node.js apps (`type: node`, agent 0.17.0)
+
+Everything in section 2 applies (two slots, supervision, limits, sandbox, deployments with
+health checks, zero-downtime switching and rollback, restarts, logs, monitoring, suspension,
+backups, deletion), with these differences:
+
+| | |
+|---|---|
+| Start | `npm start`: the unit runs `/usr/bin/node /usr/lib/node_modules/npm/bin/npm-cli.js start` in the slot's release, so the project's own `start` script decides what runs |
+| The app's contract | listen on the port in `PORT`, on `127.0.0.1` (given in `HOST` and `HOSTNAME`); answer the health path (set at creation, for example `/api/health`) with 200–399 |
+| Validate | `package.json` with a `start` script, and a `package-lock.json` |
+| Build | `npm ci`, then `npm run build` only when the project has a `build` script (skipped otherwise) |
+| Environment | `shared/.env` is linked into the release as `.env`; the app reads it itself (`node --env-file=.env`, dotenv, or its own loader). Database settings from the Database page are written there (`DB_HOST`, `DB_PORT`, `DB_SOCKET`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`); an app that uses other names gets them added in Environment |
+| Files kept across deployments | `shared/storage` (the File Manager's Storage area): point the app's upload folder there with an absolute path |
+| Requests | Nginx proxies bodies up to 64 MB to a Node.js process (Next.js too) |
+
+**Loopback only, checked at every start (Next.js and Node.js apps).** When a slot answers its
+health path, the agent reads the kernel's socket tables (`/proc/net/tcp`, `tcp6`) for that
+port. A process listening on any other address than the loopback one (`0.0.0.0`, `::`, a
+public address) is refused before it takes any traffic: the deployment fails at
+`pre_switch_health`, the slot is stopped, and the message says to listen on 127.0.0.1. Nginx
+stays the only way in.
+
 ## 3. The panel
 
-- **New website:** the "Built with" step offers Laravel, Plain PHP, **Static site** and
-  **Next.js**. A static site asks for the folder to publish (repository root, `dist/`, `build/`,
+- **New website:** the "Built with" step offers Laravel, Plain PHP, **Static site**,
+  **Next.js** and **Node.js app** (memory limit and database for the last two). A static site asks for the folder to publish (repository root, `dist/`, `build/`,
   `out/`, `public/`) and the single-page app option; a Next.js website for its memory limit. PHP
   options (version, workers, migrations) show only for PHP websites; a static site has no database.
 - **Settings:** Publishing (folder and fallback, applied at once) for a static site; Memory and
@@ -128,12 +153,12 @@ deployment (the Environment page says so).
 - **Overview:** the process state, memory in use and restarts after crashes (Next.js), or the
   published folder (static). Next.js has a Restart button beside Deploy.
 - **Logs:** Node.js, Nginx access and Nginx errors for Next.js; Nginx only for a static site.
-- **Console:** `cloudops:app:create --type=static|nextjs --docroot= --spa --memory= --health=`,
+- **Console:** `cloudops:app:create --type=static|nextjs|node --docroot= --spa --memory= --health=`,
   `cloudops:app:delete --delete-backups`.
 
 ## 4. Agent operations
 
-- **Types:** `app.create` gains the types `static` and `nextjs`, the public folders `dist`, `out`
+- **Types:** `app.create` gains the types `static`, `nextjs` and `node`, the public folders `dist`, `out`
   and `build`, `spa_fallback` and `memory_mb`.
 - **Changes:** `app.update` can change the public folder, the SPA fallback and the memory limit.
 - **New:** `app.runtime.status` and `app.runtime.restart`.
@@ -179,7 +204,9 @@ status 143 on SIGTERM, which systemd counted as a failure (`SuccessExitStatus=14
   bypassing Nginx (not the Internet: the firewall and Nginx stay in front).
 - **`NEXT_PUBLIC_*` and static build variables** are built into the files: changing one needs a
   new deployment, and they must never hold a secret.
-- **Next.js deploys from Git only** (no ZIP upload of a Next.js project).
+- **Next.js websites and Node.js apps deploy from Git only** (no ZIP upload of such a project).
+- **A Node.js app must listen on 127.0.0.1** (the `HOST` it is given); one that listens on every
+  interface is refused at its first start (section 2b).
 - **Reboot persistence** is checked by the units' enabled state (`WantedBy=multi-user.target`),
   not by rebooting the production server; an owner-chosen reboot would confirm it end to end.
 - **Real GitHub pushes** reach the panel only once the owner adds the Cloudflare Access bypass

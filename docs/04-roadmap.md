@@ -283,6 +283,10 @@ The owner asked for both phases, without Docker ([NODE-RUNTIME.md](NODE-RUNTIME.
 | 2. Next.js runtime | Type `nextjs`: `next start` as the website user on 127.0.0.1 in two systemd slots (restart on crash, start at boot, SIGTERM shutdown), memory/CPU/task limits and a hardened sandbox; deployments with `npm ci` + `next build`, health on the new slot's own port, switch, health through Nginx, automatic rollback to the still-running previous slot; restarts, `.env`, memory changes and restores without downtime; logs, monitoring, suspension, File Manager, backup and restore, deletion |
 | Panel | New website wizard (Static site, Next.js), Settings (publishing, memory, restart), overview process state, per-type logs and environment notes, health monitoring of the process |
 
+**Node.js apps (D-29, 2026-10-10, agent 0.17.0):** any Node.js server started with `npm start`, under
+the same supervision, with a loopback-only check at every start; suite `node` 188/188; the
+owner's "Livret d'algorithmique" runs at https://wiam.abdocloud.com.
+
 **Verified live:** server suite `node` 166/166 (four disposable websites, through the panel's
 own commands, signed Git pushes, Cloudflare); every other suite unchanged (hosting 134, import
 25, acceptance 52 with items 12–13 live, …); panel `NodeWebsitesTest`; agent unit and Linux
