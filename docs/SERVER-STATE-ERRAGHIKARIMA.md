@@ -9,7 +9,7 @@ Every change made to this server for CloudOps, with how to undo it. Branch `no-c
 | Server | Oracle Cloud, CloudForge project "Karima Erraghi", instance `always-free-arm`, af-casablanca-1 |
 | Identity | 51.170.136.47, hostname `always-free-arm`, machine-id `94b9771e38c2…`, SSH host key ED25519 `SHA256:tHE2g/1ZD0kTI96mPZciKvYat+qeYHfspheNrWPwoTc` (as saved by CloudForge) |
 | System | Ubuntu 24.04.5 LTS, aarch64, 2 OCPU, 11 GiB, 193 GB disk |
-| Panel | https://panel.erraghikarima.com, direct mode (no Cloudflare Access), "Remember this device" 30 days, owner `erraghikarima@gmail.com` |
+| Panel | https://panel.erraghikarima.com, direct mode (no Cloudflare Access), password-only sign-in (authenticator off at the owner's request), "Remember this device" 30 days, owner `erraghikarima@gmail.com` |
 | Installed | 2026-11-16, agent 0.17.0 (built from `0da6543`, SHA-256 `f1662506…dd448b`), panel `cloudops-panel-1f1c402.tgz` (panel tree of `1f1c402` = `0da6543`, SHA-256 `a31d0598…f32f`) |
 
 ## Changes, in order (2026-11-16 UTC)
@@ -27,6 +27,7 @@ Every change made to this server for CloudOps, with how to undo it. Branch `no-c
 | 9 | Cloudflare DNS: `panel.erraghikarima.com A 51.170.136.47`, proxied, comment "CloudOps panel (direct mode), 2026-11-16" (record id `d5715ca1374809ff6a0b7f79b52b13a5`). The apex (Hostinger, 2.57.91.91) and `www` were not touched | Cloudflare API with the DNS token, from the server | delete that record |
 | 10 | DNS token (`Zone · DNS · Edit`, erraghikarima.com only, client IP 51.170.136.47) connected to the managed domain erraghikarima.com: `/etc/cloudops/dns/erraghikarima.com.token` root 0600, domain `dns_connected`, verified. Done with the panel's own calls (`Agent::connectDns` + the Domain update of `ManagedDomainController::connect`) from a one-off script run as `cloudops`, deleted afterwards | panel code | Domains page → Disconnect; revoke the token in Cloudflare |
 | 11 | Owner setup code issued (`cloudops:setup-code`, valid 24 h, works once); the owner creates the account at `/setup` | artisan | — |
+| 12 | At the owner's request, sign-in with the password only (no authenticator): panel release with `CLOUDOPS_TWO_FACTOR=off` (`install-panel.sh --apply ... --two-factor off`), before the owner account existed | the script | `install-panel.sh --apply --two-factor required`, then enrol the authenticator with `cloudops:owner:reset-2fa` |
 
 The install files stay in `/home/ubuntu/cloudops-install` (0700: the scripts of `0da6543`, the agent
 binary and the panel tarball, no secret), for `--verify` runs and reinstalls.

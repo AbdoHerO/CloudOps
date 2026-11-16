@@ -221,3 +221,73 @@ it('accepts an invitation from the link alone, once', function () {
     expect(User::query()->where('email', 'sara@example.com')->exists())->toBeTrue()
         ->and(Invitation::query()->sole()->accepted_at)->not->toBeNull();
 });
+
+it('keeps the authenticator unless the setting is exactly "off"', function () {
+    expect(PanelAccess::twoFactorRequired())->toBeTrue();
+    foreach (['', 'Off', 'false', '0', 'disabled'] as $value) {
+        config(['cloudops.access.two_factor' => $value]);
+        expect(PanelAccess::twoFactorRequired())->toBeTrue();
+    }
+    config(['cloudops.access.two_factor' => 'off']);
+    expect(PanelAccess::twoFactorRequired())->toBeFalse();
+});
+
+it('creates the owner account with the password only when the authenticator is off', function () {
+    config(['cloudops.access.two_factor' => 'off']);
+    $code = SetupCode::issue();
+
+    directPublic($this)->get('/setup')->assertOk()->assertSee('signing in needs only this password')->assertDontSee('Step 1 of 2');
+    directPublic($this)->post('/setup', ['name' => 'Karima', 'email' => 'owner@example.com', 'setup_code' => $code,
+        'password' => DIRECT_PASSWORD, 'password_confirmation' => DIRECT_PASSWORD])->assertRedirect('/');
+
+    $user = User::query()->sole();
+    expect($user->hasTwoFactor())->toBeFalse()
+        ->and($user->is_admin)->toBeTrue()
+        ->and(SetupCode::pending())->toBeFalse()
+        ->and(AuditEvent::query()->where('operation', 'panel.owner.setup')->value('outcome'))->toBe('ok_password_only');
+    $this->assertAuthenticatedAs($user);
+    directPublic($this)->get('/setup/two-factor')->assertRedirect('/'); // signed in: the guest pages send home
+});
+
+it('signs in with the password only, remembering the device when asked, when the authenticator is off', function () {
+    config(['cloudops.access.two_factor' => 'off']);
+    [$owner] = directOwner();
+    $owner->forceFill(['two_factor_secret' => null, 'two_factor_recovery_codes' => null, 'two_factor_confirmed_at' => null])->save();
+    $recaller = Auth::guard('web')->getRecallerName();
+
+    directPublic($this)->get('/login')->assertOk()->assertSee('Remember this device for 30 days')->assertDontSee('authenticator app is asked');
+    directPublic($this)->post('/login', ['email' => 'owner@example.com', 'password' => 'not the right password at all'])->assertSessionHasErrors('email');
+    $this->assertGuest();
+
+    $response = directPublic($this)->post('/login', ['email' => 'owner@example.com', 'password' => DIRECT_PASSWORD, 'remember' => '1'])->assertRedirect('/');
+    $this->assertAuthenticatedAs($owner);
+    expect(collect($response->headers->getCookies())->first(fn ($c) => $c->getName() === $recaller))->not->toBeNull()
+        ->and(AuditEvent::query()->where('operation', 'panel.login')->where('outcome', 'like', 'ok%')->value('outcome'))->toBe('ok_password_only_remembered');
+    directPublic($this)->post('/logout');
+    directPublic($this)->get('/login/two-factor')->assertRedirect('/login');
+});
+
+it('still rate-limits password-only sign-ins', function () {
+    config(['cloudops.access.two_factor' => 'off']);
+    directOwner();
+    for ($i = 0; $i < 5; $i++) {
+        directPublic($this)->post('/login', ['email' => 'owner@example.com', 'password' => 'wrong password number '.$i]);
+    }
+    directPublic($this)->post('/login', ['email' => 'owner@example.com', 'password' => DIRECT_PASSWORD])->assertSessionHasErrors('email');
+    $this->assertGuest();
+});
+
+it('accepts an invitation with a password only when the authenticator is off', function () {
+    config(['cloudops.access.two_factor' => 'off']);
+    [$owner] = directOwner();
+    $token = Invitation::newToken();
+    Invitation::query()->create(['email' => 'sara@example.com', 'hosting_account_id' => HostingAccount::main()->id, 'role' => 'viewer',
+        'token_hash' => Invitation::hash($token), 'expires_at' => now()->addDay(), 'invited_by' => $owner->id]);
+
+    directPublic($this)->get('/invitations/accept')->assertOk()->assertDontSee('next you link an authenticator app');
+    directPublic($this)->post('/invitations/accept', ['code' => $token, 'name' => 'Sara', 'password' => DIRECT_PASSWORD, 'password_confirmation' => DIRECT_PASSWORD])
+        ->assertRedirect('/');
+    $sara = User::query()->where('email', 'sara@example.com')->sole();
+    expect($sara->hasTwoFactor())->toBeFalse();
+    $this->assertAuthenticatedAs($sara);
+});

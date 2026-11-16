@@ -72,6 +72,7 @@ ACCESS_TEAM=""
 ACCESS_AUD=""
 ACCESS_MODE=""
 REMEMBER_DAYS=""
+TWO_FACTOR=""
 FAILS=0
 ok()   { printf '  [ ok ] %s\n' "$*"; }
 bad()  { printf '  [FAIL] %s\n' "$*"; FAILS=$((FAILS + 1)); }
@@ -92,7 +93,7 @@ mysql_root() { mysql --protocol=socket --user=root --batch --skip-column-names "
 usage() {
   echo "usage: install-panel.sh --apply --tarball PATH --sha256 HEX [--public-ip IPV4]" >&2
   echo "         [--public-hostname HOST] [--owner-emails A,B] [--access-team TEAM.cloudflareaccess.com] [--access-aud TAG]" >&2
-  echo "         [--access-mode cloudflare|direct] [--remember-days 0-90]" >&2
+  echo "         [--access-mode cloudflare|direct] [--remember-days 0-90] [--two-factor required|off]" >&2
   echo "       install-panel.sh --verify" >&2
   exit 2
 }
@@ -124,6 +125,7 @@ parse_args() {
       --access-aud) ACCESS_AUD=${2:-}; shift ;;
       --access-mode) ACCESS_MODE=${2:-}; shift ;;
       --remember-days) REMEMBER_DAYS=${2:-}; shift ;;
+      --two-factor) TWO_FACTOR=${2:-}; shift ;;
       *) usage ;;
     esac
     shift
@@ -149,6 +151,9 @@ parse_args() {
   fi
   if [[ -n $REMEMBER_DAYS && ! ($REMEMBER_DAYS =~ ^[0-9]{1,2}$ && $REMEMBER_DAYS -le 90) ]]; then
     echo "--remember-days must be a number of days from 0 to 90" >&2; exit 2
+  fi
+  if [[ -n $TWO_FACTOR && ! $TWO_FACTOR =~ ^(required|off)$ ]]; then
+    echo "--two-factor must be required or off" >&2; exit 2
   fi
 }
 
@@ -595,6 +600,8 @@ apply() {
   if [[ -n $ACCESS_AUD ]]; then set_env CLOUDOPS_ACCESS_AUD "$ACCESS_AUD"; ok "CLOUDOPS_ACCESS_AUD set"; fi
   if [[ -n $ACCESS_MODE ]]; then set_env CLOUDOPS_ACCESS_MODE "$ACCESS_MODE"; ok "CLOUDOPS_ACCESS_MODE=$ACCESS_MODE"; fi
   if [[ -n $REMEMBER_DAYS ]]; then set_env CLOUDOPS_REMEMBER_DAYS "$REMEMBER_DAYS"; ok "CLOUDOPS_REMEMBER_DAYS=$REMEMBER_DAYS"; fi
+  # The owner's choice: "off" signs in with the password only (no authenticator).
+  if [[ -n $TWO_FACTOR ]]; then set_env CLOUDOPS_TWO_FACTOR "$TWO_FACTOR"; ok "CLOUDOPS_TWO_FACTOR=$TWO_FACTOR"; fi
 
   (cd "$release" && as_panel /usr/local/bin/composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist 2>&1 | tail -n 3)
   ok "composer install (as $PANEL_USER)"
@@ -677,7 +684,11 @@ verify_public_site() {
   team=$(env_value CLOUDOPS_ACCESS_TEAM_DOMAIN)
   if [[ $mode == direct ]]; then
     days=$(env_value CLOUDOPS_REMEMBER_DAYS)
-    ok "no Cloudflare Access (direct mode): password + authenticator sign-in, \"Remember this device\" ${days:-0} days"
+    if [[ $(env_value CLOUDOPS_TWO_FACTOR) == off ]]; then
+      ok "no Cloudflare Access (direct mode): password-only sign-in (authenticator off by the owner), \"Remember this device\" ${days:-0} days"
+    else
+      ok "no Cloudflare Access (direct mode): password + authenticator sign-in, \"Remember this device\" ${days:-0} days"
+    fi
     [[ -n $(env_value CLOUDOPS_OWNER_EMAILS) ]] || bad "CLOUDOPS_OWNER_EMAILS is empty: nobody can create the owner account (--owner-emails)"
   elif [[ -n $team && -n $(env_value CLOUDOPS_ACCESS_AUD) ]]; then
     ok "Cloudflare Access configured (team $team)"

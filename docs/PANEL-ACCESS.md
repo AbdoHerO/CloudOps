@@ -108,7 +108,16 @@ Install with `install-panel.sh ... --public-hostname panel.example.com --owner-e
 | Invitations | accepted only by the address Access verified | the link alone: whoever opens it first creates the account (it works once, expires, can be revoked); the invitation page says so |
 | Remember this device | not offered unless `CLOUDOPS_REMEMBER_DAYS` > 0 | checkbox on the authenticator step: the browser stays signed in for that many days (remember cookie: Secure, HttpOnly, SameSite=Strict). Signing out forgets every remembered device of the account; `cloudops:owner:reset-2fa` does too |
 
-Settings (`shared/.env`): `CLOUDOPS_ACCESS_MODE=direct` (any other value means Access), `CLOUDOPS_REMEMBER_DAYS` (0–90).
+Settings (`shared/.env`): `CLOUDOPS_ACCESS_MODE=direct` (any other value means Access), `CLOUDOPS_REMEMBER_DAYS` (0–90),
+`CLOUDOPS_TWO_FACTOR=off` (installer `--two-factor off`; any other value keeps the authenticator).
+
+**Password only (`CLOUDOPS_TWO_FACTOR=off`)** is the owner's choice for a server where they do not
+want an authenticator app: the owner setup and invitations create accounts without one (no QR
+code, no recovery codes), and signing in asks only the password ("Remember this device" moves to
+the sign-in form). The password is then the only gate in direct mode: at least 16 characters,
+rate-limited per account (5 failures → 5 min) and per address, only through Cloudflare. Turning it
+back to `required` asks accounts without an authenticator to be enrolled from the terminal
+(`cloudops:owner:reset-2fa`) before they can sign in again.
 
 Owner checklist: keep the panel hostname **proxied** (orange cloud), otherwise Nginx refuses
 everyone; SSL/TLS mode **Full (strict)** for the hostname (zone setting, or a Configuration Rule

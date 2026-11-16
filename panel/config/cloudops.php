@@ -38,10 +38,12 @@ return [
     |
     | mode: "cloudflare" (default) or "direct" (no Cloudflare Access: the panel's own password +
     | authenticator sign-in is the gate, see App\Auth\PanelAccess). remember_days: how long
-    | "Remember this device" keeps a browser signed in (0: not offered; at most 90).
+    | "Remember this device" keeps a browser signed in (0: not offered; at most 90). two_factor:
+    | "required" (default) or "off" (password only: the owner's choice, see PanelAccess).
     */
     'access' => [
         'mode' => env('CLOUDOPS_ACCESS_MODE', 'cloudflare'),
+        'two_factor' => env('CLOUDOPS_TWO_FACTOR', 'required'),
         'remember_days' => (int) env('CLOUDOPS_REMEMBER_DAYS', 0),
         'team_domain' => env('CLOUDOPS_ACCESS_TEAM_DOMAIN', ''),
         'aud' => env('CLOUDOPS_ACCESS_AUD', ''),

@@ -46,7 +46,7 @@ final class InvitationAcceptController
 
     public function show(): View
     {
-        return view('auth.invitation');
+        return view('auth.invitation', ['twoFactor' => PanelAccess::twoFactorRequired()]);
     }
 
     public function store(Request $request, SecretGenerator $secrets): RedirectResponse
@@ -66,6 +66,12 @@ final class InvitationAcceptController
         if (($refusal = $this->refusal($request, $invitation)) !== null) {
             return back()->withInput($request->only('name'))->withErrors(['code' => $refusal]);
         }
+        if (! PanelAccess::twoFactorRequired()) {
+            // Password only (CLOUDOPS_TWO_FACTOR=off): the account is created now.
+            $user = $this->createUser($invitation, $data['name'], Hash::make($data['password']), []);
+
+            return $this->finish($request, $invitation, $user, null);
+        }
         $request->session()->regenerate();
         $request->session()->put(self::PENDING, [
             'invitation' => $invitation->id, 'name' => $data['name'], 'password' => Hash::make($data['password']),
@@ -77,7 +83,7 @@ final class InvitationAcceptController
 
     public function showTwoFactor(Request $request): View|RedirectResponse
     {
-        [$pending, $invitation] = $this->pending($request);
+        [$pending, $invitation] = PanelAccess::twoFactorRequired() ? $this->pending($request) : [null, null];
         if ($pending === null || $invitation === null) {
             return redirect()->route('invitation.accept')->withErrors(['code' => 'Start again with the invitation link.']);
         }
@@ -93,7 +99,7 @@ final class InvitationAcceptController
 
     public function confirmTwoFactor(Request $request): RedirectResponse
     {
-        [$pending, $invitation] = $this->pending($request);
+        [$pending, $invitation] = PanelAccess::twoFactorRequired() ? $this->pending($request) : [null, null];
         if ($pending === null || $invitation === null) {
             return redirect()->route('invitation.accept')->withErrors(['code' => 'The invitation expired or was used; ask for a new one.']);
         }
@@ -109,18 +115,32 @@ final class InvitationAcceptController
         }
 
         [$plain, $hashes] = RecoveryCodes::generate();
-        $user = DB::transaction(function () use ($pending, $invitation, $secret, $step, $hashes): ?User {
-            // single use: only one request can mark it accepted
+        $user = $this->createUser($invitation, $pending['name'], $pending['password'], [
+            'two_factor_secret' => $secret, 'two_factor_recovery_codes' => $hashes,
+            'two_factor_confirmed_at' => now(), 'two_factor_last_step' => $step,
+        ]);
+        $request->session()->forget(self::PENDING);
+
+        return $this->finish($request, $invitation, $user, $plain);
+    }
+
+    /**
+     * The invited person's account, in the transaction that marks the invitation accepted (single
+     * use: only one request can). Null when it was used already or the address has an account.
+     *
+     * @param  array<string, mixed>  $twoFactor  the authenticator columns, or [] for password only
+     */
+    private function createUser(Invitation $invitation, string $name, string $passwordHash, array $twoFactor): ?User
+    {
+        return DB::transaction(function () use ($invitation, $name, $passwordHash, $twoFactor): ?User {
             $claimed = Invitation::query()->whereKey($invitation->id)->whereNull('accepted_at')->whereNull('revoked_at')
                 ->where('expires_at', '>', now())->update(['accepted_at' => now()]);
             if ($claimed !== 1 || User::query()->whereRaw('lower(email) = ?', [$invitation->email])->exists()) {
                 return null;
             }
             $user = User::query()->create([
-                'name' => $pending['name'], 'email' => $invitation->email, 'password' => $pending['password'],
-                'two_factor_secret' => $secret, 'two_factor_recovery_codes' => $hashes,
-                'two_factor_confirmed_at' => now(), 'two_factor_last_step' => $step, 'is_admin' => $invitation->is_admin,
-            ]);
+                'name' => $name, 'email' => $invitation->email, 'password' => $passwordHash, 'is_admin' => $invitation->is_admin,
+            ] + $twoFactor);
             if ($invitation->hosting_account_id !== null && $invitation->role !== null) {
                 HostingAccount::query()->findOrFail($invitation->hosting_account_id)->users()->attach($user->id, ['role' => $invitation->role]);
             }
@@ -128,7 +148,15 @@ final class InvitationAcceptController
 
             return $user;
         });
-        $request->session()->forget(self::PENDING);
+    }
+
+    /**
+     * Sign the new user in; recovery codes (when an authenticator was linked) are shown once.
+     *
+     * @param  ?list<string>  $recoveryCodes
+     */
+    private function finish(Request $request, Invitation $invitation, ?User $user, ?array $recoveryCodes): RedirectResponse
+    {
         if ($user === null) {
             AuditEvent::record('invitation:'.$invitation->email, 'panel.invitation.accept', 'refused');
 
@@ -137,13 +165,15 @@ final class InvitationAcceptController
 
         Auth::login($user);
         $request->session()->regenerate();
-        $request->session()->put(self::CODES, $plain);
-        AuditEvent::record('invitation:'.$user->email, 'panel.invitation.accept', 'ok');
+        if ($recoveryCodes !== null) {
+            $request->session()->put(self::CODES, $recoveryCodes);
+        }
+        AuditEvent::record('invitation:'.$user->email, 'panel.invitation.accept', $recoveryCodes === null ? 'ok_password_only' : 'ok');
         $account = $invitation->account;
         Activity::log('account.invite', "{$user->email} accepted the invitation".($account ? " and joined {$account->name} as ".strtolower(HostingAccount::ROLES[$invitation->role] ?? '?') : '')
             .($user->is_admin ? ', as a platform administrator' : ''), account: $invitation->hosting_account_id);
 
-        return redirect()->route('setup.done');
+        return redirect()->route($recoveryCodes === null ? 'dashboard' : 'setup.done');
     }
 
     /**

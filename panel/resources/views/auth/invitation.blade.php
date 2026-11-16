@@ -2,9 +2,9 @@
 @section('title', 'Accept your invitation')
 @section('content')
 <div class="card auth-card">
-    <div class="text-xs font-medium uppercase tracking-wide text-brand">Step 1 of 2</div>
+    <div class="text-xs font-medium uppercase tracking-wide text-brand">{{ ($twoFactor ?? true) ? 'Step 1 of 2' : 'Your account' }}</div>
     <h1 class="mt-1 text-xl font-semibold">Accept your invitation</h1>
-    <p class="mt-1 text-[13px] soft">You were invited to manage websites in this CloudOps panel. Choose your name and a password; next you link an authenticator app.</p>
+    <p class="mt-1 text-[13px] soft">You were invited to manage websites in this CloudOps panel. Choose your name and a password{{ ($twoFactor ?? true) ? '; next you link an authenticator app' : '' }}.</p>
     <form method="POST" action="{{ route('invitation.store') }}" class="mt-6 grid gap-4" autocomplete="off">
         @csrf
         <div class="field">
@@ -27,6 +27,6 @@
         </div>
         <button type="submit" class="btn btn-primary w-full" data-loading="Checking…">Continue <x-icon name="arrow-right" :size="16" /></button>
     </form>
-    <p class="mt-5 text-[13px] soft">The invitation works once, until it expires. Signing in always needs the password and a code from your authenticator app.</p>
+    <p class="mt-5 text-[13px] soft">The invitation works once, until it expires. {{ ($twoFactor ?? true) ? 'Signing in always needs the password and a code from your authenticator app.' : 'On this server, signing in needs only this password: choose a long one, used nowhere else.' }}</p>
 </div>
 @endsection

@@ -2,7 +2,7 @@
 @section('title', 'Set up your account')
 @section('content')
 <div class="card auth-card">
-    <div class="text-xs font-medium uppercase tracking-wide text-brand">Step 1 of 2</div>
+    <div class="text-xs font-medium uppercase tracking-wide text-brand">{{ ($twoFactor ?? true) ? 'Step 1 of 2' : 'Owner account' }}</div>
     <h1 class="mt-1 text-xl font-semibold">Set up your account</h1>
     @if ($direct)
         <p class="mt-1 text-[13px] soft">This is the first visit to your panel. Type the owner's email and the setup code issued on the server, then choose a password. This page disappears once the account exists.</p>
@@ -35,8 +35,16 @@
             <label class="label" for="password_confirmation">Password again</label>
             <input class="input" id="password_confirmation" name="password_confirmation" type="password" required minlength="16" maxlength="1024" autocomplete="new-password">
         </div>
-        <button type="submit" class="btn btn-primary w-full" data-loading="Saving…">Continue <x-icon name="arrow-right" :size="16" /></button>
+        @if ($twoFactor ?? true)
+            <button type="submit" class="btn btn-primary w-full" data-loading="Saving…">Continue <x-icon name="arrow-right" :size="16" /></button>
+        @else
+            <button type="submit" class="btn btn-primary w-full" data-loading="Saving…">Create my account</button>
+        @endif
     </form>
-    <p class="mt-5 text-[13px] soft">Next you link an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password…). Signing in always needs the password and a code from that app.</p>
+    @if ($twoFactor ?? true)
+        <p class="mt-5 text-[13px] soft">Next you link an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password…). Signing in always needs the password and a code from that app.</p>
+    @else
+        <p class="mt-5 text-[13px] soft">On this server, signing in needs only this password: choose a long one, used nowhere else (a password manager can generate and keep it).</p>
+    @endif
 </div>
 @endsection

@@ -85,7 +85,8 @@ final class SetupController
     {
         $this->ensureOpen($request);
 
-        return view('auth.setup', ['direct' => PanelAccess::direct(), 'email' => self::ownerEmail($request)]);
+        return view('auth.setup', ['direct' => PanelAccess::direct(), 'email' => self::ownerEmail($request),
+            'twoFactor' => PanelAccess::twoFactorRequired()]);
     }
 
     public function store(Request $request, SecretGenerator $secrets): RedirectResponse
@@ -110,6 +111,13 @@ final class SetupController
             $email = (string) self::ownerEmail($request);
         }
 
+        if (! PanelAccess::twoFactorRequired()) {
+            // Password only (CLOUDOPS_TWO_FACTOR=off): the account is created now, with no authenticator.
+            $user = $this->createOwner(['email' => $email, 'name' => $data['name'], 'password' => Hash::make($data['password'])], []);
+
+            return $this->finish($request, $user, null);
+        }
+
         $request->session()->regenerate();
         $request->session()->put(self::PENDING, [
             'email' => $email, 'name' => $data['name'], 'password' => Hash::make($data['password']),
@@ -121,6 +129,9 @@ final class SetupController
 
     public function showTwoFactor(Request $request): View|RedirectResponse
     {
+        if (! PanelAccess::twoFactorRequired()) {
+            return redirect()->route('setup');
+        }
         $pending = $this->pending($request);
         if ($pending === null) {
             return redirect()->route('setup');
@@ -137,7 +148,7 @@ final class SetupController
 
     public function confirmTwoFactor(Request $request): RedirectResponse
     {
-        $pending = $this->pending($request);
+        $pending = PanelAccess::twoFactorRequired() ? $this->pending($request) : null;
         if ($pending === null) {
             return redirect()->route('setup')->withErrors(['password' => 'The setup expired; start again.']);
         }
@@ -150,24 +161,46 @@ final class SetupController
         }
 
         [$plain, $hashes] = RecoveryCodes::generate();
-        $user = Cache::lock('cloudops.owner.setup', 15)->block(10, function () use ($pending, $secret, $step, $hashes): ?User {
-            return DB::transaction(function () use ($pending, $secret, $step, $hashes): ?User {
+        $user = $this->createOwner($pending, [
+            'two_factor_secret' => $secret, 'two_factor_recovery_codes' => $hashes,
+            'two_factor_confirmed_at' => now(), 'two_factor_last_step' => $step,
+        ]);
+        $request->session()->forget(self::PENDING);
+
+        return $this->finish($request, $user, $plain);
+    }
+
+    /**
+     * The first account, under a lock so only one can be created: it runs the server
+     * (administrator) and owns the first hosting account. Null when an account exists already.
+     *
+     * @param  array{email: string, name: string, password: string}  $owner
+     * @param  array<string, mixed>  $twoFactor  the authenticator columns, or [] for password only
+     */
+    private function createOwner(array $owner, array $twoFactor): ?User
+    {
+        return Cache::lock('cloudops.owner.setup', 15)->block(10, function () use ($owner, $twoFactor): ?User {
+            return DB::transaction(function () use ($owner, $twoFactor): ?User {
                 if (User::query()->exists()) {
                     return null;
                 }
-
-                // The first account runs the server (administrator) and owns the first hosting account.
                 $user = User::query()->create([
-                    'name' => $pending['name'], 'email' => $pending['email'], 'password' => $pending['password'],
-                    'two_factor_secret' => $secret, 'two_factor_recovery_codes' => $hashes,
-                    'two_factor_confirmed_at' => now(), 'two_factor_last_step' => $step, 'is_admin' => true,
-                ]);
+                    'name' => $owner['name'], 'email' => $owner['email'], 'password' => $owner['password'], 'is_admin' => true,
+                ] + $twoFactor);
                 HostingAccount::main()->users()->attach($user->id, ['role' => 'owner']);
 
                 return $user;
             });
         });
-        $request->session()->forget(self::PENDING);
+    }
+
+    /**
+     * Sign the new owner in; recovery codes (when an authenticator was linked) are shown once.
+     *
+     * @param  ?list<string>  $recoveryCodes
+     */
+    private function finish(Request $request, ?User $user, ?array $recoveryCodes): RedirectResponse
+    {
         if ($user === null) {
             abort(404);
         }
@@ -175,11 +208,13 @@ final class SetupController
 
         Auth::login($user);
         $request->session()->regenerate();
-        $request->session()->put(self::CODES, $plain);
-        AuditEvent::record((PanelAccess::direct() ? 'setup-code:' : 'access:').$user->email, 'panel.owner.setup', 'ok');
-        Activity::log('auth.setup', "Created the owner account {$user->email}");
+        if ($recoveryCodes !== null) {
+            $request->session()->put(self::CODES, $recoveryCodes);
+        }
+        AuditEvent::record((PanelAccess::direct() ? 'setup-code:' : 'access:').$user->email, 'panel.owner.setup', $recoveryCodes === null ? 'ok_password_only' : 'ok');
+        Activity::log('auth.setup', "Created the owner account {$user->email}".($recoveryCodes === null ? ' (password only, no authenticator)' : ''));
 
-        return redirect()->route('setup.done');
+        return redirect()->route($recoveryCodes === null ? 'dashboard' : 'setup.done');
     }
 
     public function done(Request $request): View|RedirectResponse

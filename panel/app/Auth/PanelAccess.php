@@ -37,6 +37,16 @@ final class PanelAccess
     }
 
     /**
+     * Whether signing in needs an authenticator code after the password (CLOUDOPS_TWO_FACTOR).
+     * Only the exact value "off" turns it off: the owner's choice on a server where the password
+     * alone protects the panel. Accounts are then created without an authenticator.
+     */
+    public static function twoFactorRequired(): bool
+    {
+        return config('cloudops.access.two_factor') !== 'off';
+    }
+
+    /**
      * How long a browser may stay signed in after "Remember this device" (days); 0: never offered.
      */
     public static function rememberDays(): int

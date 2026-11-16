@@ -18,8 +18,10 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
 /**
- * Password, then a TOTP or recovery code: both are required for every web sign-in. Failures get
- * one generic message, and both steps are rate-limited per account as well as per address.
+ * Password, then a TOTP or recovery code: both are required for every web sign-in, unless the
+ * owner turned the authenticator off for this server (CLOUDOPS_TWO_FACTOR=off: password only).
+ * Failures get one generic message, and every step is rate-limited per account as well as per
+ * address.
  */
 final class LoginController
 {
@@ -35,7 +37,7 @@ final class LoginController
             return redirect()->route('setup');
         }
 
-        return view('auth.login');
+        return view('auth.login', ['twoFactor' => PanelAccess::twoFactorRequired(), 'rememberDays' => PanelAccess::rememberDays()]);
     }
 
     public function login(Request $request): RedirectResponse
@@ -55,7 +57,8 @@ final class LoginController
         $user = User::query()->where('email', $data['email'])->first();
         // The hash check runs even for an unknown address, so timing does not reveal accounts.
         $valid = Hash::check($data['password'], $user->password ?? '$2y$12$'.str_repeat('a', 53));
-        if ($user === null || ! $valid || ! $user->hasTwoFactor()) {
+        $twoFactor = PanelAccess::twoFactorRequired();
+        if ($user === null || ! $valid || ($twoFactor && ! $user->hasTwoFactor())) {
             RateLimiter::hit($key, 300);
             AuditEvent::record('anonymous', 'panel.login', 'invalid_credentials');
 
@@ -63,6 +66,10 @@ final class LoginController
         }
 
         RateLimiter::clear($key);
+        if (! $twoFactor) {
+            // Password only (CLOUDOPS_TWO_FACTOR=off): signed in now.
+            return $this->signIn($request, $user, 'password');
+        }
         $request->session()->regenerate();
         $request->session()->put(self::PENDING, ['id' => $user->id, 'at' => now()->getTimestamp()]);
 
@@ -71,7 +78,7 @@ final class LoginController
 
     public function showChallenge(Request $request): View|RedirectResponse
     {
-        if ($this->pendingUser($request) === null) {
+        if (! PanelAccess::twoFactorRequired() || $this->pendingUser($request) === null) {
             return redirect()->route('login');
         }
 
@@ -80,7 +87,7 @@ final class LoginController
 
     public function challenge(Request $request, TwoFactor $twoFactor): RedirectResponse
     {
-        $user = $this->pendingUser($request);
+        $user = PanelAccess::twoFactorRequired() ? $this->pendingUser($request) : null;
         if ($user === null) {
             return redirect()->route('login')->withErrors(['email' => 'Sign in again.']);
         }
@@ -104,9 +111,19 @@ final class LoginController
 
         RateLimiter::clear($key);
         $request->session()->forget(self::PENDING);
-        // "Remember this device": this browser stays signed in for the configured days (a
-        // remember cookie, Secure and HttpOnly like the session's). Signing out forgets every
-        // remembered device of the account.
+
+        return $this->signIn($request, $user, $kind);
+    }
+
+    /**
+     * Sign the user in. "Remember this device": this browser stays signed in for the configured
+     * days (a remember cookie, Secure and HttpOnly like the session's). Signing out forgets every
+     * remembered device of the account.
+     *
+     * @param  string  $kind  'totp', 'recovery' or 'password' (password only, no authenticator asked)
+     */
+    private function signIn(Request $request, User $user, string $kind): RedirectResponse
+    {
         $days = PanelAccess::rememberDays();
         $remember = $days > 0 && $request->boolean('remember');
         if ($remember) {
@@ -114,7 +131,12 @@ final class LoginController
         }
         Auth::guard('web')->login($user, $remember);
         $request->session()->regenerate();
-        AuditEvent::record('user:'.$user->id, 'panel.login', ($kind === 'recovery' ? 'ok_recovery_code' : 'ok').($remember ? '_remembered' : ''));
+        $outcome = match ($kind) {
+            'recovery' => 'ok_recovery_code',
+            'password' => 'ok_password_only',
+            default => 'ok',
+        };
+        AuditEvent::record('user:'.$user->id, 'panel.login', $outcome.($remember ? '_remembered' : ''));
         Activity::log('auth.signin', ($kind === 'recovery' ? 'Signed in with a recovery code' : 'Signed in')
             .($remember ? " (this device remembered for {$days} days)" : ''));
 
