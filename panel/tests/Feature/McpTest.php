@@ -100,7 +100,9 @@ it('speaks the MCP protocol over plain JSON', function () {
 it('refuses a web page from another site', function () {
     $token = mcpTokenFor($this->admin);
     mcpPost($this, $token, ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping'], ['Origin' => 'https://evil.example'])->assertStatus(403);
-    mcpPost($this, $token, ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping'], ['Origin' => 'http://localhost'])->assertOk();
+    // The panel's own address is fine (requests in tests go to APP_URL).
+    $own = parse_url((string) config('app.url'), PHP_URL_SCHEME).'://'.parse_url((string) config('app.url'), PHP_URL_HOST);
+    mcpPost($this, $token, ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping'], ['Origin' => $own])->assertOk();
 });
 
 it('lists every tool for an administrator, only the reading ones for a read-only token', function () {
@@ -211,6 +213,8 @@ it('makes, shows once and revokes tokens in Settings, for administrators only', 
 
 it('answers every reading tool without failing, even while the agent is unreachable', function () {
     // The agent is down: every page must still answer (with its agentError), never a crash.
+    $transfer = sys_get_temp_dir().'/cloudops-mcp-'.bin2hex(random_bytes(4));
+    config(['cloudops.files.transfer_dir' => $transfer]);
     app()->instance(Agent::class, new class extends Agent
     {
         public function __construct() {}
@@ -235,4 +239,8 @@ it('answers every reading tool without failing, even while the agent is unreacha
         $result = mcpCall($this, $token, $name, $args)['structuredContent'];
         expect($result['status'])->not->toBe(500, "{$name}: ".($result['message'] ?? ''));
     }
+    foreach (glob($transfer.'/*') ?: [] as $file) {
+        @unlink($file);
+    }
+    @rmdir($transfer);
 });
