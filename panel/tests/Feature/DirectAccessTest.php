@@ -5,6 +5,7 @@ use App\Auth\PanelAccess;
 use App\Auth\RecoveryCodes;
 use App\Auth\SetupCode;
 use App\Auth\Totp;
+use App\Mcp\Handoff;
 use App\Models\AuditEvent;
 use App\Models\HostingAccount;
 use App\Models\Invitation;
@@ -290,4 +291,13 @@ it('accepts an invitation with a password only when the authenticator is off', f
     $sara = User::query()->where('email', 'sara@example.com')->sole();
     expect($sara->hasTwoFactor())->toBeFalse();
     $this->assertAuthenticatedAs($sara);
+});
+
+it('gives an AI agent the MCP prompt without Cloudflare Access headers in direct mode', function () {
+    // Access settings left over do not matter: in direct mode the agent reaches /mcp through Cloudflare like the panel.
+    expect(Handoff::behindAccess())->toBeFalse()
+        ->and(Handoff::prompt('cop_mcp_example', 'full'))->not->toContain('CF-Access-Client-Id')->toContain('/mcp');
+    config(['cloudops.access.mode' => 'cloudflare']);
+    expect(Handoff::behindAccess())->toBeTrue()
+        ->and(Handoff::prompt('cop_mcp_example', 'full'))->toContain('CF-Access-Client-Id');
 });
