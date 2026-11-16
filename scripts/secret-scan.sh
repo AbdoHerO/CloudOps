@@ -21,6 +21,7 @@ PATTERNS=(
   'Slack token|xox[abprs]-[A-Za-z0-9-]{10,}'
   'Stripe live key|sk_live_[A-Za-z0-9]{20,}'
   'Google API key|AIza[0-9A-Za-z_-]{35}'
+  'CloudOps MCP token|cop_mcp_[A-Za-z0-9_-]{43}'
   'Cloudflare token assignment|(CLOUDFLARE|CF)_[A-Z_]*(TOKEN|KEY)[[:space:]]*[=:][[:space:]]*["'"'"']?[A-Za-z0-9_-]{30,}'
 )
 # Files that must never be tracked, whatever their content.

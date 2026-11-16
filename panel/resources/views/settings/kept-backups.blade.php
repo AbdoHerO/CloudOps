@@ -11,6 +11,7 @@
 <nav class="segmented mb-4" aria-label="Settings">
     <a href="{{ route('storage.show') }}"><x-icon name="cloud" :size="14" /> Backup storage</a>
     <a href="{{ route('kept.index') }}" aria-current="page"><x-icon name="archive" :size="14" /> Kept backups</a>
+    <a href="{{ route('mcp.index') }}"><x-icon name="sparkles" :size="14" /> MCP access</a>
 </nav>
 
 <x-alert tone="info" class="mb-5" title="Backups of websites that no longer exist.">

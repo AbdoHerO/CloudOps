@@ -21,6 +21,7 @@ use App\Http\Controllers\JobController;
 use App\Http\Controllers\KeptBackupsController;
 use App\Http\Controllers\LogController;
 use App\Http\Controllers\ManagedDomainController;
+use App\Http\Controllers\McpSettingsController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SuspensionController;
 use App\Http\Controllers\TlsController;
@@ -96,6 +97,13 @@ Route::middleware('auth')->group(function (): void {
         Route::delete('/local', [KeptBackupsController::class, 'destroyLocal'])->name('local.destroy');
         Route::post('/remote/verify', [KeptBackupsController::class, 'verifyRemote'])->name('remote.verify')->middleware('throttle:10,1');
         Route::delete('/remote', [KeptBackupsController::class, 'destroyRemote'])->name('remote.destroy');
+    });
+
+    // Settings → MCP access: tokens that let an AI agent use the panel (App\Mcp); administrators only.
+    Route::prefix('/settings/mcp')->name('mcp.')->middleware('can:admin')->group(function (): void {
+        Route::get('/', [McpSettingsController::class, 'index'])->name('index');
+        Route::post('/', [McpSettingsController::class, 'store'])->name('store')->middleware('throttle:10,1');
+        Route::delete('/{mcpToken}', [McpSettingsController::class, 'destroy'])->name('destroy');
     });
 
     // Settings → Backup storage (D-23): the off-server R2 bucket; administrators only.
