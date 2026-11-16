@@ -20,6 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // provider signature is the authentication.
         then: function (): void {
             Route::middleware('throttle:webhooks')->group(__DIR__.'/../routes/webhooks.php');
+            // The MCP endpoint for AI agents: outside the web group too; its Bearer token is the authentication.
+            Route::middleware('throttle:mcp')->group(__DIR__.'/../routes/mcp.php');
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
