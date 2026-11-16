@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Auth;
 
+use App\Auth\PanelAccess;
 use App\Auth\QrSvg;
 use App\Auth\RecoveryCodes;
 use App\Auth\SecretGenerator;
@@ -29,9 +30,11 @@ use Illuminate\Support\HtmlString;
  *
  * The link puts the code after "#", which browsers never send: a small script copies it into the
  * form, so it never reaches a server log; it travels only in the form's POST body. On the public
- * panel, the request must come through Cloudflare Access as the invited address: someone else
- * holding the link cannot use it. The code works once (the invitation is marked accepted in the
- * transaction that creates the account), until it expires, unless it was revoked.
+ * panel behind Cloudflare Access, the request must come through Access as the invited address:
+ * someone else holding the link cannot use it. Without Access (direct mode), whoever opens the
+ * link first creates the account, so it must be sent privately. The code works once (the
+ * invitation is marked accepted in the transaction that creates the account), until it expires,
+ * unless it was revoked.
  */
 final class InvitationAcceptController
 {
@@ -149,7 +152,8 @@ final class InvitationAcceptController
      */
     private function refusal(Request $request, Invitation $invitation): ?string
     {
-        if ($request->server('CLOUDOPS_PUBLIC') === '1') {
+        // Without Cloudflare Access (direct mode) the link itself is the proof: it works once.
+        if (! PanelAccess::direct() && $request->server('CLOUDOPS_PUBLIC') === '1') {
             $email = $request->attributes->get(VerifyCloudflareAccess::EMAIL);
             if (! is_string($email) || $email !== mb_strtolower($invitation->email)) {
                 AuditEvent::record('access:'.(is_string($email) ? $email : '?'), 'panel.invitation.accept', 'wrong_address');

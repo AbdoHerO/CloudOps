@@ -19,6 +19,10 @@
         <x-alert tone="warn" title="Let them through Cloudflare Access first.">
             The panel is reached only through Cloudflare Access, which lets in only the addresses in its policy. In Cloudflare Zero Trust → Access → Applications → <strong>CloudOps panel</strong> → the policy, add <strong>{{ $invitation->email }}</strong> to the included emails. The invitation can be accepted only by someone Access signs in as that address.
         </x-alert>
+    @elseif ($direct ?? false)
+        <x-alert tone="warn" title="The link alone is enough on this panel.">
+            This panel has no Cloudflare Access in front of it, so whoever opens the link first creates the account with the role above. Send it only to {{ $invitation->email }}, and revoke it on the Accounts page if it may have reached someone else.
+        </x-alert>
     @endif
 
     <a class="btn btn-secondary w-fit" href="{{ route('accounts.index') }}"><x-icon name="arrow-left" :size="16" /> Back to Accounts</a>

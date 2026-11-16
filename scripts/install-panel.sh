@@ -16,7 +16,11 @@
 #   /etc/cloudops/nginx/sites/_panel-public.conf
 #                                        with --public-hostname: the panel on HTTPS at that name,
 #                                        behind Cloudflare Access (checked by the panel itself:
-#                                        every request is refused until Access is configured)
+#                                        every request is refused until Access is configured),
+#                                        or with --access-mode direct without Access: the panel's
+#                                        own password + authenticator sign-in is the gate, and
+#                                        Nginx admits only Cloudflare's addresses (the hostname
+#                                        must stay proxied)
 #   /etc/cloudops/nginx/sites/_panel.conf
 #                                        the panel on 127.0.0.1:8090 ONLY: reachable from the
 #                                        server itself or an SSH tunnel, never from the network,
@@ -66,6 +70,8 @@ PUBLIC_HOSTNAME=""
 OWNER_EMAILS=""
 ACCESS_TEAM=""
 ACCESS_AUD=""
+ACCESS_MODE=""
+REMEMBER_DAYS=""
 FAILS=0
 ok()   { printf '  [ ok ] %s\n' "$*"; }
 bad()  { printf '  [FAIL] %s\n' "$*"; FAILS=$((FAILS + 1)); }
@@ -86,6 +92,7 @@ mysql_root() { mysql --protocol=socket --user=root --batch --skip-column-names "
 usage() {
   echo "usage: install-panel.sh --apply --tarball PATH --sha256 HEX [--public-ip IPV4]" >&2
   echo "         [--public-hostname HOST] [--owner-emails A,B] [--access-team TEAM.cloudflareaccess.com] [--access-aud TAG]" >&2
+  echo "         [--access-mode cloudflare|direct] [--remember-days 0-90]" >&2
   echo "       install-panel.sh --verify" >&2
   exit 2
 }
@@ -115,6 +122,8 @@ parse_args() {
       --owner-emails) OWNER_EMAILS=$(printf '%s' "${2:-}" | tr '[:upper:]' '[:lower:]' | tr -d ' '); shift ;;
       --access-team) ACCESS_TEAM=${2:-}; shift ;;
       --access-aud) ACCESS_AUD=${2:-}; shift ;;
+      --access-mode) ACCESS_MODE=${2:-}; shift ;;
+      --remember-days) REMEMBER_DAYS=${2:-}; shift ;;
       *) usage ;;
     esac
     shift
@@ -134,6 +143,12 @@ parse_args() {
   fi
   if [[ -n $ACCESS_AUD && ! $ACCESS_AUD =~ ^[A-Za-z0-9]{16,128}$ ]]; then
     echo "--access-aud must be the Access application's AUD tag" >&2; exit 2
+  fi
+  if [[ -n $ACCESS_MODE && ! $ACCESS_MODE =~ ^(cloudflare|direct)$ ]]; then
+    echo "--access-mode must be cloudflare or direct" >&2; exit 2
+  fi
+  if [[ -n $REMEMBER_DAYS && ! ($REMEMBER_DAYS =~ ^[0-9]{1,2}$ && $REMEMBER_DAYS -le 90) ]]; then
+    echo "--remember-days must be a number of days from 0 to 90" >&2; exit 2
   fi
 }
 
@@ -396,12 +411,26 @@ certs.sort(key=lambda c: (not c["name"].startswith("zone-"), c["name"]))
 print(certs[0]["name"] if certs else "")' "$1"
 }
 
-# The panel on HTTPS at its public hostname, behind Cloudflare Access. The panel refuses every
-# request through this site until Access is configured (CLOUDOPS_PUBLIC), so writing it never
-# exposes the sign-in page.
+# cloudflare_only_geo: in direct mode, a geo block marking connections that come from one of
+# Cloudflare's addresses (the list the agent keeps in $REALIP_CONF). $realip_remote_addr is the
+# TCP peer before CF-Connecting-IP replaces it, so a client cannot fake it.
+cloudflare_only_geo() {
+  local ranges
+  ranges=$(sed -n 's/^set_real_ip_from \([0-9a-fA-F.:/]*\);$/    \1 1;/p' "$REALIP_CONF")
+  [[ -n $ranges ]] || die "$REALIP_CONF lists no Cloudflare address ranges"
+  printf '# Only Cloudflare reaches the panel (direct mode, no Cloudflare Access): the sign-in page is\n'
+  printf '# never offered to a client that skips Cloudflare. Ranges copied from %s.\n' "$REALIP_CONF"
+  printf 'geo $realip_remote_addr $cloudops_panel_via_cloudflare {\n    default 0;\n%s\n}\n\n' "$ranges"
+}
+
+# The panel on HTTPS at its public hostname. Behind Cloudflare Access (default) the panel refuses
+# every request through this site until Access is configured (CLOUDOPS_PUBLIC), so writing it
+# never exposes the sign-in page. In direct mode (no Access) the panel's own sign-in is the gate
+# and Nginx answers 403 to every connection that does not come from Cloudflare.
 write_public_site() {
-  local host cert tmp owner
+  local host cert tmp owner mode geo="" guard="" about
   host=${PUBLIC_HOSTNAME:-$(env_value CLOUDOPS_PANEL_HOSTNAME)}
+  mode=$(env_value CLOUDOPS_ACCESS_MODE)
   if [[ -z $host ]]; then
     [[ -f $PUBLIC_SITE ]] && ok "$PUBLIC_SITE kept (no CLOUDOPS_PANEL_HOSTNAME)"
     return
@@ -414,12 +443,21 @@ print("" if not h else ("panel" if h[0]["owner"] == "cloudops" and not h[0].get(
   cert=$(panel_cert "$host")
   [[ -n $cert ]] || die "no CloudOps certificate covers $host: make its domain a managed domain first (agent tls.zone.add)"
   [[ -f $REALIP_CONF ]] || die "$REALIP_CONF is missing (written by the agent with the first HTTPS site)"
+  if [[ $mode == direct ]]; then
+    geo=$(cloudflare_only_geo)
+    guard=$'    if ($cloudops_panel_via_cloudflare = 0) {\n        return 403;\n    }'
+    about="without Cloudflare Access (direct mode): the panel's own sign-in
+# (password + authenticator) is the gate, and only Cloudflare's addresses reach it."
+  else
+    about="behind Cloudflare Access: the panel checks the Access
+# token on every request (CLOUDOPS_PUBLIC) and refuses all of them while Access is not configured."
+  fi
   tmp=$(mktemp)
   cat >"$tmp" <<EOF
 # Managed by scripts/install-panel.sh (CloudOps repository) - do not edit.
-# The CloudOps panel at https://$host, behind Cloudflare Access: the panel checks the Access
-# token on every request (CLOUDOPS_PUBLIC) and refuses all of them while Access is not configured.
+# The CloudOps panel at https://$host, $about
 # Certificate: $cert (managed and renewed by the agent).
+$geo
 server {
     listen 80;
     listen [::]:80;
@@ -441,6 +479,7 @@ server {
     ssl_session_timeout 1d;
     add_header Strict-Transport-Security "max-age=31536000" always;
     include $REALIP_CONF;
+$guard
 
     root $ROOT/current/public;
     index index.php;
@@ -470,7 +509,8 @@ server {
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME \$realpath_root\$fastcgi_script_name;
         fastcgi_param DOCUMENT_ROOT \$realpath_root;
-        # Through this site the panel requires a valid Cloudflare Access token on every request.
+        # The public site: behind Access the panel requires a valid Access token on every request;
+        # in direct mode it marks where the owner setup may be offered.
         fastcgi_param CLOUDOPS_PUBLIC 1;
         fastcgi_hide_header X-Powered-By;
         fastcgi_read_timeout 600s;
@@ -552,6 +592,8 @@ apply() {
   if [[ -n $OWNER_EMAILS ]]; then set_env CLOUDOPS_OWNER_EMAILS "$OWNER_EMAILS"; ok "CLOUDOPS_OWNER_EMAILS set ($OWNER_EMAILS)"; fi
   if [[ -n $ACCESS_TEAM ]]; then set_env CLOUDOPS_ACCESS_TEAM_DOMAIN "$ACCESS_TEAM"; ok "CLOUDOPS_ACCESS_TEAM_DOMAIN=$ACCESS_TEAM"; fi
   if [[ -n $ACCESS_AUD ]]; then set_env CLOUDOPS_ACCESS_AUD "$ACCESS_AUD"; ok "CLOUDOPS_ACCESS_AUD set"; fi
+  if [[ -n $ACCESS_MODE ]]; then set_env CLOUDOPS_ACCESS_MODE "$ACCESS_MODE"; ok "CLOUDOPS_ACCESS_MODE=$ACCESS_MODE"; fi
+  if [[ -n $REMEMBER_DAYS ]]; then set_env CLOUDOPS_REMEMBER_DAYS "$REMEMBER_DAYS"; ok "CLOUDOPS_REMEMBER_DAYS=$REMEMBER_DAYS"; fi
 
   (cd "$release" && as_panel /usr/local/bin/composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist 2>&1 | tail -n 3)
   ok "composer install (as $PANEL_USER)"
@@ -600,26 +642,42 @@ apply() {
 }
 
 verify_public_site() {
-  local host team cert served file
+  local host team cert served file mode days
   host=$(env_value CLOUDOPS_PANEL_HOSTNAME)
   [[ -n $host ]] || { ok "no public panel hostname (loopback only)"; return; }
-  if [[ -f $PUBLIC_SITE ]] && grep -q 'fastcgi_param CLOUDOPS_PUBLIC 1;' "$PUBLIC_SITE" && ! grep -q CLOUDOPS_LOOPBACK "$PUBLIC_SITE"; then
-    ok "$PUBLIC_SITE: https://$host, Access required by the panel"
+  mode=$(env_value CLOUDOPS_ACCESS_MODE)
+  if [[ ! -f $PUBLIC_SITE ]] || ! grep -q 'fastcgi_param CLOUDOPS_PUBLIC 1;' "$PUBLIC_SITE" || grep -q CLOUDOPS_LOOPBACK "$PUBLIC_SITE"; then
+    bad "$PUBLIC_SITE is missing or is not the public site"
+  elif [[ $mode == direct ]]; then
+    if grep -q 'if ($cloudops_panel_via_cloudflare = 0)' "$PUBLIC_SITE"; then
+      ok "$PUBLIC_SITE: https://$host without Cloudflare Access, only Cloudflare's addresses admitted"
+    else
+      bad "$PUBLIC_SITE does not limit the panel to Cloudflare's addresses (direct mode)"
+    fi
   else
-    bad "$PUBLIC_SITE is missing or does not require Access"
+    ok "$PUBLIC_SITE: https://$host, Access required by the panel"
   fi
   code=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 -H "Host: $host" http://127.0.0.1/login || true)
   if [[ $code == "301 https://$host/login" ]]; then ok "http://$host redirects to https"; else bad "http://$host -> $code"; fi
+  # This server is not Cloudflare: in direct mode Nginx refuses it, behind Access the panel does.
   code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:443:127.0.0.1" "https://$host/login" || true)
-  if [[ $code == 403 ]]; then ok "https://$host without a Cloudflare Access token: refused (403)"; else bad "https://$host without an Access token -> $code"; fi
-  code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:443:127.0.0.1" -H 'Cf-Access-Jwt-Assertion: forged.token.value' "https://$host/setup" || true)
-  if [[ $code == 403 ]]; then ok "a forged Access token: refused (403)"; else bad "a forged Access token -> $code"; fi
+  if [[ $code == 403 ]]; then
+    ok "https://$host from an address that is not Cloudflare's, without an Access token: refused (403)"
+  else
+    bad "https://$host from outside Cloudflare, without an Access token -> $code"
+  fi
+  code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:443:127.0.0.1" -H 'Cf-Access-Jwt-Assertion: forged.token.value' -H 'CF-Connecting-IP: 173.245.48.1' "https://$host/setup" || true)
+  if [[ $code == 403 ]]; then ok "a forged Access token or Cloudflare header: refused (403)"; else bad "a forged Access token or Cloudflare header -> $code"; fi
   file=$(sed -n 's/^ *ssl_certificate \(.*\)\/live\/cert.pem;/\1/p' "$PUBLIC_SITE" | head -n 1)
   cert=$(openssl x509 -in "$file/live/cert.pem" -noout -serial 2>/dev/null)
   served=$(echo | openssl s_client -connect 127.0.0.1:443 -servername "$host" 2>/dev/null | openssl x509 -noout -serial 2>/dev/null)
   if [[ -n $cert && $cert == "$served" ]]; then ok "https://$host serves its managed certificate"; else bad "https://$host serves another certificate"; fi
   team=$(env_value CLOUDOPS_ACCESS_TEAM_DOMAIN)
-  if [[ -n $team && -n $(env_value CLOUDOPS_ACCESS_AUD) ]]; then
+  if [[ $mode == direct ]]; then
+    days=$(env_value CLOUDOPS_REMEMBER_DAYS)
+    ok "no Cloudflare Access (direct mode): password + authenticator sign-in, \"Remember this device\" ${days:-0} days"
+    [[ -n $(env_value CLOUDOPS_OWNER_EMAILS) ]] || bad "CLOUDOPS_OWNER_EMAILS is empty: nobody can create the owner account (--owner-emails)"
+  elif [[ -n $team && -n $(env_value CLOUDOPS_ACCESS_AUD) ]]; then
     ok "Cloudflare Access configured (team $team)"
   else
     printf '  [warn] %s\n' "Cloudflare Access is not configured yet: the public panel refuses every request"

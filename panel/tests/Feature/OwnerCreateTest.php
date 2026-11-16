@@ -69,8 +69,9 @@ it('refuses short or mismatched passwords', function (string $password, string $
     'mismatch' => ['correct-horse-battery-staple', 'correct-horse-battery-stapl3'],
 ]);
 
-it('replaces the authenticator from the terminal and ends sessions', function () {
-    $owner = User::factory()->create(['email' => 'owner@example.com', 'two_factor_secret' => Totp::newSecret(), 'two_factor_confirmed_at' => now()]);
+it('replaces the authenticator from the terminal and ends sessions and remembered devices', function () {
+    $owner = User::factory()->create(['email' => 'owner@example.com', 'two_factor_secret' => Totp::newSecret(), 'two_factor_confirmed_at' => now(),
+        'remember_token' => 'a-remembered-device-token']);
     DB::table('sessions')->insert(['id' => 'abc', 'user_id' => $owner->id, 'payload' => '', 'last_activity' => time()]);
 
     $this->artisan('cloudops:owner:reset-2fa', ['email' => 'owner@example.com'])->assertExitCode(1); // no --confirm
@@ -79,5 +80,6 @@ it('replaces the authenticator from the terminal and ends sessions', function ()
         ->assertExitCode(0);
 
     expect($owner->refresh()->two_factor_secret)->toBe(KNOWN_SECRET)
+        ->and($owner->remember_token)->toBeNull()
         ->and(DB::table('sessions')->where('user_id', $owner->id)->count())->toBe(0);
 });

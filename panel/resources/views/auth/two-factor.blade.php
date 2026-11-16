@@ -12,6 +12,9 @@
             <input class="input mono text-center text-lg tracking-[0.3em]" id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required autofocus maxlength="32">
             <span class="help">Lost your phone? Type one of your recovery codes instead.</span>
         </div>
+        @if (($rememberDays ?? 0) > 0)
+            <label class="check"><input type="checkbox" name="remember" value="1"> <span>Remember this device for {{ $rememberDays }} days<br><span class="text-[13px] soft">Only on your own computer. Signing out forgets every remembered device.</span></span></label>
+        @endif
         <button type="submit" class="btn btn-primary w-full" data-loading="Checking…">Sign in</button>
     </form>
     <p class="mt-5 text-center text-[13px]"><a href="{{ route('login') }}">Start again</a></p>

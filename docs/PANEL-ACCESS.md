@@ -90,3 +90,34 @@ Remove `/etc/cloudops/nginx/sites/_panel-public.conf` (nginx -t, reload) and the
 `CLOUDOPS_PANEL_HOSTNAME` / `CLOUDOPS_ACCESS_*` / `CLOUDOPS_OWNER_EMAILS` lines of
 `/srv/cloudops/panel/shared/.env` (then `artisan optimize`); delete the Access application and
 the `panel` DNS record in Cloudflare.
+
+## 7. Without Cloudflare Access (branch `no-cloudflare-access`, direct mode)
+
+For a server whose owner does not want the Cloudflare Access login in front of the panel. The
+branch keeps everything above; direct mode is a setting, off unless the installer turns it on, so
+`main` and this branch behave the same without it.
+
+Install with `install-panel.sh ... --public-hostname panel.example.com --owner-emails owner@example.com --access-mode direct --remember-days 30`.
+
+| Layer | Behind Access (default) | Direct mode |
+|---|---|---|
+| Cloudflare | DNS proxied, Access application in front | DNS proxied; **no Access application** |
+| Nginx (`_panel-public.conf`) | every connection reaches the panel | **only Cloudflare's addresses** (from the agent's `cloudflare-realip.conf`, compared with the TCP peer `$realip_remote_addr`): anything else gets 403 before the panel, so the sign-in page is never offered to a client that skips Cloudflare |
+| Panel gate | Access token on every request, then password + authenticator | **password + authenticator** (rate-limited per address and per account, as before) |
+| Owner account | `/setup` for an owner address Access verified | `/setup` with an owner address (`CLOUDOPS_OWNER_EMAILS`) **and a one-time setup code** issued on the server: `php artisan cloudops:setup-code` (as `cloudops`), valid 24 h, works once; 5 wrong codes lock the setup for 15 min |
+| Invitations | accepted only by the address Access verified | the link alone: whoever opens it first creates the account (it works once, expires, can be revoked); the invitation page says so |
+| Remember this device | not offered unless `CLOUDOPS_REMEMBER_DAYS` > 0 | checkbox on the authenticator step: the browser stays signed in for that many days (remember cookie: Secure, HttpOnly, SameSite=Strict). Signing out forgets every remembered device of the account; `cloudops:owner:reset-2fa` does too |
+
+Settings (`shared/.env`): `CLOUDOPS_ACCESS_MODE=direct` (any other value means Access), `CLOUDOPS_REMEMBER_DAYS` (0–90).
+
+Owner checklist: keep the panel hostname **proxied** (orange cloud), otherwise Nginx refuses
+everyone; SSL/TLS mode **Full (strict)** for the hostname (zone setting, or a Configuration Rule
+for the panel hostname alone when the zone serves another origin).
+
+Cloudflare's address ranges are copied into the panel site when the installer runs; after the
+agent updates `cloudflare-realip.conf`, run `install-panel.sh --apply` again to refresh them.
+
+Tests: `tests/Feature/DirectAccessTest.php` (public site without a token, setup code, rate limit,
+remember cookie, remembered device signed back in and forgotten on sign-out, invitation from the
+link alone); `install-panel.sh --verify` checks the Cloudflare-only rule and that a request from
+outside Cloudflare (with or without a forged `CF-Connecting-IP`) is refused.

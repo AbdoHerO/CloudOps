@@ -40,9 +40,11 @@ final class OwnerResetTwoFactor extends Command
             return self::FAILURE;
         }
         $user->update(Arr::except($twoFactor, 'recovery'));
+        // Remembered devices ("Remember this device") stop working too: their cookie holds the old token.
+        $user->forceFill(['remember_token' => null])->save();
         DB::table('sessions')->where('user_id', $user->id)->delete();
         AuditEvent::record(Actor::current(), 'panel.owner.reset_2fa', 'ok');
-        $this->info('New authenticator enrolled; existing panel sessions were ended.');
+        $this->info('New authenticator enrolled; existing panel sessions and remembered devices were ended.');
         $this->showRecoveryCodes($twoFactor['recovery']);
 
         return self::SUCCESS;

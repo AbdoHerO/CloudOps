@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Auth\AccessJwt;
+use App\Auth\PanelAccess;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -29,6 +30,12 @@ final class VerifyCloudflareAccess
     public function handle(Request $request, Closure $next): Response
     {
         if ($request->server('CLOUDOPS_LOOPBACK') === '1') {
+            /** @var Response */
+            return $next($request);
+        }
+        // No Cloudflare Access by choice (CLOUDOPS_ACCESS_MODE=direct): the panel's own sign-in
+        // (password + authenticator) is the gate, and Nginx admits only Cloudflare's addresses.
+        if (PanelAccess::direct()) {
             /** @var Response */
             return $next($request);
         }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Auth\PanelAccess;
 use App\Models\HostingAccount;
 use App\Models\Invitation;
 use App\Models\User;
@@ -50,7 +51,8 @@ final class InvitationController
         return response()->view('accounts.invitation', [
             'invitation' => $invitation, 'account' => $account,
             'link' => rtrim((string) config('app.url'), '/').'/invitations/accept#'.$token,
-            'public' => (string) config('cloudops.access.team_domain') !== '',
+            'public' => ! PanelAccess::direct() && (string) config('cloudops.access.team_domain') !== '',
+            'direct' => PanelAccess::direct(),
         ])->header('Cache-Control', 'no-store, private');
     }
 

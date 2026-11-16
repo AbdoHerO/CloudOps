@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Auth;
 
+use App\Auth\PanelAccess;
 use App\Auth\TwoFactor;
 use App\Models\AuditEvent;
 use App\Models\User;
@@ -28,8 +29,9 @@ final class LoginController
 
     public function show(Request $request): View|RedirectResponse
     {
-        // First visit through Cloudflare Access by an owner address, no account yet: set it up.
-        if (SetupController::ownerEmail($request) !== null) {
+        // No account yet and the setup is open to this request (an owner address through Access,
+        // or a pending setup code without Access): set it up.
+        if (SetupController::open($request)) {
             return redirect()->route('setup');
         }
 
@@ -73,7 +75,7 @@ final class LoginController
             return redirect()->route('login');
         }
 
-        return view('auth.two-factor');
+        return view('auth.two-factor', ['rememberDays' => PanelAccess::rememberDays()]);
     }
 
     public function challenge(Request $request, TwoFactor $twoFactor): RedirectResponse
@@ -102,10 +104,19 @@ final class LoginController
 
         RateLimiter::clear($key);
         $request->session()->forget(self::PENDING);
-        Auth::login($user);
+        // "Remember this device": this browser stays signed in for the configured days (a
+        // remember cookie, Secure and HttpOnly like the session's). Signing out forgets every
+        // remembered device of the account.
+        $days = PanelAccess::rememberDays();
+        $remember = $days > 0 && $request->boolean('remember');
+        if ($remember) {
+            Auth::guard('web')->setRememberDuration($days * 24 * 60);
+        }
+        Auth::guard('web')->login($user, $remember);
         $request->session()->regenerate();
-        AuditEvent::record('user:'.$user->id, 'panel.login', $kind === 'recovery' ? 'ok_recovery_code' : 'ok');
-        Activity::log('auth.signin', $kind === 'recovery' ? 'Signed in with a recovery code' : 'Signed in');
+        AuditEvent::record('user:'.$user->id, 'panel.login', ($kind === 'recovery' ? 'ok_recovery_code' : 'ok').($remember ? '_remembered' : ''));
+        Activity::log('auth.signin', ($kind === 'recovery' ? 'Signed in with a recovery code' : 'Signed in')
+            .($remember ? " (this device remembered for {$days} days)" : ''));
 
         return redirect()->intended(route('dashboard'));
     }

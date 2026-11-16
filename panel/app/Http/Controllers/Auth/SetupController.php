@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Auth;
 
+use App\Auth\PanelAccess;
 use App\Auth\QrSvg;
 use App\Auth\RecoveryCodes;
 use App\Auth\SecretGenerator;
+use App\Auth\SetupCode;
 use App\Auth\Totp;
 use App\Http\Middleware\VerifyCloudflareAccess;
 use App\Models\AuditEvent;
@@ -21,14 +23,21 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
 
 /**
  * The owner account, created in the browser once: password, then an authenticator app (QR code)
- * confirmed with a code, then recovery codes shown once. Only while no account exists, and only
- * for a request that came through Cloudflare Access with an email listed in
- * CLOUDOPS_OWNER_EMAILS: the account takes that verified email. Everything else answers 404,
- * so the page does not exist for anyone else, and never on the loopback site.
+ * confirmed with a code, then recovery codes shown once. Only while no account exists, only on the
+ * public site, and only for someone who proves they own the server:
+ *
+ *  - behind Cloudflare Access (default): the request came through Access with an email listed in
+ *    CLOUDOPS_OWNER_EMAILS, and the account takes that verified email;
+ *  - without Access (CLOUDOPS_ACCESS_MODE=direct): the person types an email listed in
+ *    CLOUDOPS_OWNER_EMAILS and the one-time setup code issued on the server (cloudops:setup-code).
+ *
+ * Everything else answers 404, so the page does not exist for anyone else, and never on the
+ * loopback site.
  */
 final class SetupController
 {
@@ -38,34 +47,69 @@ final class SetupController
 
     private const CODES = 'setup.recovery_codes';
 
+    /** Wrong setup codes allowed before the setup waits (whoever sends them). */
+    private const CODE_ATTEMPTS = 5;
+
+    private const CODE_LOCK_SECONDS = 900;
+
     /**
      * The verified Access email when the browser setup is open to this request, else null.
      */
     public static function ownerEmail(Request $request): ?string
     {
+        if (PanelAccess::direct()) {
+            return null;
+        }
         $email = $request->attributes->get(VerifyCloudflareAccess::EMAIL);
-        /** @var list<string> $allowed */
-        $allowed = config('cloudops.access.owner_emails', []);
-        if (! is_string($email) || ! in_array($email, $allowed, true) || User::query()->exists()) {
+        if (! is_string($email) || ! in_array($email, self::owners(), true) || User::query()->exists()) {
             return null;
         }
 
         return $email;
     }
 
+    /**
+     * Whether this request may see the setup (else every setup page answers 404).
+     */
+    public static function open(Request $request): bool
+    {
+        if (! PanelAccess::direct()) {
+            return self::ownerEmail($request) !== null;
+        }
+
+        return $request->server('CLOUDOPS_PUBLIC') === '1' && self::owners() !== []
+            && SetupCode::pending() && ! User::query()->exists();
+    }
+
     public function show(Request $request): View
     {
-        return view('auth.setup', ['email' => $this->email($request)]);
+        $this->ensureOpen($request);
+
+        return view('auth.setup', ['direct' => PanelAccess::direct(), 'email' => self::ownerEmail($request)]);
     }
 
     public function store(Request $request, SecretGenerator $secrets): RedirectResponse
     {
-        $email = $this->email($request);
-        /** @var array{name: string, password: string} $data */
-        $data = $request->validate([
+        $this->ensureOpen($request);
+        $rules = [
             'name' => ['required', 'string', 'max:80'],
             'password' => ['required', 'string', 'min:16', 'max:1024', 'confirmed'],
-        ], ['password.min' => 'Use at least 16 characters (a passphrase of several words is easiest).']);
+        ];
+        if (PanelAccess::direct()) {
+            $rules += ['email' => ['required', 'string', 'email', 'max:255'], 'setup_code' => ['required', 'string', 'max:64']];
+        }
+        /** @var array{name: string, password: string, email?: string, setup_code?: string} $data */
+        $data = $request->validate($rules, ['password.min' => 'Use at least 16 characters (a passphrase of several words is easiest).']);
+
+        if (PanelAccess::direct()) {
+            $email = mb_strtolower(trim((string) ($data['email'] ?? '')));
+            if (($refusal = $this->checkSetupCode($email, (string) ($data['setup_code'] ?? ''))) !== null) {
+                return back()->withInput($request->only('name', 'email'))->withErrors(['setup_code' => $refusal]);
+            }
+        } else {
+            $email = (string) self::ownerEmail($request);
+        }
+
         $request->session()->regenerate();
         $request->session()->put(self::PENDING, [
             'email' => $email, 'name' => $data['name'], 'password' => Hash::make($data['password']),
@@ -127,11 +171,12 @@ final class SetupController
         if ($user === null) {
             abort(404);
         }
+        SetupCode::forget(); // works once
 
         Auth::login($user);
         $request->session()->regenerate();
         $request->session()->put(self::CODES, $plain);
-        AuditEvent::record('access:'.$user->email, 'panel.owner.setup', 'ok');
+        AuditEvent::record((PanelAccess::direct() ? 'setup-code:' : 'access:').$user->email, 'panel.owner.setup', 'ok');
         Activity::log('auth.setup', "Created the owner account {$user->email}");
 
         return redirect()->route('setup.done');
@@ -148,14 +193,46 @@ final class SetupController
         return view('auth.setup-done', ['codes' => $codes]);
     }
 
-    private function email(Request $request): string
+    /**
+     * @return list<string>
+     */
+    private static function owners(): array
     {
-        $email = self::ownerEmail($request);
-        if ($email === null) {
+        /** @var list<string> $owners */
+        $owners = config('cloudops.access.owner_emails', []);
+
+        return $owners;
+    }
+
+    private function ensureOpen(Request $request): void
+    {
+        if (! self::open($request)) {
             abort(404);
         }
+    }
 
-        return $email;
+    /**
+     * Why the typed email and setup code do not open the setup (direct mode), or null. Wrong codes
+     * are limited for everyone together, so guessing is pointless; an unknown email and a wrong
+     * code get the same answer.
+     */
+    private function checkSetupCode(string $email, string $code): ?string
+    {
+        $key = 'setup-code';
+        if (RateLimiter::tooManyAttempts($key, self::CODE_ATTEMPTS)) {
+            AuditEvent::record('anonymous', 'panel.owner.setup', 'throttled');
+
+            return 'Too many attempts. Try again in '.RateLimiter::availableIn($key).' seconds.';
+        }
+        if (! in_array($email, self::owners(), true) || ! SetupCode::matches($code)) {
+            RateLimiter::hit($key, self::CODE_LOCK_SECONDS);
+            AuditEvent::record('anonymous', 'panel.owner.setup', 'invalid_code');
+
+            return 'This email and setup code do not open the setup. Check both; a new code can be issued on the server.';
+        }
+        RateLimiter::clear($key);
+
+        return null;
     }
 
     /**
@@ -163,10 +240,14 @@ final class SetupController
      */
     private function pending(Request $request): ?array
     {
-        $email = $this->email($request);
+        $this->ensureOpen($request);
         /** @var ?array{email: string, name: string, password: string, secret: string, at: int} $pending */
         $pending = $request->session()->get(self::PENDING);
-        if ($pending === null || $pending['email'] !== $email || now()->getTimestamp() - $pending['at'] > self::PENDING_SECONDS) {
+        if ($pending === null || now()->getTimestamp() - $pending['at'] > self::PENDING_SECONDS) {
+            return null;
+        }
+        // Behind Access, the pending account must still be the address Access verifies now.
+        if (! PanelAccess::direct() && $pending['email'] !== self::ownerEmail($request)) {
             return null;
         }
 

@@ -28,12 +28,21 @@ return [
         'base_url' => env('CLOUDOPS_MONITOR_BASE_URL', 'http://127.0.0.1'),
     ],
 
+    // The public panel hostname (install-panel.sh --public-hostname), for messages.
+    'panel_hostname' => env('CLOUDOPS_PANEL_HOSTNAME', ''),
+
     /*
     | Cloudflare Access in front of the panel hostname (Phase 8, D-26): the team domain
     | (<team>.cloudflareaccess.com) and the Access application's AUD tag. Empty: not checked
     | (the loopback site is never checked).
+    |
+    | mode: "cloudflare" (default) or "direct" (no Cloudflare Access: the panel's own password +
+    | authenticator sign-in is the gate, see App\Auth\PanelAccess). remember_days: how long
+    | "Remember this device" keeps a browser signed in (0: not offered; at most 90).
     */
     'access' => [
+        'mode' => env('CLOUDOPS_ACCESS_MODE', 'cloudflare'),
+        'remember_days' => (int) env('CLOUDOPS_REMEMBER_DAYS', 0),
         'team_domain' => env('CLOUDOPS_ACCESS_TEAM_DOMAIN', ''),
         'aud' => env('CLOUDOPS_ACCESS_AUD', ''),
         // Who may create the owner account in the browser (comma-separated): the address must
