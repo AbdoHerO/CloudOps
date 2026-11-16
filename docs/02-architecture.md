@@ -488,6 +488,8 @@ entries, error messages or API responses.
 
 | D-29 | A third Node.js type, **Node.js app** (`node`): the project's own `npm start` under the D-28 supervision, with `PORT` and `HOST=127.0.0.1`; a process listening on anything but the loopback address is refused before it takes traffic (both Node.js types) ([NODE-RUNTIME.md](NODE-RUNTIME.md), section 2b). | **Accepted 2026-10-10** (the owner chose to deploy their Node.js + MySQL application with logins at wiam.abdocloud.com rather than a read-only static copy) | Reuses the D-28 machinery, so a generic Node.js server gets the same restarts, limits, zero-downtime deployments and rollbacks; the loopback check keeps Nginx the only way in even when an app's own code would listen everywhere. |
 
+| D-30 | A **video guide** in the panel (`/guide`, linked at the bottom of the sidebar): a narrated video with subtitles and chapters, served by the panel from `storage/app/guide` (shared storage on a server), **not** from the repository; the content security policy gains `media-src 'self'` and nothing else. | **Accepted 2026-11-16** (the owner asked for a guide video, in French, linked at the bottom of the sidebar of both panels) | A video weighs tens of megabytes: keeping it out of git and out of the release tarball keeps both small, and shared storage keeps it across releases. Serving it from the panel's own origin, to signed-in people only, needs no third-party player or host. |
+
 A decision changes status only with the owner's approval, recorded here with the date.
 
 The approval of 2026-10-08, decisions D-22 to D-27, and the conflicts between that approval and

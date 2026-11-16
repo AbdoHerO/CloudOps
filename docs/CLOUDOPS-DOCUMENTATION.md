@@ -1298,10 +1298,11 @@ the account.
 `SecurityHeaders` middleware (appended to `web`):
 
 - `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'
-  data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri
+  data:; media-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri
   'none'` — no inline script, style or event handler anywhere (the views declare behaviour with
   `data-*` attributes; `tests/Feature/DesignSystemTest.php` scans every view). The File Manager's
   editor runs CodeMirror in a shadow root (constructable stylesheets are allowed by the CSP).
+  `media-src 'self'` lets the video guide (§5.23) play its video and subtitles from the panel.
 - `Cache-Control: no-store, private`.
 - `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`.
 - From the Nginx panel sites: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
@@ -1454,7 +1455,8 @@ shown in the page: administrators see `code: message`, members a neutral sentenc
 Sidebar "Hosting": **Dashboard** (`/`), **Websites** (`/applications`), **Domains & SSL**
 (`/domains`, and `/https`), **Activity** (`/activity`, `/activity/log`); for administrators also
 **Accounts** (`/accounts`) and **Settings** (`/settings/backup-storage`, `/settings/kept-backups`).
-A **New website** button appears for users allowed `create-website`. The top bar shows "N running"
+A **New website** button appears for users allowed `create-website`. At the bottom of the sidebar,
+above the signed-in person, **Video guide** (`/guide`, §5.23) is there for everyone. The top bar shows "N running"
 (polling `/activity/active` while something runs) and the sign-out button.
 
 Website tabs (`resources/views/applications/_header.blade.php`): **Overview**, **Deployments**,
@@ -1958,6 +1960,30 @@ name is in use.
 | `POST /hooks/{github\|gitlab}/{slug}` | push webhooks (§4.14) |
 | `/login`, `/login/two-factor`, `/logout`, `/setup`, `/setup/two-factor`, `/setup/done`, `/invitations/accept`, `/invitations/two-factor` | §4 |
 
+### 5.23 Video guide — `/guide`
+
+`GuideController`, `resources/views/guide/show.blade.php`; no agent operation.
+
+A video of about six minutes, narrated in French with French subtitles, for everyone signed in (any
+role), linked at the bottom of the sidebar. Its chapters: discovering the panel; publishing a website
+from Git (the New website wizard, the deploy key, the deployment and its steps, rolling back, a ZIP);
+running a website day to day (each tab); domains, HTTPS and activity; administration (accounts,
+backup storage); and handing the work to an AI agent through MCP (§14). The chapter list beside the
+player jumps to each one.
+
+| Route | Answers |
+|---|---|
+| `GET /guide` | the page: the player, or "not on this server yet" when `guide.mp4` is missing |
+| `GET /guide/video` | `guide.mp4` (`video/mp4`), with byte ranges (`206 Partial Content`) so the player seeks |
+| `GET /guide/captions` | `guide.vtt` (`text/vtt`), the French subtitles, shown by default |
+| `GET /guide/poster` | `poster.jpg`, the still shown before playing |
+
+The files are **not in the repository** (the video weighs tens of megabytes): they are copied into
+`config('cloudops.guide.dir')`, by default the panel's `storage/app/guide`, which on a server is
+`/srv/cloudops/panel/shared/storage/app/guide` and so survives every release (§12.8).
+`chapters.json` is a list of `{"start": seconds, "title": "…"}`; anything else in it is ignored.
+The routes are not MCP tools: an agent reads `cloudops_guide` instead.
+
 ---
 
 ## 6. Deployment pipeline
@@ -2417,6 +2443,7 @@ picks it up; `install-panel.sh --apply` does it.
 | `CLOUDOPS_WEBHOOKS_PER_MINUTE` | `30` | webhook requests per minute per IP |
 | `CLOUDOPS_TRANSFER_DIR` | `/srv/cloudops/panel/shared/transfer` | File Manager transfer folder (must match the agent's `transfer_dir`) |
 | `CLOUDOPS_FILES_MAX_UPLOAD_MB` | `1024` | largest uploaded file (keep ≤ the agent's `files_max_upload_mb`) |
+| `CLOUDOPS_GUIDE_DIR` | `storage/app/guide` | folder of the video guide's files (§5.23) |
 | `CLOUDOPS_UI_SNAPSHOTS` | unset | tests only: a directory for `tests/Feature/UiSnapshotTest.php` |
 
 Fixed in `config/cloudops.php`: upload chunk **8 MiB**, editor limit **2 MiB**.
@@ -2691,6 +2718,18 @@ itself). Re-run `install-panel.sh --apply` after the agent updates Cloudflare's 
 | The panel's `APP_KEY` | do not rotate casually: it encrypts webhook secrets, TOTP secrets, R2 credentials and recovery keys. If it is lost: re-enter the R2 credentials, import the recovery key, rotate every webhook secret, re-enrol every authenticator |
 | A website's `APP_KEY` | never changed by CloudOps (generated once); the Environment page refuses to set or remove it |
 
+### 12.8 Installing or updating the video guide
+
+Copy the four files to the server, then put them in place as the panel user (nothing to restart):
+
+```bash
+sudo install -d -m 0750 -o cloudops -g cloudops /srv/cloudops/panel/shared/storage/app/guide
+sudo install -m 0640 -o cloudops -g cloudops guide.mp4 guide.vtt chapters.json poster.jpg \
+  /srv/cloudops/panel/shared/storage/app/guide/
+```
+
+The page then shows the player. Removing `guide.mp4` brings back the "not on this server yet" note.
+
 ### 12.7 Common errors and fixes
 
 | Symptom / message | Cause | Fix |
@@ -2860,7 +2899,7 @@ saves `.env` for plain PHP websites although their releases do not link it.
 | Packaging | `agent/packaging/{agent.json, cloudops-agent.service, cloudops-tls-renew.service, cloudops-tls-renew.timer, logrotate.conf, tmpfiles.conf}` |
 | Panel routing and middleware | `panel/routes/{web,webhooks,console}.php`, `panel/bootstrap/app.php`, `panel/app/Http/Middleware/*`, `panel/app/Providers/AppServiceProvider.php` |
 | Panel auth | `panel/app/Auth/*`, `panel/app/Http/Controllers/Auth/*` |
-| Panel controllers | `panel/app/Http/Controllers/*` (23 feature controllers, the base `Controller`, the `Concerns/ReceivesChunks` trait) and `Auth/*` (3 sign-in controllers) |
+| Panel controllers | `panel/app/Http/Controllers/*` (26 feature controllers, the base `Controller`, the `Concerns/ReceivesChunks` trait) and `Auth/*` (3 sign-in controllers) |
 | Panel domain logic | `panel/app/Agent/{Agent,AgentClient}.php`, `Applications/{Provisioner,EnvFile}.php`, `Deployments/Deployer.php`, `Domains/{Hostnames,DnsRecords,DnsCheck,DomainChecker}.php`, `Files/{Areas,Transfers,ZipInspector}.php`, `Backups/{RemoteBackups,RecoveryKeys}.php`, `Monitoring/{Monitor,ConflictScanner}.php`, `Support/*`, `Policies/*`, `Webhooks/Signature.php` |
 | Panel jobs | `panel/app/Jobs/{RunDeployment,RunBackupTask,RunHostingJob}.php`, `panel/app/Jobs/Hosting/*` |
 | Panel commands | `panel/app/Console/Commands/*` |

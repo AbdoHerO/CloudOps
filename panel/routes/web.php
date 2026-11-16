@@ -15,6 +15,7 @@ use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DomainController;
 use App\Http\Controllers\EnvironmentController;
 use App\Http\Controllers\FileController;
+use App\Http\Controllers\GuideController;
 use App\Http\Controllers\ImportController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\JobController;
@@ -54,6 +55,12 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
     Route::get('/setup/done', [SetupController::class, 'done'])->name('setup.done');
     Route::get('/', DashboardController::class)->name('dashboard');
+
+    // The video guide, for everyone signed in: the page, then its files (the video with byte ranges).
+    Route::get('/guide', [GuideController::class, 'show'])->name('guide.show');
+    Route::get('/guide/video', [GuideController::class, 'video'])->name('guide.video');
+    Route::get('/guide/captions', [GuideController::class, 'captions'])->name('guide.captions');
+    Route::get('/guide/poster', [GuideController::class, 'poster'])->name('guide.poster');
 
     // Managed domains (M4): AuthorizeWebsite checks the domain's hosting account on every {domain} route.
     Route::prefix('/domains')->name('managed.')->group(function (): void {

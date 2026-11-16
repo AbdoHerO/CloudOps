@@ -75,4 +75,13 @@ return [
         'editor_bytes' => 2 * 1024 * 1024,
     ],
 
+    /*
+    | The video guide (sidebar, "Video guide"). Its files are not in the repository: guide.mp4, guide.vtt
+    | (subtitles), chapters.json and poster.jpg are copied into this folder, which on a server is
+    | shared/storage/app/guide and so survives every release. Without guide.mp4 the page says so.
+    */
+    'guide' => [
+        'dir' => env('CLOUDOPS_GUIDE_DIR', storage_path('app/guide')),
+    ],
+
 ];
