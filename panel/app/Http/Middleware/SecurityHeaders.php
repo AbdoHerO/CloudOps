@@ -9,13 +9,13 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Scripts, styles, fonts and images come only from the panel's own origin (built assets): no
+ * Scripts, styles, fonts, images and the video guide come only from the panel's own origin (built assets): no
  * inline script, no eval, no third party. Forms go to the panel itself, nothing can frame it, and
  * pages are never cached.
  */
 final class SecurityHeaders
 {
-    public const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+    public const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
     public function handle(Request $request, Closure $next): Response
     {

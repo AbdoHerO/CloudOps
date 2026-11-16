@@ -272,4 +272,13 @@ if (reload > 0) {
     }, reload * 1000);
 }
 
+// Video guide: a chapter in the list moves the player to it.
+const guideVideo = $('[data-guide-video]');
+if (guideVideo) {
+    $$('[data-guide-seek]').forEach((button) => button.addEventListener('click', () => {
+        guideVideo.currentTime = Number(button.dataset.guideSeek) || 0;
+        guideVideo.play().catch(() => {});
+    }));
+}
+
 export { $, $$ };

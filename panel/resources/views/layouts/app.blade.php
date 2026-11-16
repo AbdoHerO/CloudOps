@@ -38,6 +38,7 @@
             @endforeach
         </nav>
         <div class="sidebar-foot">
+            <a class="nav-link mb-3" href="{{ route('guide.show') }}" @if (request()->routeIs('guide.*')) aria-current="page" @endif><x-icon name="circle-play" /> Video guide</a>
             <div class="flex items-center gap-3 px-2">
                 <span class="grid h-8 w-8 flex-none place-items-center rounded-full bg-brand-soft text-xs font-semibold text-brand">{{ strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}</span>
                 <div class="min-w-0 flex-1">

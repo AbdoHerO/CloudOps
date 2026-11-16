@@ -12,7 +12,9 @@ use Illuminate\Support\Facades\Route as Router;
 
 /** Routes that are not tools: signing in, the owner setup, invitations, signing out, MCP settings. */
 const MCP_EXCLUDED = ['setup', 'setup.store', 'setup.two-factor', 'setup.two-factor.confirm', 'setup.done', 'login', 'login.two-factor',
-    'invitation.accept', 'invitation.store', 'invitation.two-factor', 'invitation.two-factor.confirm', 'logout'];
+    'invitation.accept', 'invitation.store', 'invitation.two-factor', 'invitation.two-factor.confirm', 'logout',
+    // the video guide is for people; an agent reads cloudops_guide instead
+    'guide.show', 'guide.video', 'guide.captions', 'guide.poster'];
 
 function mcpTools(): array
 {
