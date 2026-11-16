@@ -28,6 +28,14 @@ Every change made to this server for CloudOps, with how to undo it. Branch `no-c
 | 10 | DNS token (`Zone · DNS · Edit`, erraghikarima.com only, client IP 51.170.136.47) connected to the managed domain erraghikarima.com: `/etc/cloudops/dns/erraghikarima.com.token` root 0600, domain `dns_connected`, verified. Done with the panel's own calls (`Agent::connectDns` + the Domain update of `ManagedDomainController::connect`) from a one-off script run as `cloudops`, deleted afterwards | panel code | Domains page → Disconnect; revoke the token in Cloudflare |
 | 11 | Owner setup code issued (`cloudops:setup-code`, valid 24 h, works once); the owner creates the account at `/setup` | artisan | — |
 | 12 | At the owner's request, sign-in with the password only (no authenticator): panel release with `CLOUDOPS_TWO_FACTOR=off` (`install-panel.sh --apply ... --two-factor off`), before the owner account existed | the script | `install-panel.sh --apply --two-factor required`, then enrol the authenticator with `cloudops:owner:reset-2fa` |
+| 13 | The owner's portfolio (Next.js 16, French `/fr` and English `/en`): private GitHub repository `AbdoHerO/portfolio_karima_erraghi` created from the local project (the owner's 4 uncommitted changes committed first, `bdaaf0f`), branch `master` | `gh repo create --private` | delete the repository |
+| 14 | Website `portfolio` (type `nextjs`, user `co-portfolio`, addresses `erraghikarima.com` primary and `www.erraghikarima.com`, `.env` `NEXT_PUBLIC_SITE_URL=https://erraghikarima.com`, no database), created with the panel's own `Provisioner::create` acting as the owner's account (one-off script run as `cloudops`, removed); its deploy key added to the repository **read-only** (GitHub key id 170079527, `SHA256:KxNvBFOgaqO+Bq7gIhYnUr0NqQNXDUFtPwmpu0Q3tNI`) | panel code, `gh repo deploy-key add` | delete the website in the panel; remove the deploy key on GitHub |
+| 15 | Deployment #1 (release `20261116T153603Z`, `cloudops:deploy portfolio`): fetch, npm ci, next build, both health checks passed; unit `cloudops-portfolio-web-a.service` | artisan | — |
+| 16 | Cloudflare DNS: `erraghikarima.com` A changed from Hostinger's parked page `2.57.91.91` to `51.170.136.47` (proxied; record id `0adbbaf595e366145fee89d57ad433b9`). `www` (CNAME → apex, proxied) unchanged. Hostinger served only a "Parked Domain" page; the zone has no MX/TXT records | Cloudflare API with the DNS token, from the server, only if the record was still 2.57.91.91 | set the A record back to `2.57.91.91` |
+
+Portfolio checks through Cloudflare (2026-11-16): both addresses `/` → 307 `/fr` (French) or `/en` (English
+browser), `/fr`, `/en`, `/sitemap.xml`, `/fr/opengraph-image` 200 in 0.4–0.7 s, HTTP → HTTPS, canonical
+and sitemap URLs on `https://erraghikarima.com`.
 
 The install files stay in `/home/ubuntu/cloudops-install` (0700: the scripts of `0da6543`, the agent
 binary and the panel tarball, no secret), for `--verify` runs and reinstalls.
