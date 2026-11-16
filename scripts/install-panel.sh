@@ -420,6 +420,7 @@ cloudflare_only_geo() {
   [[ -n $ranges ]] || die "$REALIP_CONF lists no Cloudflare address ranges"
   printf '# Only Cloudflare reaches the panel (direct mode, no Cloudflare Access): the sign-in page is\n'
   printf '# never offered to a client that skips Cloudflare. Ranges copied from %s.\n' "$REALIP_CONF"
+  # shellcheck disable=SC2016 # Nginx variables, written literally
   printf 'geo $realip_remote_addr $cloudops_panel_via_cloudflare {\n    default 0;\n%s\n}\n\n' "$ranges"
 }
 
@@ -649,7 +650,8 @@ verify_public_site() {
   if [[ ! -f $PUBLIC_SITE ]] || ! grep -q 'fastcgi_param CLOUDOPS_PUBLIC 1;' "$PUBLIC_SITE" || grep -q CLOUDOPS_LOOPBACK "$PUBLIC_SITE"; then
     bad "$PUBLIC_SITE is missing or is not the public site"
   elif [[ $mode == direct ]]; then
-    if grep -q 'if ($cloudops_panel_via_cloudflare = 0)' "$PUBLIC_SITE"; then
+    # shellcheck disable=SC2016 # an Nginx variable, matched literally
+    if grep -qF 'if ($cloudops_panel_via_cloudflare = 0)' "$PUBLIC_SITE"; then
       ok "$PUBLIC_SITE: https://$host without Cloudflare Access, only Cloudflare's addresses admitted"
     else
       bad "$PUBLIC_SITE does not limit the panel to Cloudflare's addresses (direct mode)"
