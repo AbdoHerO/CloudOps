@@ -1233,3 +1233,39 @@ deployment details, the fixture and the checks were fixed, and the re-run passed
   record too).
 - Remove the deploy key in the repository's settings.
 - Reinstall agent 0.16.1 and panel `20261009T230623Z` only after deleting every `node` website.
+
+## MCP access, the video guide, and Coffee POS at https://coffee-pos.abdocloud.com · panel release 20261122T161347Z (2026-11-22)
+
+At the owner's request (2026-11-22). The server's identity (hostname `always-free-arm`, machine-id
+`806b55f5d924`) was checked before every write. Websites existing before this change that this
+record does not describe (`agent-intg`, `public-html`, `reactbassla`, `resume`, `room-3d`) were
+left untouched.
+
+| Change | Where |
+|---|---|
+| Panel release `20261122T161347Z` (commit `3d686ee`, tarball SHA-256 `a0ac903c21225b8ef9f44ab3c5ab18dbe5f4cf50e3df18155fe8557b31f280b4`, installed with main's `install-panel.sh --apply --tarball --sha256`): MCP access (Settings → MCP access, `POST /mcp`, migration `mcp_tokens`) and the video guide (`/guide`). Cloudflare Access and the two-factor sign-in are unchanged: the installer verified Access required, a forged token refused and the managed certificate served | `/srv/cloudops/panel` |
+| The video guide's files: `guide.mp4` (SHA-256 `d7b8a2b6f164d007a6c9ab7096cac2af72d6287b06298d0fd08d0c40c08b3cee`), `guide.vtt`, `chapters.json`, `poster.jpg` | `/srv/cloudops/panel/shared/storage/app/guide` (`cloudops`, 0750 / 0640) |
+| A temporary full-access MCP token ("coffee-pos setup (temporary)", 2 hours) for the platform administrator, used from the server itself (`127.0.0.1:8090/mcp`) to create and deploy the website below, then revoked; its file was deleted | `mcp_tokens` |
+| Website `coffee-pos`: Laravel, PHP 8.3, user `co-coffee-pos`, public folder `public`, health `/up`, repository `git@github.com:AbdoHerO/POS_Cofe_Shop.git` (private) branch `main`, migrations on every deployment, no queue worker or scheduler (the app has no jobs); address `coffee-pos.abdocloud.com` (proxied DNS record and HTTPS made by CloudOps); database `co_coffee_pos`; `.env` for production (`APP_ENV=production`, `APP_DEBUG=false`, `APP_URL=https://coffee-pos.abdocloud.com`, `SESSION_SECURE_COOKIE=true`, `QUEUE_CONNECTION=sync`, `MAIL_MAILER=log`) | `/srv/cloudops/apps/coffee-pos` |
+| A read-only deploy key "CloudOps coffee-pos (panel.abdocloud.com)" on that repository | GitHub |
+| Deployment #110 (release `20261122T161710Z`, commit `7a53393`): every step ok, migrations included, both health checks passed | `releases/20261122T161710Z` |
+| The app's seeders, run as `co-coffee-pos`: `RolesAndPermissionsSeeder`, `SettingsSeeder`, `CatalogSeeder`, `TablesSeeder` (4 roles, 19 permissions, 5 categories, 19 products, 12 tables). `UsersSeeder` was **not** run: its four demo accounts all have the password `password` | database `co_coffee_pos` |
+| The 19 product photos of the seeded menu, from the owner's local project (where git ignores them) | `shared/storage/app/public/products` (`co-coffee-pos`, 0750 / 0640) |
+| The administrator `admin@abdocloud.com` (role Admin, every permission). Its password went to the owner only and is recorded nowhere | table `users` |
+
+**Not done:** the owner's local development database (XAMPP `bean_brew_cafe`, last changed
+2026-04-28, test orders) was not copied; the server starts with the seeded menu and no orders.
+
+**Checks:**
+- through Cloudflare: `/up` 200, `/` → `/login`, HTTP → HTTPS, a product photo served;
+- signed in as the administrator: the dashboard, POS, orders, kitchen board, products (19 photos),
+  product creation and import, categories, modifier groups, customers, tables, users, roles,
+  inventory, reports, settings and profile all answer 200; the app's `laravel.log` stays empty;
+- `POST /mcp` without a token: 401 (also after the temporary token was revoked).
+
+**Undo:**
+- Delete `coffee-pos` in its Settings (with its database); remove the deploy key in the repository's
+  settings.
+- Delete `/srv/cloudops/panel/shared/storage/app/guide`.
+- Reinstall the panel tarball of commit `444211c` (release `20261010T224559Z`) only after revoking
+  every MCP token; the `mcp_tokens` table then stays, unused.
