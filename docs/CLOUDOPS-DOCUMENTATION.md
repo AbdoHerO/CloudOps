@@ -995,6 +995,7 @@ path and SHA-256. The server never needs Node.js for the panel.
 ```
 sudo bash install-panel.sh --apply --tarball PATH --sha256 HEX [--public-ip IPV4]
      [--public-hostname HOST] [--owner-emails A,B] [--access-team TEAM.cloudflareaccess.com] [--access-aud TAG]
+     [--mcp-hostname HOST|none]
      [--access-mode cloudflare|direct] [--remember-days 0-90] [--two-factor required|off]
 sudo bash install-panel.sh --verify
 ```
@@ -1007,6 +1008,7 @@ sudo bash install-panel.sh --verify
 | `--owner-emails A,B` | `CLOUDOPS_OWNER_EMAILS` (lower-cased, no spaces) | email list |
 | `--access-team T.cloudflareaccess.com` | `CLOUDOPS_ACCESS_TEAM_DOMAIN` | `<team>.cloudflareaccess.com` |
 | `--access-aud TAG` | `CLOUDOPS_ACCESS_AUD` | 16–128 alphanumerics |
+| `--mcp-hostname HOST\|none` | `CLOUDOPS_MCP_HOSTNAME` (`none` removes it); writes `_panel-mcp.conf` (or removes it) | lower-case hostname, not the panel's; must not be served by anything else; a non-expired CloudOps certificate must cover it; `cloudflare-realip.conf` must list Cloudflare's ranges (§14, D-31) |
 | `--access-mode cloudflare\|direct` **[branch only]** | `CLOUDOPS_ACCESS_MODE` | — |
 | `--remember-days 0-90` **[branch only]** | `CLOUDOPS_REMEMBER_DAYS` | 0–90 |
 | `--two-factor required\|off` **[branch only]** | `CLOUDOPS_TWO_FACTOR` | — |
@@ -2444,6 +2446,7 @@ picks it up; `install-panel.sh --apply` does it.
 | `CLOUDOPS_TRANSFER_DIR` | `/srv/cloudops/panel/shared/transfer` | File Manager transfer folder (must match the agent's `transfer_dir`) |
 | `CLOUDOPS_FILES_MAX_UPLOAD_MB` | `1024` | largest uploaded file (keep ≤ the agent's `files_max_upload_mb`) |
 | `CLOUDOPS_GUIDE_DIR` | `storage/app/guide` | folder of the video guide's files (§5.23) |
+| `CLOUDOPS_MCP_HOSTNAME` | empty | the dedicated MCP hostname (`install-panel.sh --mcp-hostname`): the address agents are given (§14) |
 | `CLOUDOPS_UI_SNAPSHOTS` | unset | tests only: a directory for `tests/Feature/UiSnapshotTest.php` |
 
 Fixed in `config/cloudops.php`: upload chunk **8 MiB**, editor limit **2 MiB**.
@@ -2820,7 +2823,8 @@ The page then shows the player. Removing `guide.mp4` brings back the "not on thi
 ## 14. MCP access for AI agents
 
 An AI agent (Claude Code, Claude Desktop through `mcp-remote`, Cursor, any MCP client) can use the
-whole panel through the **MCP endpoint** `https://<panel hostname>/mcp`. The complete, generated
+whole panel through the **MCP endpoint**: `https://<MCP hostname>/mcp` when the server has a
+dedicated MCP hostname (below), otherwise `https://<panel hostname>/mcp`. The complete, generated
 reference of every tool is **`docs/MCP-API.md`**; this section is the overview. Available on
 `main` and on branch `no-cloudflare-access`.
 
@@ -2834,7 +2838,19 @@ reference of every tool is **`docs/MCP-API.md`**; this section is the overview. 
 | Audit | Every call: `audit_events` (`mcp.<tool>`, actor `mcp:<token id>:user:<id>`); the panel action writes its own activity entries as the account; invalid tokens are recorded as `mcp.request invalid_token`. | `app/Mcp/Tools.php` |
 | Reference | `php artisan cloudops:mcp:docs` regenerates `docs/MCP-API.md`; a test fails when it is out of date. | `app/Mcp/ApiDocument.php`, `app/Console/Commands/McpDocs.php` |
 
-**Behind Cloudflare Access** (default mode) an agent cannot sign in to Access: add an Access
+**A dedicated MCP hostname** (D-31; `install-panel.sh --mcp-hostname mcp.example.com`, its DNS record
+proxied by Cloudflare, e.g. made on the managed domain's page): Nginx site
+`/etc/cloudops/nginx/sites/_panel-mcp.conf` serves `https://<MCP hostname>/mcp` and nothing else
+(every other path 404), is **not** behind Cloudflare Access and admits only Cloudflare's addresses
+(a `geo` on `$realip_remote_addr`, the ranges copied from `cloudflare-realip.conf`). PHP always
+receives the same request (`/mcp` served by `index.php`, the client's URL is not passed), so no
+address reaches another panel page through it. The MCP token alone authenticates an agent; the
+panel itself keeps Cloudflare Access and its second factor. Settings → MCP access and the agent
+prompt then give this address, without Access headers. `install-panel.sh --verify` checks the
+site (only `/mcp`, the Cloudflare-only rule, HTTP → HTTPS, a non-Cloudflare client refused 403,
+the managed certificate). `--mcp-hostname none` removes it.
+
+**Without one, behind Cloudflare Access** (default mode) an agent cannot sign in to Access: add an Access
 application for `<panel hostname>/mcp` with a *Bypass* policy (the MCP token stays required), or
 an Access *service token* allowed by a *Service Auth* policy, whose `CF-Access-Client-Id` and
 `CF-Access-Client-Secret` headers the agent sends. Settings → MCP access says so when Access is

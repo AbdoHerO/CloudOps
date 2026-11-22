@@ -8,7 +8,7 @@
 
 | | |
 |---|---|
-| Endpoint | `https://<panel hostname>/mcp` (the panel's own address), e.g. `https://panel.example.com/mcp` |
+| Endpoint | `https://<MCP hostname>/mcp` when the server has a dedicated MCP hostname (`install-panel.sh --mcp-hostname`), e.g. `https://mcp.example.com/mcp`; otherwise `https://<panel hostname>/mcp`, the panel's own address. Settings → MCP access shows the one to use. |
 | Transport | MCP Streamable HTTP: one JSON-RPC 2.0 message per `POST`, answered with `application/json` (no server-sent events, no session: every request stands alone). `GET`/`DELETE` answer 405. JSON-RPC batches are refused. |
 | Protocol versions | `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05` (the client's version when listed, else the newest) |
 | Methods | `initialize`, `ping`, `tools/list`, `tools/call` (notifications are accepted with 202) |
@@ -18,7 +18,9 @@
 | Rate limit | 240 requests per minute per token (HTTP 429 beyond). |
 | Audit | Every tool call is recorded in the audit log (`mcp.<tool>`, actor `mcp:<token id>:user:<id>`), on top of the activity entries the panel action itself writes. |
 
-**Behind Cloudflare Access** (the default panel): an agent cannot sign in to Access. Either add a Cloudflare Access application for `<panel hostname>/mcp` with a *Bypass* policy (the MCP token stays required), or create an Access *service token*, allow it with a *Service Auth* policy, and send its `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers with every request. A panel in direct mode (branch `no-cloudflare-access`) needs neither.
+**A dedicated MCP hostname** (`install-panel.sh --mcp-hostname mcp.example.com`, its DNS record proxied by Cloudflare): a site that serves only `/mcp`, is not behind Cloudflare Access and admits only Cloudflare's addresses. The MCP token alone is the authentication; the panel itself keeps Access and its second factor.
+
+**Without one, behind Cloudflare Access** (the default panel): an agent cannot sign in to Access. Either add a Cloudflare Access application for `<panel hostname>/mcp` with a *Bypass* policy (the MCP token stays required), or create an Access *service token*, allow it with a *Service Auth* policy, and send its `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers with every request. A panel in direct mode (branch `no-cloudflare-access`) needs neither.
 
 ## How a tool works
 

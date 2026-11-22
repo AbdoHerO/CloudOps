@@ -17,6 +17,11 @@
 #                                        with --public-hostname: the panel on HTTPS at that name,
 #                                        behind Cloudflare Access (checked by the panel itself:
 #                                        every request is refused until Access is configured)
+#   /etc/cloudops/nginx/sites/_panel-mcp.conf
+#                                        with --mcp-hostname: MCP for AI agents at
+#                                        https://<that name>/mcp and nothing else, NOT behind
+#                                        Cloudflare Access (the MCP token is the authentication),
+#                                        only Cloudflare's addresses admitted
 #   /etc/cloudops/nginx/sites/_panel.conf
 #                                        the panel on 127.0.0.1:8090 ONLY: reachable from the
 #                                        server itself or an SSH tunnel, never from the network,
@@ -52,6 +57,7 @@ readonly WORKER_UNIT="cloudops-panel-worker.service"
 readonly SCHEDULER="cloudops-panel-scheduler"
 readonly SITE="/etc/cloudops/nginx/sites/_panel.conf"
 readonly PUBLIC_SITE="/etc/cloudops/nginx/sites/_panel-public.conf"
+readonly MCP_SITE="/etc/cloudops/nginx/sites/_panel-mcp.conf"
 readonly CERT_ROOT="/etc/cloudops/certs"
 readonly REALIP_CONF="/etc/cloudops/nginx/cloudflare-realip.conf"
 readonly AGENT_BIN="/usr/local/sbin/cloudops-agent"
@@ -63,6 +69,7 @@ TARBALL=""
 EXPECTED_SHA=""
 PUBLIC_IP=""
 PUBLIC_HOSTNAME=""
+MCP_HOSTNAME=""
 OWNER_EMAILS=""
 ACCESS_TEAM=""
 ACCESS_AUD=""
@@ -86,6 +93,7 @@ mysql_root() { mysql --protocol=socket --user=root --batch --skip-column-names "
 usage() {
   echo "usage: install-panel.sh --apply --tarball PATH --sha256 HEX [--public-ip IPV4]" >&2
   echo "         [--public-hostname HOST] [--owner-emails A,B] [--access-team TEAM.cloudflareaccess.com] [--access-aud TAG]" >&2
+  echo "         [--mcp-hostname HOST|none]" >&2
   echo "       install-panel.sh --verify" >&2
   exit 2
 }
@@ -112,6 +120,7 @@ parse_args() {
       --sha256) EXPECTED_SHA=${2:-}; shift ;;
       --public-ip) PUBLIC_IP=${2:-}; shift ;;
       --public-hostname) PUBLIC_HOSTNAME=${2:-}; shift ;;
+      --mcp-hostname) MCP_HOSTNAME=${2:-}; shift ;;
       --owner-emails) OWNER_EMAILS=$(printf '%s' "${2:-}" | tr '[:upper:]' '[:lower:]' | tr -d ' '); shift ;;
       --access-team) ACCESS_TEAM=${2:-}; shift ;;
       --access-aud) ACCESS_AUD=${2:-}; shift ;;
@@ -125,6 +134,9 @@ parse_args() {
   fi
   if [[ -n $PUBLIC_HOSTNAME && ! $PUBLIC_HOSTNAME =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$ ]]; then
     echo "--public-hostname must be a lower-case hostname such as panel.example.com" >&2; exit 2
+  fi
+  if [[ -n $MCP_HOSTNAME && $MCP_HOSTNAME != none && ! $MCP_HOSTNAME =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$ ]]; then
+    echo "--mcp-hostname must be a lower-case hostname such as mcp.example.com, or none" >&2; exit 2
   fi
   if [[ -n $OWNER_EMAILS && ! $OWNER_EMAILS =~ ^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}(,[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})*$ ]]; then
     echo "--owner-emails must be one or more email addresses, comma-separated" >&2; exit 2
@@ -484,6 +496,121 @@ EOF
   install_site "$tmp" "$PUBLIC_SITE" "https://$host, certificate $cert"
 }
 
+# The agents' own address: https://<CLOUDOPS_MCP_HOSTNAME>/mcp and nothing else. It is not behind
+# Cloudflare Access, so the MCP token is the only authentication: Nginx admits only Cloudflare's
+# addresses, answers 404 to every other path, and hands PHP a fixed request (/mcp served by
+# index.php, not the client's URL), so no address can reach another panel page through this site.
+write_mcp_site() {
+  local host cert tmp owner ranges
+  host=$(env_value CLOUDOPS_MCP_HOSTNAME)
+  if [[ -z $host ]]; then
+    if [[ -f $MCP_SITE ]]; then
+      (
+        flock -w 60 9 || die "the Nginx configuration lock is held"
+        rm -f "$MCP_SITE"
+        nginx -t >/dev/null 2>&1 || die "nginx -t failed after removing $MCP_SITE"
+        systemctl reload nginx
+      ) 9>"$NGINX_LOCK"
+      ok "$MCP_SITE removed (no CLOUDOPS_MCP_HOSTNAME)"
+    fi
+    return
+  fi
+  owner=$("$AGENT_BIN" call nginx.hostnames.read 2>/dev/null | python3 -c '
+import json, sys
+h = [e for e in json.load(sys.stdin)["result"]["hostnames"] if e["hostname"] == sys.argv[1]]
+print("" if not h else ("panel" if h[0]["owner"] == "cloudops" and not h[0].get("slug") else h[0]["owner"] + ":" + h[0].get("slug", "")))' "$host")
+  [[ -z $owner || $owner == panel ]] || die "$host is already served by $owner; choose another MCP hostname"
+  cert=$(panel_cert "$host")
+  [[ -n $cert ]] || die "no CloudOps certificate covers $host: make its domain a managed domain first (agent tls.zone.add)"
+  [[ -f $REALIP_CONF ]] || die "$REALIP_CONF is missing (written by the agent with the first HTTPS site)"
+  ranges=$(sed -n 's/^set_real_ip_from \([0-9a-fA-F.:/]*\);$/    \1 1;/p' "$REALIP_CONF")
+  [[ -n $ranges ]] || die "$REALIP_CONF lists no Cloudflare address ranges"
+  tmp=$(mktemp)
+  cat >"$tmp" <<EOF
+# Managed by scripts/install-panel.sh (CloudOps repository) - do not edit.
+# MCP for AI agents at https://$host/mcp, NOT behind Cloudflare Access: the MCP token
+# (Authorization: Bearer) is the authentication. That one path only, from Cloudflare's addresses
+# only (ranges copied from $REALIP_CONF). Certificate: $cert (managed and renewed by the agent).
+geo \$realip_remote_addr \$cloudops_mcp_via_cloudflare {
+    default 0;
+$ranges
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $host;
+    server_tokens off;
+    location / {
+        return 301 https://\$host\$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name $host;
+    ssl_certificate $CERT_ROOT/$cert/live/cert.pem;
+    ssl_certificate_key $CERT_ROOT/$cert/live/key.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:cloudops_tls:10m;
+    ssl_session_timeout 1d;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    include $REALIP_CONF;
+
+    root $ROOT/current/public;
+    charset utf-8;
+    server_tokens off;
+    client_max_body_size 12m;
+
+    access_log /var/log/cloudops/panel-mcp-access.log;
+    error_log /var/log/cloudops/panel-mcp-error.log;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+
+    # \$realip_remote_addr is the TCP peer before CF-Connecting-IP replaces it: it cannot be faked.
+    if (\$cloudops_mcp_via_cloudflare = 0) {
+        return 403;
+    }
+
+    location = /mcp {
+        # A fixed request: whatever the client asked for, PHP sees /mcp served by index.php.
+        fastcgi_pass unix:$FPM_SOCK;
+        fastcgi_param SCRIPT_FILENAME \$realpath_root/index.php;
+        fastcgi_param SCRIPT_NAME /index.php;
+        fastcgi_param DOCUMENT_URI /index.php;
+        fastcgi_param DOCUMENT_ROOT \$realpath_root;
+        fastcgi_param REQUEST_URI /mcp;
+        fastcgi_param PATH_INFO "";
+        fastcgi_param QUERY_STRING "";
+        fastcgi_param REQUEST_METHOD \$request_method;
+        fastcgi_param CONTENT_TYPE \$content_type;
+        fastcgi_param CONTENT_LENGTH \$content_length;
+        fastcgi_param SERVER_PROTOCOL \$server_protocol;
+        fastcgi_param REQUEST_SCHEME https;
+        fastcgi_param HTTPS on;
+        fastcgi_param GATEWAY_INTERFACE CGI/1.1;
+        fastcgi_param SERVER_SOFTWARE nginx;
+        fastcgi_param REMOTE_ADDR \$remote_addr;
+        fastcgi_param REMOTE_PORT \$remote_port;
+        fastcgi_param SERVER_ADDR \$server_addr;
+        fastcgi_param SERVER_PORT 443;
+        fastcgi_param SERVER_NAME $host;
+        fastcgi_param REDIRECT_STATUS 200;
+        fastcgi_hide_header X-Powered-By;
+        fastcgi_read_timeout 120s;
+    }
+
+    location / {
+        return 404;
+    }
+}
+EOF
+  install_site "$tmp" "$MCP_SITE" "https://$host/mcp, certificate $cert"
+}
+
 apply() {
   section "Database (auth_socket, no password)"
   mysql_root -e "CREATE DATABASE IF NOT EXISTS \`$DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
@@ -552,6 +679,15 @@ apply() {
   if [[ -n $OWNER_EMAILS ]]; then set_env CLOUDOPS_OWNER_EMAILS "$OWNER_EMAILS"; ok "CLOUDOPS_OWNER_EMAILS set ($OWNER_EMAILS)"; fi
   if [[ -n $ACCESS_TEAM ]]; then set_env CLOUDOPS_ACCESS_TEAM_DOMAIN "$ACCESS_TEAM"; ok "CLOUDOPS_ACCESS_TEAM_DOMAIN=$ACCESS_TEAM"; fi
   if [[ -n $ACCESS_AUD ]]; then set_env CLOUDOPS_ACCESS_AUD "$ACCESS_AUD"; ok "CLOUDOPS_ACCESS_AUD set"; fi
+  # The agents' own address (MCP), outside Cloudflare Access; "none" goes back to the panel's address.
+  if [[ $MCP_HOSTNAME == none ]]; then
+    sed -i '/^CLOUDOPS_MCP_HOSTNAME=/d' "$ROOT/shared/.env"
+    ok "CLOUDOPS_MCP_HOSTNAME removed (agents use the panel's address)"
+  elif [[ -n $MCP_HOSTNAME ]]; then
+    [[ $MCP_HOSTNAME != "$(env_value CLOUDOPS_PANEL_HOSTNAME)" ]] || die "--mcp-hostname must differ from the panel's hostname"
+    set_env CLOUDOPS_MCP_HOSTNAME "$MCP_HOSTNAME"
+    ok "CLOUDOPS_MCP_HOSTNAME=$MCP_HOSTNAME"
+  fi
 
   (cd "$release" && as_panel /usr/local/bin/composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist 2>&1 | tail -n 3)
   ok "composer install (as $PANEL_USER)"
@@ -592,6 +728,7 @@ apply() {
   ok "$SCHEDULER.timer enabled"
   write_site
   write_public_site
+  write_mcp_site
 
   local old
   while IFS= read -r old; do
@@ -624,6 +761,30 @@ verify_public_site() {
   else
     printf '  [warn] %s\n' "Cloudflare Access is not configured yet: the public panel refuses every request"
   fi
+}
+
+verify_mcp_site() {
+  local host code file cert served
+  host=$(env_value CLOUDOPS_MCP_HOSTNAME)
+  if [[ -z $host ]]; then
+    if [[ -f $MCP_SITE ]]; then bad "$MCP_SITE exists without CLOUDOPS_MCP_HOSTNAME"; else ok "no dedicated MCP hostname (agents use the panel's address)"; fi
+    return
+  fi
+  # shellcheck disable=SC2016 # Nginx variables, matched literally
+  if [[ -f $MCP_SITE ]] && grep -qF 'if ($cloudops_mcp_via_cloudflare = 0)' "$MCP_SITE" && grep -qF 'location = /mcp {' "$MCP_SITE" \
+    && grep -qF 'fastcgi_param REQUEST_URI /mcp;' "$MCP_SITE" && ! grep -qE 'CLOUDOPS_PUBLIC|CLOUDOPS_LOOPBACK|try_files|include fastcgi_params' "$MCP_SITE"; then
+    ok "$MCP_SITE: https://$host/mcp only, only Cloudflare's addresses admitted"
+  else
+    bad "$MCP_SITE is missing, or not limited to /mcp from Cloudflare's addresses"
+  fi
+  code=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 -H "Host: $host" http://127.0.0.1/mcp || true)
+  if [[ $code == "301 https://$host/mcp" ]]; then ok "http://$host redirects to https"; else bad "http://$host -> $code"; fi
+  code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$host:443:127.0.0.1" -X POST "https://$host/mcp" || true)
+  if [[ $code == 403 ]]; then ok "https://$host/mcp from an address that is not Cloudflare's: refused (403)"; else bad "https://$host/mcp from outside Cloudflare -> $code"; fi
+  file=$(sed -n 's/^ *ssl_certificate \(.*\)\/live\/cert.pem;/\1/p' "$MCP_SITE" | head -n 1)
+  cert=$(openssl x509 -in "$file/live/cert.pem" -noout -serial 2>/dev/null)
+  served=$(echo | openssl s_client -connect 127.0.0.1:443 -servername "$host" 2>/dev/null | openssl x509 -noout -serial 2>/dev/null)
+  if [[ -n $cert && $cert == "$served" ]]; then ok "https://$host serves its managed certificate"; else bad "https://$host serves another certificate"; fi
 }
 
 verify() {
@@ -668,6 +829,7 @@ verify() {
   code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'Content-Type: application/json' -d '{}' "http://$LISTEN/hooks/github/nosuchapp" || true)
   if [[ $code == 403 ]]; then ok "an unsigned webhook is refused (403)"; else bad "unsigned webhook -> $code"; fi
   verify_public_site
+  verify_mcp_site
   ((FAILS == 0)) || die "$FAILS check(s) failed"
   ok "panel installation verified"
 }

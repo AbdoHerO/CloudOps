@@ -2,6 +2,7 @@
 
 use App\Agent\Agent;
 use App\Agent\Exceptions\AgentUnavailable;
+use App\Mcp\Handoff;
 use App\Mcp\Server as McpServer;
 use App\Mcp\Tools;
 use App\Models\Application;
@@ -209,6 +210,32 @@ it('makes, shows once and revokes tokens in Settings, for administrators only', 
     mcpPost($this, $plain, ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping'])->assertOk();
     $this->actingAs($this->admin)->delete('/settings/mcp/'.$model->id)->assertRedirect('/settings/mcp');
     mcpPost($this, $plain, ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping'])->assertStatus(401);
+});
+
+it('sends agents to the dedicated MCP hostname, where the token alone is enough', function () {
+    // A panel behind Cloudflare Access (the team alone: these test requests need no Access token).
+    config(['cloudops.access.team_domain' => 'team.cloudflareaccess.com']);
+    expect(Handoff::endpoint())->toBe(rtrim((string) config('app.url'), '/').'/mcp')
+        ->and(Handoff::behindAccess())->toBeTrue()
+        ->and(Handoff::prompt('cop_mcp_x', McpToken::FULL))->toContain('CF-Access-Client-Id');
+
+    config(['cloudops.mcp.hostname' => 'mcp.example.com']);
+    $prompt = Handoff::prompt('cop_mcp_x', McpToken::FULL);
+    expect(Handoff::endpoint())->toBe('https://mcp.example.com/mcp')
+        ->and(Handoff::behindAccess())->toBeFalse()
+        ->and($prompt)->toContain('- URL: https://mcp.example.com/mcp')
+        ->and($prompt)->toContain('claude mcp add --transport http cloudops https://mcp.example.com/mcp')
+        ->and($prompt)->not->toContain('CF-Access-Client-Id')
+        ->and($prompt)->not->toContain('Cloudflare Access');
+    $this->actingAs($this->admin)->get('/settings/mcp')->assertOk()
+        ->assertSee('https://mcp.example.com/mcp')->assertDontSee('cannot sign in to Cloudflare Access');
+
+    // The endpoint answers on that host, and that host is its own origin.
+    $token = mcpTokenFor($this->admin);
+    $this->withHeaders(['Authorization' => 'Bearer '.$token, 'Origin' => 'https://mcp.example.com'])
+        ->postJson('https://mcp.example.com/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping'])->assertOk();
+    $this->withHeaders(['Authorization' => 'Bearer '.$token, 'Origin' => 'https://evil.example'])
+        ->postJson('https://mcp.example.com/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping'])->assertStatus(403);
 });
 
 it('answers every reading tool without failing, even while the agent is unreachable', function () {

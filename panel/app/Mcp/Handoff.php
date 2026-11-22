@@ -12,18 +12,27 @@ use App\Models\McpToken;
  */
 final class Handoff
 {
+    /**
+     * Where agents connect: the dedicated MCP hostname when there is one (install-panel.sh
+     * --mcp-hostname), otherwise the panel's own address.
+     */
     public static function endpoint(): string
     {
-        return rtrim((string) config('app.url'), '/').'/mcp';
+        $host = (string) config('cloudops.mcp.hostname');
+
+        return $host !== '' ? "https://{$host}/mcp" : rtrim((string) config('app.url'), '/').'/mcp';
     }
 
     /**
-     * Whether Cloudflare Access stands in front of the panel (an agent then needs a bypass for
-     * /mcp or an Access service token). Direct mode (branch no-cloudflare-access) never is.
+     * Whether Cloudflare Access stands in front of the agents' address (an agent then needs a bypass
+     * for /mcp or an Access service token). Never with a dedicated MCP hostname (its site is not
+     * behind Access: the MCP token is the authentication) nor in direct mode (branch
+     * no-cloudflare-access).
      */
     public static function behindAccess(): bool
     {
-        return config('cloudops.access.mode') !== 'direct' && (string) config('cloudops.access.team_domain') !== '';
+        return (string) config('cloudops.mcp.hostname') === ''
+            && config('cloudops.access.mode') !== 'direct' && (string) config('cloudops.access.team_domain') !== '';
     }
 
     public static function instructions(): string

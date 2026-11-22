@@ -73,4 +73,14 @@ return [
         'dir' => env('CLOUDOPS_GUIDE_DIR', storage_path('app/guide')),
     ],
 
+    /*
+    | MCP access for AI agents (POST /mcp). With a dedicated hostname (install-panel.sh
+    | --mcp-hostname), agents use https://<hostname>/mcp: a site that serves that one path, is not
+    | behind Cloudflare Access and admits only Cloudflare's addresses, so the MCP token alone is the
+    | authentication. Empty: agents use the panel's own address.
+    */
+    'mcp' => [
+        'hostname' => env('CLOUDOPS_MCP_HOSTNAME', ''),
+    ],
+
 ];
