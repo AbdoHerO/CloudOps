@@ -1269,3 +1269,35 @@ left untouched.
 - Delete `/srv/cloudops/panel/shared/storage/app/guide`.
 - Reinstall the panel tarball of commit `444211c` (release `20261010T224559Z`) only after revoking
   every MCP token; the `mcp_tokens` table then stays, unused.
+
+## Coffee POS receipt printing, and MCP at https://mcp.abdocloud.com outside Cloudflare Access · panel release 20261122T212612Z (2026-11-22, evening)
+
+At the owner's request (2026-11-22): publish the owner's Coffee POS update, then let AI agents use
+MCP with the token alone, without Cloudflare Access or a second factor (decision D-31). Server
+identity checked before every write.
+
+| Change | Where |
+|---|---|
+| A temporary full-access MCP token (2 hours) for the platform administrator, used from the server itself, then revoked (twice: once per task) | `mcp_tokens` |
+| `coffee-pos` environment: `POS_PRINTER_AGENT_TOKEN` (a new 56-character secret, also written to the owner's git-ignored `windows-printer/config.json`; recorded nowhere else) and `POS_PRINTER_ENABLED=true` | `/srv/cloudops/apps/coffee-pos/shared/.env` |
+| Deployment #111 (release `20261122T211309Z`, commit `f4ee3ac`, "Add hosted print jobs and Windows receipt agent"): every step ok; the migration created the table `print_jobs` | `coffee-pos` |
+| DNS record `mcp.abdocloud.com`, A, proxied, made by CloudOps on the managed domain (`domains_record_set`); no other record changed | Cloudflare, zone `abdocloud.com` |
+| Panel release `20261122T212612Z` (commit `7c3509e`, tarball SHA-256 `28a752c27b1a80a5de8f2f77fd28723eb7a01496a6a87bef29622b8845cdfc63`), installed with `install-panel.sh --apply --tarball --sha256 --mcp-hostname mcp.abdocloud.com`: `CLOUDOPS_MCP_HOSTNAME=mcp.abdocloud.com` and the site `_panel-mcp.conf` (only `/mcp`, only Cloudflare's addresses, certificate `zone-abdocloud.com`). The panel's own site, Cloudflare Access and the second factor are unchanged | `/srv/cloudops/panel`, `/etc/cloudops/nginx/sites/_panel-mcp.conf` |
+
+**Checks:**
+- Coffee POS through Cloudflare: `/up` and `/login` 200, a product photo served; the printer API
+  refuses a missing or wrong `X-Printer-Token` (401) and answers 204 (no job waiting) with the real
+  one; the Laravel log is empty.
+- The installer's verification, all ok, including the MCP site (only `/mcp`, HTTP → HTTPS, a
+  client that is not Cloudflare refused 403, the managed certificate).
+- From the internet through Cloudflare: `POST https://mcp.abdocloud.com/mcp` without a token → the
+  panel's 401 (no Access login), `/`, `/login` and `/mcp/../settings/mcp` → 404;
+  `https://panel.abdocloud.com/login` still → the Cloudflare Access login.
+- A full MCP session through Cloudflare with the token alone: `initialize`, 116 tools,
+  `cloudops_whoami`, `websites_show coffee-pos`.
+
+**Undo:**
+- MCP back to the panel's address: `install-panel.sh --apply … --mcp-hostname none` (removes the
+  setting and the site); delete the `mcp.abdocloud.com` record on the domain's page.
+- Printing off: set `POS_PRINTER_ENABLED=false` on the website's Environment page; revert to release
+  `20261122T161710Z` on its Deployments page (the `print_jobs` table stays).
